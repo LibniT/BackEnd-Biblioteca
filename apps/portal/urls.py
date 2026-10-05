@@ -1,6 +1,11 @@
-from django.urls import path  # noqa: F401
+from django.urls import path
+
+from .views import ServiceDetailView, ServiceListView
 
 app_name = "portal"
 
-# Routes are mounted under /api/v1/ (see config/urls.py).
-urlpatterns = []
+# Mounted under /api/v1/portal/
+urlpatterns = [
+    path("services/", ServiceListView.as_view(), name="service-list"),
+    path("services/<slug:slug>/", ServiceDetailView.as_view(), name="service-detail"),
+]

@@ -34,11 +34,14 @@ Al arrancar, el contenedor aplica las migraciones solo. Cuando termine, abre:
 | Admin de Django | http://localhost:8000/admin/ |
 | Estado del servicio | http://localhost:8000/api/v1/health/ |
 
-Para crear tu usuario del admin:
+Para crear tu usuario del admin y cargar los servicios iniciales del portal:
 
 ```bash
 docker compose exec web python manage.py createsuperuser
+docker compose exec web python manage.py loaddata portal_services
 ```
+
+Los textos marcados `[PENDIENTE: confirmar con la Biblioteca]` se corrigen desde el admin, sin tocar código.
 
 ## 3. Comandos del día a día
 
