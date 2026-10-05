@@ -1,0 +1,155 @@
+[
+  {
+    "model": "portal.servicecategory",
+    "pk": 1,
+    "fields": {
+      "name": "Préstamos",
+      "slug": "prestamos",
+      "description": "[PENDIENTE: confirmar con la Biblioteca] Préstamo de equipos y material de la Biblioteca.",
+      "order": 1,
+      "created_at": "2026-10-05T00:00:00Z",
+      "updated_at": "2026-10-05T00:00:00Z"
+    }
+  },
+  {
+    "model": "portal.servicecategory",
+    "pk": 2,
+    "fields": {
+      "name": "Espacios",
+      "slug": "espacios",
+      "description": "[PENDIENTE: confirmar con la Biblioteca] Espacios de la Biblioteca que se pueden reservar o visitar.",
+      "order": 2,
+      "created_at": "2026-10-05T00:00:00Z",
+      "updated_at": "2026-10-05T00:00:00Z"
+    }
+  },
+  {
+    "model": "portal.servicecategory",
+    "pk": 3,
+    "fields": {
+      "name": "Repositorio",
+      "slug": "repositorio",
+      "description": "[PENDIENTE: confirmar con la Biblioteca] Producción académica e institucional de la Universidad.",
+      "order": 3,
+      "created_at": "2026-10-05T00:00:00Z",
+      "updated_at": "2026-10-05T00:00:00Z"
+    }
+  },
+  {
+    "model": "portal.servicecategory",
+    "pk": 4,
+    "fields": {
+      "name": "Asesorías",
+      "slug": "asesorias",
+      "description": "[PENDIENTE: confirmar con la Biblioteca] Acompañamiento del personal de la Biblioteca.",
+      "order": 4,
+      "created_at": "2026-10-05T00:00:00Z",
+      "updated_at": "2026-10-05T00:00:00Z"
+    }
+  },
+  {
+    "model": "portal.service",
+    "pk": 1,
+    "fields": {
+      "category": 1,
+      "name": "Préstamo Virtualteca",
+      "slug": "prestamo-virtualteca",
+      "summary": "Préstamo de tablets para uso académico.",
+      "description": "[PENDIENTE: confirmar con la Biblioteca] Préstamo de tablets de la Virtualteca para actividades académicas dentro de la Universidad.",
+      "target_audience": "Estudiantes, docentes y administrativos con cuenta institucional.",
+      "request_method": "Inicia sesión, elige la fecha y la franja, y reserva un equipo disponible. Se entrega en el punto de atención presentando el carné.",
+      "schedule": "[PENDIENTE: confirmar con la Biblioteca] Lunes a viernes, 7:00 a. m. – 6:00 p. m.",
+      "access_url": "/tablets",
+      "requires_authentication": true,
+      "is_published": true,
+      "is_active": true,
+      "order": 1,
+      "created_at": "2026-10-05T00:00:00Z",
+      "updated_at": "2026-10-05T00:00:00Z"
+    }
+  },
+  {
+    "model": "portal.service",
+    "pk": 2,
+    "fields": {
+      "category": 2,
+      "name": "Sala de Juntas",
+      "slug": "sala-de-juntas",
+      "summary": "Reserva de la sala para reuniones académicas.",
+      "description": "[PENDIENTE: confirmar con la Biblioteca] Sala de reuniones de la Biblioteca para actividades académicas e institucionales.",
+      "target_audience": "Docentes, administrativos y grupos estudiantiles.",
+      "request_method": "Inicia sesión, consulta la disponibilidad y solicita la reserva indicando fecha, hora, propósito y número de asistentes.",
+      "schedule": "[PENDIENTE: confirmar con la Biblioteca] Lunes a viernes, 7:00 a. m. – 6:00 p. m.",
+      "access_url": "/espacios",
+      "requires_authentication": true,
+      "is_published": true,
+      "is_active": true,
+      "order": 1,
+      "created_at": "2026-10-05T00:00:00Z",
+      "updated_at": "2026-10-05T00:00:00Z"
+    }
+  },
+  {
+    "model": "portal.service",
+    "pk": 3,
+    "fields": {
+      "category": 2,
+      "name": "Hemeroteca",
+      "slug": "hemeroteca",
+      "summary": "Consulta de periódicos, revistas y libros antiguos.",
+      "description": "[PENDIENTE: confirmar con la Biblioteca] Colección de publicaciones periódicas y libros antiguos para consulta en sala.",
+      "target_audience": "Comunidad universitaria y visitantes.",
+      "request_method": "Acércate al punto de atención de la Hemeroteca con tu documento de identidad.",
+      "schedule": "[PENDIENTE: confirmar con la Biblioteca] Lunes a viernes, 8:00 a. m. – 12:00 m. y 2:00 p. m. – 6:00 p. m.",
+      "access_url": "",
+      "requires_authentication": false,
+      "is_published": true,
+      "is_active": true,
+      "order": 2,
+      "created_at": "2026-10-05T00:00:00Z",
+      "updated_at": "2026-10-05T00:00:00Z"
+    }
+  },
+  {
+    "model": "portal.service",
+    "pk": 4,
+    "fields": {
+      "category": 3,
+      "name": "Repositorio Institucional",
+      "slug": "repositorio-institucional",
+      "summary": "Trabajos de grado y producción académica de la Universidad.",
+      "description": "[PENDIENTE: confirmar con la Biblioteca] Consulta y depósito de trabajos de grado, artículos y demás producción académica institucional.",
+      "target_audience": "Estudiantes, docentes, investigadores y público general.",
+      "request_method": "Consulta en línea sin registro. Para depositar tu trabajo de grado, revisa la guía de autoarchivo.",
+      "schedule": "[PENDIENTE: confirmar con la Biblioteca] Disponible 24 horas en línea.",
+      "access_url": "https://repositorio.unicesar.edu.co/",
+      "requires_authentication": false,
+      "is_published": true,
+      "is_active": true,
+      "order": 1,
+      "created_at": "2026-10-05T00:00:00Z",
+      "updated_at": "2026-10-05T00:00:00Z"
+    }
+  },
+  {
+    "model": "portal.service",
+    "pk": 5,
+    "fields": {
+      "category": 4,
+      "name": "Asesorías",
+      "slug": "asesorias",
+      "summary": "Agenda una asesoría con el personal de la Biblioteca.",
+      "description": "[PENDIENTE: confirmar con la Biblioteca] Asesorías personalizadas en búsqueda de información, bases de datos, normas de citación y uso de herramientas.",
+      "target_audience": "Estudiantes y docentes con cuenta institucional.",
+      "request_method": "Inicia sesión, elige el tema y reserva una franja disponible en la agenda.",
+      "schedule": "[PENDIENTE: confirmar con la Biblioteca] Según las jornadas programadas por la Biblioteca.",
+      "access_url": "/asesorias",
+      "requires_authentication": true,
+      "is_published": true,
+      "is_active": true,
+      "order": 1,
+      "created_at": "2026-10-05T00:00:00Z",
+      "updated_at": "2026-10-05T00:00:00Z"
+    }
+  }
+]
