@@ -3,7 +3,6 @@
 import uuid
 
 import pytest
-from django.core.management import call_command
 from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework.views import APIView
@@ -37,15 +36,13 @@ def make_user(email, institutional_id, **extra):
 
 @pytest.fixture
 def admin_role():
-    role = Role.objects.create(name=ADMIN_ROLE_NAME)
-    permission = Permission.objects.create(code=MANAGE_ROLES, name="Gestionar roles")
-    RolePermission.objects.create(role=role, permission=permission)
-    return role
+    # Seeded by migration core.0002 together with its permission.
+    return Role.objects.get(name=ADMIN_ROLE_NAME)
 
 
 @pytest.fixture
 def staff_role():
-    role = Role.objects.create(name="Personal autorizado")
+    role = Role.objects.get(name="Personal autorizado")
     permission = Permission.objects.create(
         code="spaces.approve_reservation", name="Aprobar reservas"
     )
@@ -221,8 +218,15 @@ class TestMyAccess:
         assert api_client.get(MY_ACCESS_URL).status_code == 403
 
 
-def test_initial_fixtures_give_admin_role_the_manage_permission():
-    call_command("loaddata", "initial_roles", "initial_permissions", verbosity=0)
+def test_migration_seeds_the_roles_and_the_admin_permission():
+    names = set(Role.objects.values_list("name", flat=True))
+    assert {
+        ADMIN_ROLE_NAME,
+        "Personal autorizado",
+        "Facilitador",
+        "Responsable de préstamos",
+        "Usuario",
+    } <= names
     admin_role = Role.objects.get(name=ADMIN_ROLE_NAME)
     codes = set(admin_role.role_permissions.values_list("permission__code", flat=True))
     assert codes == {MANAGE_ROLES}

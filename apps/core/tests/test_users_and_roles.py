@@ -66,7 +66,7 @@ def test_create_superuser_for_django_admin():
 
 def test_permissions_come_from_active_roles():
     user = make_user()
-    staff = Role.objects.create(name="Personal autorizado")
+    staff = Role.objects.get(name="Personal autorizado")
     approve = Permission.objects.create(code="spaces.approve_reservation", name="Aprobar reservas")
     RolePermission.objects.create(role=staff, permission=approve)
 
@@ -86,7 +86,7 @@ def test_permissions_come_from_active_roles():
 
 def test_inactive_user_gets_no_role_permissions():
     user = make_user(is_active=False)
-    role = Role.objects.create(name="Administrador")
+    role = Role.objects.get(name="Administrador")
     perm = Permission.objects.create(code="portal.change_content", name="Editar contenidos")
     RolePermission.objects.create(role=role, permission=perm)
     UserRole.objects.create(user=user, role=role)
@@ -99,14 +99,14 @@ def test_superuser_keeps_every_permission():
 
 def test_role_cannot_be_assigned_twice():
     user = make_user()
-    role = Role.objects.create(name="Facilitador")
+    role = Role.objects.get(name="Facilitador")
     UserRole.objects.create(user=user, role=role)
     with pytest.raises(IntegrityError), transaction.atomic():
         UserRole.objects.create(user=user, role=role)
 
 
 def test_permission_cannot_be_added_twice_to_a_role():
-    role = Role.objects.create(name="Responsable de préstamos")
+    role = Role.objects.get(name="Responsable de préstamos")
     perm = Permission.objects.create(code="tablets.change_tabletloan", name="Gestionar préstamos")
     RolePermission.objects.create(role=role, permission=perm)
     with pytest.raises(IntegrityError), transaction.atomic():
@@ -115,7 +115,7 @@ def test_permission_cannot_be_added_twice_to_a_role():
 
 def test_role_in_use_cannot_be_deleted():
     user = make_user()
-    role = Role.objects.create(name="Usuario")
+    role = Role.objects.get(name="Usuario")
     UserRole.objects.create(user=user, role=role)
     with pytest.raises(ProtectedError):
         role.delete()
@@ -124,15 +124,12 @@ def test_role_in_use_cannot_be_deleted():
 def test_assigned_by_keeps_who_assigned_the_role():
     admin = make_user(email="admin@unicesar.edu.co", institutional_id="9")
     user = make_user()
-    role = Role.objects.create(name="Usuario")
+    role = Role.objects.get(name="Usuario")
     assignment = UserRole.objects.create(user=user, role=role, assigned_by=admin)
     assert assignment.assigned_by == admin
     assert admin.assigned_user_roles.count() == 1
 
 
-def test_initial_roles_fixture_loads():
-    from django.core.management import call_command
-
-    call_command("loaddata", "initial_roles", verbosity=0)
+def test_seeded_roles_exist():
     names = set(Role.objects.values_list("name", flat=True))
     assert {"Administrador", "Facilitador", "Usuario"} <= names
