@@ -67,3 +67,19 @@ class ServiceDetailSerializer(serializers.ModelSerializer):
             "requires_authentication",
             "access_url",
         ]
+
+
+class KohaOpacStatusSerializer(serializers.Serializer):
+    """Shape of GET /api/v1/portal/koha-opac/ (documentation only)."""
+
+    url = serializers.URLField(
+        allow_null=True,
+        help_text="URL del catálogo OPAC de Koha; null si no está configurada.",
+    )
+    available = serializers.BooleanField(
+        help_text="True si el OPAC respondió a la verificación; false si no está disponible.",
+    )
+    message = serializers.CharField(
+        allow_null=True,
+        help_text="Mensaje de indisponibilidad temporal del catálogo; null si está disponible.",
+    )

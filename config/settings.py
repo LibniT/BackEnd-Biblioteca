@@ -17,6 +17,7 @@ env = environ.Env(
     CORS_ALLOWED_ORIGINS=(list, []),
     CSRF_TRUSTED_ORIGINS=(list, []),
     DB_CONN_MAX_AGE=(int, 60),
+    KOHA_OPAC_URL=(str, ""),
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
@@ -148,6 +149,12 @@ SPECTACULAR_SETTINGS = {
 
 CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
 CORS_ALLOW_CREDENTIALS = True
+
+# --- Integrations -----------------------------------------------------------
+# Public catalog (OPAC) of Koha. Empty = not configured: the portal reports the
+# catalog as unavailable instead of failing (HU-02).
+
+KOHA_OPAC_URL = env("KOHA_OPAC_URL")
 
 # --- Logging ----------------------------------------------------------------
 
