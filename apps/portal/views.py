@@ -170,7 +170,7 @@ class ContentManageMixin:
         tags=["portal"],
     ),
     post=extend_schema(
-        summary="Crear contenido del portal",
+        summary="Crear contenido del portal (administración)",
         description=(
             "Crea un aviso, noticia o página informativa (CA1). Si `status` es PUBLISHED y no "
             "se envía `published_at`, se publica con la fecha actual. Los datos incompletos o "
@@ -191,9 +191,11 @@ class ContentManageListView(ContentManageMixin, ListCreateAPIView):
 
 @extend_schema_view(
     get=extend_schema(summary="Detalle de un contenido (administración)", tags=["portal"]),
-    put=extend_schema(summary="Editar contenido del portal", tags=["portal"]),
-    patch=extend_schema(summary="Editar parcialmente un contenido del portal", tags=["portal"]),
-    delete=extend_schema(summary="Eliminar contenido del portal", tags=["portal"]),
+    put=extend_schema(summary="Editar contenido del portal (administración)", tags=["portal"]),
+    patch=extend_schema(
+        summary="Editar parcialmente un contenido del portal (administración)", tags=["portal"]
+    ),
+    delete=extend_schema(summary="Eliminar contenido del portal (administración)", tags=["portal"]),
 )
 class ContentManageDetailView(ContentManageMixin, RetrieveUpdateDestroyAPIView):
     serializer_class = ContentWriteSerializer
@@ -222,7 +224,7 @@ class ContentStatusView(ContentManageMixin, APIView):
 
 
 @extend_schema(
-    summary="Publicar contenido",
+    summary="Publicar contenido (administración)",
     description=(
         "Pone el contenido en estado PUBLISHED para que se vea en el portal (CA1). Si aún no "
         "tiene fecha de publicación se asigna la actual; publicar de nuevo no la cambia."
@@ -236,7 +238,7 @@ class ContentPublishView(ContentStatusView):
 
 
 @extend_schema(
-    summary="Ocultar contenido",
+    summary="Ocultar contenido (administración)",
     description="Pone el contenido en estado HIDDEN: deja de ser visible en el portal (CA2).",
     tags=["portal"],
     request=None,
@@ -250,7 +252,7 @@ class ContentReorderView(ContentManageMixin, APIView):
     """Change the order of several contents at once (HU-04, CA4)."""
 
     @extend_schema(
-        summary="Reordenar contenidos del portal",
+        summary="Reordenar contenidos del portal (administración)",
         description=(
             "Recibe `items: [{id, order}]` y actualiza el orden de todos en una sola "
             "transacción: si un id está repetido o no existe, no cambia nada y responde 400. "
