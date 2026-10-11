@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     HealthCheckView,
     MyAccessView,
+    MyProfileView,
     PermissionListView,
     RoleListView,
     UserRoleDetailView,
@@ -25,4 +26,6 @@ urlpatterns = [
         name="user-role-detail",
     ),
     path("me/access/", MyAccessView.as_view(), name="my-access"),
+    # User profile (HU-06)
+    path("me/", MyProfileView.as_view(), name="my-profile"),
 ]

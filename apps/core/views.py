@@ -15,6 +15,8 @@ from .serializers import (
     AssignRoleSerializer,
     MyAccessSerializer,
     PermissionSerializer,
+    ProfileSerializer,
+    ProfileUpdateSerializer,
     RoleSerializer,
     UserRoleSerializer,
     UserWithRolesSerializer,
@@ -200,3 +202,44 @@ class MyAccessView(APIView):
             "is_superuser": user.is_superuser,
         }
         return Response(MyAccessSerializer(data).data)
+
+
+# --- User profile (RF-06 / HU-06) ---------------------------------------------------
+
+
+class MyProfileView(APIView):
+    """Profile of the logged-in user. Always works on request.user: there is no
+    user id in the URL, so nobody can read or change another person's profile."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Mi perfil",
+        description=(
+            "Datos institucionales (solo lectura) y campos complementarios editables del "
+            "usuario autenticado (HU-06, CA1)."
+        ),
+        responses=ProfileSerializer,
+        tags=["core"],
+    )
+    def get(self, request):
+        return Response(ProfileSerializer(request.user).data)
+
+    @extend_schema(
+        summary="Actualizar mi perfil",
+        description=(
+            "Actualiza solo los campos complementarios: `phone`, `program`, `department` y "
+            "`semester` (HU-06, CA3). Los datos institucionales (correo, identificación, "
+            "nombres, apellidos, tipo de usuario) son de solo lectura: si se envían, se "
+            "ignoran y conservan su valor (CA2). Los datos inválidos responden 400 con el "
+            "mensaje de cada campo (CA4). Devuelve el perfil completo actualizado."
+        ),
+        request=ProfileUpdateSerializer,
+        responses=ProfileSerializer,
+        tags=["core"],
+    )
+    def patch(self, request):
+        serializer = ProfileUpdateSerializer(request.user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response(ProfileSerializer(user).data)
