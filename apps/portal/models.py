@@ -1,6 +1,6 @@
 from django.db import models
 
-from apps.core.models import TimeStampedModel
+from apps.core.models import ActiveModel, AuditModel, TimeStampedModel
 
 
 class ServiceCategory(TimeStampedModel):
@@ -80,3 +80,85 @@ class Service(TimeStampedModel):
 
     def __str__(self) -> str:
         return self.name
+
+
+class ResourceCategory(TimeStampedModel):
+    """Group of external academic resources (e.g. Bases de datos, Revistas)."""
+
+    name = models.CharField("nombre", max_length=100, unique=True)
+    description = models.TextField("descripción", blank=True)
+    order = models.PositiveSmallIntegerField("orden", default=0)
+
+    class Meta:
+        ordering = ["order", "name"]
+        verbose_name = "categoría de recurso"
+        verbose_name_plural = "categorías de recurso"
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class AcademicResource(ActiveModel):
+    """Direct link to a subscribed database or institutional resource (RF-03 / HU-03)."""
+
+    category = models.ForeignKey(
+        ResourceCategory,
+        verbose_name="categoría",
+        on_delete=models.PROTECT,
+        related_name="resources",
+    )
+    name = models.CharField("nombre", max_length=150)
+    description = models.TextField("descripción", blank=True)
+    url = models.URLField("enlace", max_length=500)
+    requires_authentication = models.BooleanField("requiere autenticación", default=False)
+    order = models.PositiveSmallIntegerField("orden", default=0)
+
+    class Meta:
+        ordering = ["category__order", "order", "name"]
+        verbose_name = "recurso académico"
+        verbose_name_plural = "recursos académicos"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["category", "name"], name="unique_resource_name_per_category"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class ContentKind(models.TextChoices):
+    NOTICE = "NOTICE", "Aviso"
+    NEWS = "NEWS", "Noticia"
+    PAGE = "PAGE", "Página informativa"
+
+
+class ContentStatus(models.TextChoices):
+    DRAFT = "DRAFT", "Borrador"
+    PUBLISHED = "PUBLISHED", "Publicado"
+    HIDDEN = "HIDDEN", "Oculto"
+
+
+class Content(AuditModel):
+    """Notices, news and informative pages of the portal (RF-04 / HU-04).
+
+    Informative pages include the thesis self-archiving guide (RF-11).
+    """
+
+    title = models.CharField("título", max_length=200)
+    slug = models.SlugField("slug", max_length=220, unique=True)
+    content_type = models.CharField("tipo de contenido", max_length=20, choices=ContentKind.choices)
+    body = models.TextField("contenido")
+    status = models.CharField(
+        "estado", max_length=20, choices=ContentStatus.choices, default=ContentStatus.DRAFT
+    )
+    published_at = models.DateTimeField("fecha de publicación", null=True, blank=True)
+    order = models.PositiveSmallIntegerField("orden", default=0)
+
+    class Meta:
+        ordering = ["order", "-published_at"]
+        verbose_name = "contenido"
+        verbose_name_plural = "contenidos"
+
+    def __str__(self) -> str:
+        return self.title

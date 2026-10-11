@@ -5,3 +5,4 @@ django-environ>=0.14,<0.15
 django-cors-headers>=4.9,<5
 psycopg[binary]>=3.3,<3.4
 gunicorn>=26,<27
+pillow>=11.3,<13
