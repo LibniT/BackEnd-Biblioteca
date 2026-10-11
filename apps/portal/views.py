@@ -1,12 +1,28 @@
 from django.conf import settings
-from drf_spectacular.utils import extend_schema
-from rest_framework.generics import RetrieveAPIView
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
+from rest_framework.exceptions import ValidationError
+from rest_framework.generics import (
+    ListAPIView,
+    ListCreateAPIView,
+    RetrieveAPIView,
+    RetrieveUpdateDestroyAPIView,
+)
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.permissions import HasPermissionCode
+
 from . import selectors, services
+from .models import Content, ContentKind, ContentStatus
 from .serializers import (
+    ContentReorderSerializer,
+    ContentSerializer,
+    ContentWriteSerializer,
     KohaOpacStatusSerializer,
     ServiceCategoryWithServicesSerializer,
     ServiceDetailSerializer,
@@ -17,6 +33,12 @@ NO_SERVICES_MESSAGE = "En este momento no hay servicios publicados. Vuelve a con
 KOHA_OPAC_UNAVAILABLE_MESSAGE = (
     "El catálogo en línea (OPAC) no está disponible temporalmente. Intenta de nuevo más tarde."
 )
+INVALID_CONTENT_TYPE_MESSAGE = (
+    "Tipo de contenido no válido. Usa: " + ", ".join(ContentKind.values) + "."
+)
+
+# Permission code (lives in core_permission, seeded by migration portal.0003).
+MANAGE_CONTENT = "portal.manage_content"
 
 
 class ServiceListView(APIView):
@@ -87,3 +109,169 @@ class KohaOpacView(APIView):
                 "message": None if available else KOHA_OPAC_UNAVAILABLE_MESSAGE,
             }
         )
+
+
+# --- Portal contents (HU-04) -----------------------------------------------------------
+
+
+@extend_schema(
+    summary="Contenidos publicados del portal",
+    description=(
+        "Lista los avisos, noticias y páginas informativas publicados, en el orden definido "
+        "por el administrador (`order`, luego los más recientes). Filtra por tipo con "
+        "`?content_type=`; responde 400 si el tipo no es válido."
+    ),
+    tags=["portal"],
+    parameters=[
+        OpenApiParameter(
+            "content_type",
+            OpenApiTypes.STR,
+            enum=ContentKind.values,
+            description="Tipo de contenido: NOTICE (aviso), NEWS (noticia), PAGE (página).",
+        )
+    ],
+)
+class ContentListView(ListAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = ContentSerializer
+
+    def get_queryset(self):
+        content_type = self.request.query_params.get("content_type") or None
+        if content_type is not None and content_type not in ContentKind.values:
+            raise ValidationError({"content_type": [INVALID_CONTENT_TYPE_MESSAGE]})
+        return selectors.published_contents(content_type)
+
+
+@extend_schema(
+    summary="Detalle de un contenido del portal",
+    description="Responde 404 si el contenido no existe o no está publicado.",
+    tags=["portal"],
+)
+class ContentDetailView(RetrieveAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = ContentSerializer
+    lookup_field = "slug"
+
+    def get_queryset(self):
+        return selectors.published_contents()
+
+
+class ContentManageMixin:
+    """Administration of portal contents: requires `portal.manage_content`."""
+
+    permission_classes = [HasPermissionCode]
+    required_permission = MANAGE_CONTENT
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Contenidos del portal (administración)",
+        description="Lista todos los contenidos en cualquier estado, en el orden del portal.",
+        tags=["portal"],
+    ),
+    post=extend_schema(
+        summary="Crear contenido del portal",
+        description=(
+            "Crea un aviso, noticia o página informativa (CA1). Si `status` es PUBLISHED y no "
+            "se envía `published_at`, se publica con la fecha actual. Los datos incompletos o "
+            "inválidos responden 400 con el mensaje de cada campo (CA3)."
+        ),
+        tags=["portal"],
+    ),
+)
+class ContentManageListView(ContentManageMixin, ListCreateAPIView):
+    serializer_class = ContentWriteSerializer
+
+    def get_queryset(self):
+        return selectors.all_contents()
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user, updated_by=self.request.user)
+
+
+@extend_schema_view(
+    get=extend_schema(summary="Detalle de un contenido (administración)", tags=["portal"]),
+    put=extend_schema(summary="Editar contenido del portal", tags=["portal"]),
+    patch=extend_schema(summary="Editar parcialmente un contenido del portal", tags=["portal"]),
+    delete=extend_schema(summary="Eliminar contenido del portal", tags=["portal"]),
+)
+class ContentManageDetailView(ContentManageMixin, RetrieveUpdateDestroyAPIView):
+    serializer_class = ContentWriteSerializer
+    lookup_field = "slug"
+
+    def get_queryset(self):
+        return selectors.all_contents()
+
+    def perform_update(self, serializer):
+        serializer.save(updated_by=self.request.user)
+
+
+class ContentStatusView(ContentManageMixin, APIView):
+    """Base of the publish / hide actions: moves the content to `target_status`."""
+
+    target_status: str
+
+    def post(self, request, slug):
+        content = get_object_or_404(Content, slug=slug)
+        content.status = self.target_status
+        if self.target_status == ContentStatus.PUBLISHED and content.published_at is None:
+            content.published_at = timezone.now()
+        content.updated_by = request.user
+        content.save(update_fields=["status", "published_at", "updated_by", "updated_at"])
+        return Response(ContentWriteSerializer(content).data)
+
+
+@extend_schema(
+    summary="Publicar contenido",
+    description=(
+        "Pone el contenido en estado PUBLISHED para que se vea en el portal (CA1). Si aún no "
+        "tiene fecha de publicación se asigna la actual; publicar de nuevo no la cambia."
+    ),
+    tags=["portal"],
+    request=None,
+    responses=ContentWriteSerializer,
+)
+class ContentPublishView(ContentStatusView):
+    target_status = ContentStatus.PUBLISHED
+
+
+@extend_schema(
+    summary="Ocultar contenido",
+    description="Pone el contenido en estado HIDDEN: deja de ser visible en el portal (CA2).",
+    tags=["portal"],
+    request=None,
+    responses=ContentWriteSerializer,
+)
+class ContentHideView(ContentStatusView):
+    target_status = ContentStatus.HIDDEN
+
+
+class ContentReorderView(ContentManageMixin, APIView):
+    """Change the order of several contents at once (HU-04, CA4)."""
+
+    @extend_schema(
+        summary="Reordenar contenidos del portal",
+        description=(
+            "Recibe `items: [{id, order}]` y actualiza el orden de todos en una sola "
+            "transacción: si un id está repetido o no existe, no cambia nada y responde 400. "
+            "Devuelve todos los contenidos en el nuevo orden."
+        ),
+        tags=["portal"],
+        request=ContentReorderSerializer,
+        responses=ContentWriteSerializer(many=True),
+    )
+    def post(self, request):
+        serializer = ContentReorderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        new_order = {item["id"]: item["order"] for item in serializer.validated_data["items"]}
+
+        now = timezone.now()
+        with transaction.atomic():
+            contents = list(Content.objects.select_for_update().filter(pk__in=new_order))
+            for content in contents:
+                content.order = new_order[content.pk]
+                content.updated_by = request.user
+                content.updated_at = now  # bulk_update skips auto_now
+            Content.objects.bulk_update(contents, ["order", "updated_by", "updated_at"])
+
+        return Response(ContentWriteSerializer(selectors.all_contents(), many=True).data)
