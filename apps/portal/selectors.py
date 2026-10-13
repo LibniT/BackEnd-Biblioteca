@@ -2,7 +2,14 @@
 
 from django.db.models import Prefetch, QuerySet
 
-from .models import Content, ContentStatus, Service, ServiceCategory
+from .models import (
+    AcademicResource,
+    Content,
+    ContentStatus,
+    ResourceCategory,
+    Service,
+    ServiceCategory,
+)
 
 
 def published_services() -> QuerySet[Service]:
@@ -37,3 +44,25 @@ def published_contents(content_type: str | None = None) -> QuerySet[Content]:
 def all_contents() -> QuerySet[Content]:
     """Every content in any status, for the administrator (HU-04)."""
     return Content.objects.order_by(*CONTENT_ORDERING)
+
+
+# --- Academic resources (HU-03) --------------------------------------------------------
+
+
+def categories_with_active_resources() -> QuerySet[ResourceCategory]:
+    """Categories with at least one active resource, each with its active resources
+    already ordered (HU-03)."""
+    resources = AcademicResource.objects.filter(is_active=True).order_by("order", "name")
+    return (
+        ResourceCategory.objects.filter(resources__is_active=True)
+        .distinct()
+        .order_by("order", "name")
+        .prefetch_related(Prefetch("resources", queryset=resources, to_attr="active_resources"))
+    )
+
+
+def all_resources() -> QuerySet[AcademicResource]:
+    """Every resource, active or not, for the administrator (HU-03)."""
+    return AcademicResource.objects.select_related("category").order_by(
+        "category__order", "category__name", "order", "name", "pk"
+    )

@@ -9,6 +9,11 @@ from .views import (
     ContentPublishView,
     ContentReorderView,
     KohaOpacView,
+    ResourceCategoryManageDetailView,
+    ResourceCategoryManageListView,
+    ResourceListView,
+    ResourceManageDetailView,
+    ResourceManageListView,
     ServiceDetailView,
     ServiceListView,
 )
@@ -39,5 +44,23 @@ urlpatterns = [
         "manage/contents/<slug:slug>/hide/",
         ContentHideView.as_view(),
         name="manage-content-hide",
+    ),
+    # Academic resources (HU-03)
+    path("resources/", ResourceListView.as_view(), name="resource-list"),
+    path(
+        "manage/resource-categories/",
+        ResourceCategoryManageListView.as_view(),
+        name="manage-resource-category-list",
+    ),
+    path(
+        "manage/resource-categories/<int:pk>/",
+        ResourceCategoryManageDetailView.as_view(),
+        name="manage-resource-category-detail",
+    ),
+    path("manage/resources/", ResourceManageListView.as_view(), name="manage-resource-list"),
+    path(
+        "manage/resources/<int:pk>/",
+        ResourceManageDetailView.as_view(),
+        name="manage-resource-detail",
     ),
 ]

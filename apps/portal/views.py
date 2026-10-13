@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import transaction
+from django.db.models import ProtectedError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -18,12 +19,16 @@ from rest_framework.views import APIView
 from apps.core.permissions import HasPermissionCode
 
 from . import selectors, services
-from .models import Content, ContentKind, ContentStatus
+from .models import Content, ContentKind, ContentStatus, ResourceCategory
 from .serializers import (
+    AcademicResourceWriteSerializer,
     ContentReorderSerializer,
     ContentSerializer,
     ContentWriteSerializer,
     KohaOpacStatusSerializer,
+    ResourceCategoryWithResourcesSerializer,
+    ResourceCategoryWriteSerializer,
+    ResourceListResponseSerializer,
     ServiceCategoryWithServicesSerializer,
     ServiceDetailSerializer,
     ServiceListResponseSerializer,
@@ -37,8 +42,16 @@ INVALID_CONTENT_TYPE_MESSAGE = (
     "Tipo de contenido no válido. Usa: " + ", ".join(ContentKind.values) + "."
 )
 
-# Permission code (lives in core_permission, seeded by migration portal.0003).
+NO_RESOURCES_MESSAGE = (
+    "En este momento no hay recursos académicos disponibles. Vuelve a consultar más tarde."
+)
+CATEGORY_IN_USE_MESSAGE = (
+    "No se puede eliminar la categoría porque tiene recursos. Muévelos o elimínalos primero."
+)
+
+# Permission codes (live in core_permission, seeded by migrations portal.0003 and 0004).
 MANAGE_CONTENT = "portal.manage_content"
+MANAGE_RESOURCES = "portal.manage_resources"
 
 
 class ServiceListView(APIView):
@@ -277,3 +290,138 @@ class ContentReorderView(ContentManageMixin, APIView):
             Content.objects.bulk_update(contents, ["order", "updated_by", "updated_at"])
 
         return Response(ContentWriteSerializer(selectors.all_contents(), many=True).data)
+
+
+# --- Academic resources (HU-03) --------------------------------------------------------
+
+
+class ResourceListView(APIView):
+    """Public list of subscribed databases and institutional resources (HU-03)."""
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        operation_id="portal_resources_list",
+        summary="Recursos académicos externos agrupados por categoría",
+        description=(
+            "Lista los recursos activos (bases de datos suscritas y recursos institucionales), "
+            "agrupados por categoría y ordenados. El frontend redirige a `url` (se recomienda "
+            "abrirla en una pestaña nueva). Si `requires_authentication` es true y no hay "
+            "sesión iniciada, `url` viene null: el frontend debe pedir el inicio de sesión y "
+            "volver a consultar. Si no hay recursos, `categories` viene vacío y `message` trae "
+            "el texto informativo."
+        ),
+        tags=["portal"],
+        responses=ResourceListResponseSerializer,
+    )
+    def get(self, request):
+        categories = selectors.categories_with_active_resources()
+        data = ResourceCategoryWithResourcesSerializer(
+            categories, many=True, context={"request": request}
+        ).data
+        return Response({"message": None if data else NO_RESOURCES_MESSAGE, "categories": data})
+
+
+class ResourceManageMixin:
+    """Administration of academic resources: requires `portal.manage_resources`."""
+
+    permission_classes = [HasPermissionCode]
+    required_permission = MANAGE_RESOURCES
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Categorías de recursos académicos (administración)",
+        tags=["portal"],
+    ),
+    post=extend_schema(
+        summary="Crear categoría de recursos académicos (administración)",
+        tags=["portal"],
+    ),
+)
+class ResourceCategoryManageListView(ResourceManageMixin, ListCreateAPIView):
+    serializer_class = ResourceCategoryWriteSerializer
+    queryset = ResourceCategory.objects.order_by("order", "name")
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Detalle de una categoría de recursos (administración)", tags=["portal"]
+    ),
+    put=extend_schema(summary="Editar categoría de recursos (administración)", tags=["portal"]),
+    patch=extend_schema(
+        summary="Editar parcialmente una categoría de recursos (administración)", tags=["portal"]
+    ),
+    delete=extend_schema(
+        summary="Eliminar categoría de recursos (administración)",
+        description="Responde 400 si la categoría todavía tiene recursos.",
+        tags=["portal"],
+    ),
+)
+class ResourceCategoryManageDetailView(ResourceManageMixin, RetrieveUpdateDestroyAPIView):
+    serializer_class = ResourceCategoryWriteSerializer
+    queryset = ResourceCategory.objects.all()
+
+    def perform_destroy(self, instance):
+        try:
+            instance.delete()
+        except ProtectedError as exc:
+            raise ValidationError({"detail": [CATEGORY_IN_USE_MESSAGE]}) from exc
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Recursos académicos (administración)",
+        description=(
+            "Lista todos los recursos, activos e inactivos. Filtra con `?category=<id>` y "
+            "`?is_active=true|false`."
+        ),
+        parameters=[
+            OpenApiParameter("category", OpenApiTypes.INT, description="Id de la categoría."),
+            OpenApiParameter("is_active", OpenApiTypes.BOOL, description="true o false."),
+        ],
+        tags=["portal"],
+    ),
+    post=extend_schema(
+        summary="Crear recurso académico (administración)",
+        description=(
+            "El enlace debe empezar por http:// o https:// y el nombre no puede repetirse "
+            "dentro de la misma categoría."
+        ),
+        tags=["portal"],
+    ),
+)
+class ResourceManageListView(ResourceManageMixin, ListCreateAPIView):
+    serializer_class = AcademicResourceWriteSerializer
+
+    def get_queryset(self):
+        resources = selectors.all_resources()
+        params = self.request.query_params
+        category = params.get("category")
+        if category:
+            if not category.isdigit():
+                raise ValidationError({"category": ["`category` debe ser el id de la categoría."]})
+            resources = resources.filter(category_id=int(category))
+        is_active = params.get("is_active")
+        if is_active:
+            if is_active.lower() not in ("true", "false"):
+                raise ValidationError({"is_active": ["`is_active` debe ser true o false."]})
+            resources = resources.filter(is_active=is_active.lower() == "true")
+        return resources
+
+
+@extend_schema_view(
+    get=extend_schema(summary="Detalle de un recurso académico (administración)", tags=["portal"]),
+    put=extend_schema(summary="Editar recurso académico (administración)", tags=["portal"]),
+    patch=extend_schema(
+        summary="Editar parcialmente un recurso académico (administración)",
+        description="Envía `is_active: false` para ocultarlo del portal sin eliminarlo.",
+        tags=["portal"],
+    ),
+    delete=extend_schema(summary="Eliminar recurso académico (administración)", tags=["portal"]),
+)
+class ResourceManageDetailView(ResourceManageMixin, RetrieveUpdateDestroyAPIView):
+    serializer_class = AcademicResourceWriteSerializer
+
+    def get_queryset(self):
+        return selectors.all_resources()

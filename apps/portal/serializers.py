@@ -1,8 +1,24 @@
+from urllib.parse import urlsplit
+
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
-from .models import Content, ContentKind, ContentStatus, Service, ServiceCategory
+from .models import (
+    AcademicResource,
+    Content,
+    ContentKind,
+    ContentStatus,
+    ResourceCategory,
+    Service,
+    ServiceCategory,
+)
+
+ORDER_ERRORS = {
+    "invalid": "El orden debe ser un número entero.",
+    "min_value": "El orden no puede ser negativo.",
+    "max_value": "El orden no puede ser mayor que {max_value}.",
+}
 
 
 class ServiceSummarySerializer(serializers.ModelSerializer):
@@ -242,3 +258,151 @@ class ContentReorderSerializer(serializers.Serializer):
                 f"No existen contenidos con id: {', '.join(map(str, missing))}."
             )
         return items
+
+
+# --- Academic resources (HU-03) --------------------------------------------------------
+
+
+class PublicResourceSerializer(serializers.ModelSerializer):
+    """A subscribed database or institutional resource as the portal shows it.
+
+    Resources that require authentication only give their `url` to a logged-in user;
+    anonymous visitors get `url: null` and the frontend sends them to log in first.
+    """
+
+    url = serializers.SerializerMethodField(
+        help_text=(
+            "Enlace externo del recurso. null si `requires_authentication` es true y la "
+            "petición no tiene sesión iniciada."
+        )
+    )
+
+    class Meta:
+        model = AcademicResource
+        fields = ["id", "name", "description", "url", "requires_authentication"]
+
+    def get_url(self, resource: AcademicResource) -> str | None:
+        request = self.context.get("request")
+        is_authenticated = bool(request and request.user and request.user.is_authenticated)
+        if resource.requires_authentication and not is_authenticated:
+            return None
+        return resource.url
+
+
+class ResourceCategoryWithResourcesSerializer(serializers.ModelSerializer):
+    resources = PublicResourceSerializer(source="active_resources", many=True, read_only=True)
+
+    class Meta:
+        model = ResourceCategory
+        fields = ["id", "name", "description", "resources"]
+
+
+class ResourceListResponseSerializer(serializers.Serializer):
+    """Shape of GET /api/v1/portal/resources/ (documentation only)."""
+
+    message = serializers.CharField(
+        allow_null=True,
+        help_text="Mensaje informativo cuando no hay recursos disponibles; null si los hay.",
+    )
+    categories = ResourceCategoryWithResourcesSerializer(many=True)
+
+
+class ResourceCategoryWriteSerializer(serializers.ModelSerializer):
+    """Create and edit resource categories from the administration (HU-03)."""
+
+    class Meta:
+        model = ResourceCategory
+        fields = ["id", "name", "description", "order", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        extra_kwargs = {
+            "name": {
+                "validators": [
+                    UniqueValidator(
+                        queryset=ResourceCategory.objects.all(),
+                        message="Ya existe una categoría con este nombre.",
+                    )
+                ],
+                "error_messages": {
+                    "required": "El nombre de la categoría es obligatorio.",
+                    "null": "El nombre de la categoría es obligatorio.",
+                    "blank": "El nombre de la categoría no puede estar vacío.",
+                    "max_length": "El nombre no puede superar {max_length} caracteres.",
+                },
+            },
+            "order": {"error_messages": ORDER_ERRORS},
+        }
+
+
+class AcademicResourceWriteSerializer(serializers.ModelSerializer):
+    """Create and edit academic resources from the administration (HU-03).
+
+    `is_active: false` hides the resource from the portal without deleting it.
+    """
+
+    category_name = serializers.CharField(source="category.name", read_only=True)
+
+    class Meta:
+        model = AcademicResource
+        fields = [
+            "id",
+            "category",
+            "category_name",
+            "name",
+            "description",
+            "url",
+            "requires_authentication",
+            "is_active",
+            "order",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        # The unique (category, name) constraint is checked in validate() in Spanish.
+        validators = []
+        extra_kwargs = {
+            "category": {
+                "error_messages": {
+                    "required": "La categoría es obligatoria.",
+                    "null": "La categoría es obligatoria.",
+                    "does_not_exist": "La categoría no existe.",
+                    "incorrect_type": "La categoría debe indicarse con su id numérico.",
+                }
+            },
+            "name": {
+                "error_messages": {
+                    "required": "El nombre del recurso es obligatorio.",
+                    "null": "El nombre del recurso es obligatorio.",
+                    "blank": "El nombre del recurso no puede estar vacío.",
+                    "max_length": "El nombre no puede superar {max_length} caracteres.",
+                }
+            },
+            "url": {
+                "error_messages": {
+                    "required": "El enlace del recurso es obligatorio.",
+                    "null": "El enlace del recurso es obligatorio.",
+                    "blank": "El enlace del recurso no puede estar vacío.",
+                    "invalid": "El enlace no es válido. Debe empezar por http:// o https://.",
+                    "max_length": "El enlace no puede superar {max_length} caracteres.",
+                }
+            },
+            "order": {"error_messages": ORDER_ERRORS},
+        }
+
+    def validate_url(self, url):
+        if urlsplit(url).scheme.lower() not in ("http", "https"):
+            raise serializers.ValidationError(
+                "El enlace no es válido. Debe empezar por http:// o https://."
+            )
+        return url
+
+    def validate(self, attrs):
+        category = attrs.get("category", getattr(self.instance, "category", None))
+        name = attrs.get("name", getattr(self.instance, "name", None))
+        duplicated = AcademicResource.objects.filter(category=category, name__iexact=name)
+        if self.instance is not None:
+            duplicated = duplicated.exclude(pk=self.instance.pk)
+        if duplicated.exists():
+            raise serializers.ValidationError(
+                {"name": ["Ya existe un recurso con este nombre en la categoría."]}
+            )
+        return attrs
