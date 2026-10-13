@@ -11,6 +11,7 @@ from apps.core.models import Permission, Role, RolePermission, User, UserRole, U
 from apps.core.permissions import HasPermissionCode
 from apps.core.rbac import ADMIN_ROLE_NAME, MANAGE_ROLES
 from apps.portal.views import MANAGE_CONTENT
+from apps.system_config.views import MANAGE_PARAMETERS
 
 pytestmark = pytest.mark.django_db
 
@@ -18,6 +19,10 @@ ROLES_URL = reverse("core:role-list")
 PERMISSIONS_URL = reverse("core:permission-list")
 USERS_URL = reverse("core:user-search")
 MY_ACCESS_URL = reverse("core:my-access")
+
+# Every permission the migrations give to the Administrador role, sorted by code.
+# Add here the permission of each new module (core.0002, portal.0003, system_config.0002).
+ADMIN_PERMISSIONS = sorted([MANAGE_ROLES, MANAGE_CONTENT, MANAGE_PARAMETERS])
 
 
 def user_roles_url(user):
@@ -104,12 +109,12 @@ class TestCatalog:
         assert response.status_code == 200
         roles = {role["name"]: role for role in response.json()["results"]}
         assert roles["Personal autorizado"]["permissions"] == ["spaces.approve_reservation"]
-        assert roles[ADMIN_ROLE_NAME]["permissions"] == [MANAGE_ROLES, MANAGE_CONTENT]
+        assert roles[ADMIN_ROLE_NAME]["permissions"] == ADMIN_PERMISSIONS
 
     def test_lists_permissions(self, admin, staff_role):
         response = client_for(admin).get(PERMISSIONS_URL)
         codes = [p["code"] for p in response.json()["results"]]
-        assert codes == [MANAGE_ROLES, MANAGE_CONTENT, "spaces.approve_reservation"]
+        assert codes == sorted([*ADMIN_PERMISSIONS, "spaces.approve_reservation"])
 
 
 class TestAssignRole:
@@ -211,7 +216,7 @@ class TestMyAccess:
         assert response.status_code == 200
         assert response.json() == {
             "roles": [ADMIN_ROLE_NAME],
-            "permissions": [MANAGE_ROLES, MANAGE_CONTENT],
+            "permissions": ADMIN_PERMISSIONS,
             "is_superuser": False,
         }
 
@@ -230,5 +235,4 @@ def test_migration_seeds_the_roles_and_the_admin_permission():
     } <= names
     admin_role = Role.objects.get(name=ADMIN_ROLE_NAME)
     codes = set(admin_role.role_permissions.values_list("permission__code", flat=True))
-    # portal.manage_content is seeded by migration portal.0003 (HU-04).
-    assert codes == {MANAGE_ROLES, MANAGE_CONTENT}
+    assert codes == set(ADMIN_PERMISSIONS)

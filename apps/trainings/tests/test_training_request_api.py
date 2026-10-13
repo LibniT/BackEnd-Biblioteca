@@ -197,8 +197,10 @@ class TestBusinessDays:
         assert "anticipación" in response.json()["desired_date"][0]
 
     def test_minimum_notice_comes_from_general_parameters(self, auth_client, payload):
-        GeneralParameter.objects.create(
-            code=MIN_NOTICE_PARAMETER, value="30", data_type=ParameterDataType.INTEGER
+        # The parameter is seeded by migration system_config.0002; here it is changed.
+        GeneralParameter.objects.update_or_create(
+            code=MIN_NOTICE_PARAMETER,
+            defaults={"value": "30", "data_type": ParameterDataType.INTEGER},
         )
         response = auth_client.post(URL, payload, format="json")
         assert response.status_code == 400

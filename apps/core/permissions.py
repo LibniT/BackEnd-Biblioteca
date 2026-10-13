@@ -1,6 +1,6 @@
 """DRF permission classes based on the system's own roles (RF-07 / HU-07)."""
 
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 
 class HasPermissionCode(BasePermission):
@@ -26,3 +26,16 @@ class HasPermissionCode(BasePermission):
             )
         user = request.user
         return bool(user and user.is_authenticated and user.has_perm(code))
+
+
+class PublicReadOrHasPermissionCode(HasPermissionCode):
+    """Anyone can read (GET, HEAD, OPTIONS); writing needs the view's `required_permission`.
+
+    For catalogs the whole community consults but only the administration edits,
+    such as holidays or the library's opening hours (RF-28 / HU-28).
+    """
+
+    def has_permission(self, request, view) -> bool:
+        if request.method in SAFE_METHODS:
+            return True
+        return super().has_permission(request, view)
