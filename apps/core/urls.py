@@ -1,4 +1,5 @@
 from django.urls import path
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from .views import (
     HealthCheckView,
@@ -28,4 +29,7 @@ urlpatterns = [
     path("me/access/", MyAccessView.as_view(), name="my-access"),
     # User profile (HU-06)
     path("me/", MyProfileView.as_view(), name="my-profile"),
+    # JWT (HU-05 / Sprint 2)
+    path("token/", TokenObtainPairView.as_view(), name="token-obtain-pair"),
+    path("token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
 ]

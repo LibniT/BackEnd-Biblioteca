@@ -6,3 +6,4 @@ django-cors-headers>=4.9,<5
 psycopg[binary]>=3.3,<3.4
 gunicorn>=26,<27
 pillow>=11.3,<13
+djangorestframework-simplejwt>=5.3,<5.4
