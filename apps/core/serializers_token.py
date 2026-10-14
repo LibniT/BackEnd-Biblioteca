@@ -1,5 +1,5 @@
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from rest_framework_simplejwt.tokens import RefreshToken, AccessToken
+from rest_framework_simplejwt.tokens import AccessToken
 
 from .models import User
 
@@ -16,6 +16,10 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
         # Roles y permisos del sistema RBAC (no del User por defecto)
         token["roles"] = sorted(user.get_role_names()) if hasattr(user, "get_role_names") else []
-        token["permissions"] = sorted(user.get_role_permission_codes()) if hasattr(user, "get_role_permission_codes") else []
+        token["permissions"] = (
+            sorted(user.get_role_permission_codes())
+            if hasattr(user, "get_role_permission_codes")
+            else []
+        )
 
         return token

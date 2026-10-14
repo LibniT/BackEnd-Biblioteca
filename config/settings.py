@@ -5,8 +5,8 @@ Every value that changes between machines (passwords, database, debug)
 comes from environment variables / the .env file. See .env.example.
 """
 
-from pathlib import Path
 from datetime import timedelta
+from pathlib import Path
 
 import environ
 

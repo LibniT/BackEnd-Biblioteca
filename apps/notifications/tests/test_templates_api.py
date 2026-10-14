@@ -160,4 +160,4 @@ class TestPermissions:
         assert student.get(LIST_URL).status_code == 403
         assert student.post(LIST_URL, valid_payload(), format="json").status_code == 403
         assert student.patch(detail_url(template.pk), {"body": "x"}).status_code == 403
-        assert api_client.get(LIST_URL).status_code == 403
+        assert api_client.get(LIST_URL).status_code == 401

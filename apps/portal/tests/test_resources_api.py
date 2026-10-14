@@ -323,7 +323,7 @@ class TestPermissions:
         assert AcademicResource.objects.filter(name="Scopus").exists()
 
     def test_anonymous_cannot_manage(self, api_client):
-        assert api_client.get(MANAGE_LIST_URL).status_code == 403
+        assert api_client.get(MANAGE_LIST_URL).status_code == 401
 
     def test_public_list_needs_no_session(self, api_client):
         assert api_client.get(LIST_URL).status_code == 200

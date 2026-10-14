@@ -145,7 +145,7 @@ class TestCreate:
         assert "training_line" in response.json()
 
     def test_requires_login(self, payload):
-        assert APIClient().post(URL, payload, format="json").status_code == 403
+        assert APIClient().post(URL, payload, format="json").status_code == 401
 
 
 class TestBusinessDays:

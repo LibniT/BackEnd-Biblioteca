@@ -77,7 +77,7 @@ def client_for(user):
 
 class TestAccessControl:
     def test_anonymous_cannot_manage_roles(self, api_client):
-        assert api_client.get(ROLES_URL).status_code == 403
+        assert api_client.get(ROLES_URL).status_code == 401
 
     def test_user_without_permission_is_rejected(self, student):
         response = client_for(student).get(ROLES_URL)
@@ -222,7 +222,7 @@ class TestMyAccess:
         }
 
     def test_requires_login(self, api_client):
-        assert api_client.get(MY_ACCESS_URL).status_code == 403
+        assert api_client.get(MY_ACCESS_URL).status_code == 401
 
 
 def test_migration_seeds_the_roles_and_the_admin_permission():

@@ -588,13 +588,13 @@ class TestPermissions:
     def test_parameters_are_not_public(self, api_client, student_client):
         GeneralParameter.objects.create(code="p", value="1")
 
-        assert api_client.get(PARAMETERS_URL).status_code == 403
+        assert api_client.get(PARAMETERS_URL).status_code == 401
         assert student_client.get(PARAMETERS_URL).status_code == 403
         assert student_client.get(parameter_url("p")).status_code == 403
 
     def test_anonymous_cannot_write(self, api_client):
         response = api_client.post(HOLIDAYS_URL, {"date": "2026-10-12", "name": "x"})
-        assert response.status_code == 403
+        assert response.status_code == 401
 
     def test_administrator_role_has_the_permission(self, admin):
         assert admin.has_perm("system_config.manage_parameters")
