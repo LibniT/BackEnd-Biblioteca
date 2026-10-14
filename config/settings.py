@@ -5,6 +5,7 @@ Every value that changes between machines (passwords, database, debug)
 comes from environment variables / the .env file. See .env.example.
 """
 
+from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -17,6 +18,7 @@ env = environ.Env(
     CORS_ALLOWED_ORIGINS=(list, []),
     CSRF_TRUSTED_ORIGINS=(list, []),
     DB_CONN_MAX_AGE=(int, 60),
+    KOHA_OPAC_URL=(str, ""),
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
@@ -125,7 +127,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        # JWT / institutional login arrives with HU-05 (Sprint 2).
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
@@ -149,6 +151,12 @@ SPECTACULAR_SETTINGS = {
 CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
 CORS_ALLOW_CREDENTIALS = True
 
+# --- Integrations -----------------------------------------------------------
+# Public catalog (OPAC) of Koha. Empty = not configured: the portal reports the
+# catalog as unavailable instead of failing (HU-02).
+
+KOHA_OPAC_URL = env("KOHA_OPAC_URL")
+
 # --- Logging ----------------------------------------------------------------
 
 LOGGING = {
@@ -156,4 +164,13 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": "INFO"},
+}
+
+# --- JWT (djangorestframework-simplejwt) ------------------------------------
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": False,
+    "TOKEN_OBTAIN_SERIALIZER": "apps.core.serializers_token.CustomTokenObtainPairSerializer",
 }

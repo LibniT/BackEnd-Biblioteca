@@ -1,9 +1,26 @@
 from django.db import connection
-from drf_spectacular.utils import extend_schema, inline_serializer
-from rest_framework import serializers
-from rest_framework.permissions import AllowAny
+from django.db.models import Prefetch, Q
+from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
+from rest_framework import serializers, status
+from rest_framework.exceptions import NotFound
+from rest_framework.generics import ListAPIView
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from . import rbac
+from .models import Permission, Role, RolePermission, User, UserRole
+from .permissions import HasPermissionCode
+from .serializers import (
+    AssignRoleSerializer,
+    MyAccessSerializer,
+    PermissionSerializer,
+    ProfileSerializer,
+    ProfileUpdateSerializer,
+    RoleSerializer,
+    UserRoleSerializer,
+    UserWithRolesSerializer,
+)
 
 
 class HealthCheckView(APIView):
@@ -29,3 +46,200 @@ class HealthCheckView(APIView):
             database = "unavailable"
         status_code = 200 if database == "ok" else 503
         return Response({"status": "ok", "database": database}, status=status_code)
+
+
+# --- RBAC: roles and permissions (RF-07 / HU-07) --------------------------------
+
+USER_NOT_FOUND = "El usuario no existe."
+ROLE_NOT_FOUND = "El rol no existe."
+
+
+def _get_user(user_id) -> User:
+    try:
+        return User.objects.get(pk=user_id)
+    except User.DoesNotExist as exc:
+        raise NotFound(USER_NOT_FOUND) from exc
+
+
+def _get_role(role_id) -> Role:
+    try:
+        return Role.objects.get(pk=role_id)
+    except Role.DoesNotExist as exc:
+        raise NotFound(ROLE_NOT_FOUND) from exc
+
+
+def _roles_with_permissions():
+    return Role.objects.prefetch_related(
+        Prefetch("role_permissions", queryset=RolePermission.objects.select_related("permission"))
+    )
+
+
+def _users_with_roles():
+    return User.objects.prefetch_related(
+        Prefetch("user_roles", queryset=UserRole.objects.select_related("role"))
+    )
+
+
+@extend_schema(summary="Roles del sistema con sus permisos", tags=["rbac"])
+class RoleListView(ListAPIView):
+    permission_classes = [HasPermissionCode]
+    required_permission = rbac.MANAGE_ROLES
+    serializer_class = RoleSerializer
+
+    def get_queryset(self):
+        return _roles_with_permissions().order_by("name")
+
+
+@extend_schema(summary="Permisos disponibles", tags=["rbac"])
+class PermissionListView(ListAPIView):
+    permission_classes = [HasPermissionCode]
+    required_permission = rbac.MANAGE_ROLES
+    serializer_class = PermissionSerializer
+    queryset = Permission.objects.order_by("code")
+
+
+@extend_schema(
+    summary="Buscar usuarios para gestionar sus roles",
+    description=(
+        "Busca por correo, identificación institucional, nombres o apellidos. "
+        "Si no hay coincidencias, `results` viene vacío y el frontend informa que "
+        "el usuario no fue encontrado (HU-07, CA3)."
+    ),
+    parameters=[OpenApiParameter("search", str, description="Texto a buscar.")],
+    tags=["rbac"],
+)
+class UserSearchView(ListAPIView):
+    permission_classes = [HasPermissionCode]
+    required_permission = rbac.MANAGE_ROLES
+    serializer_class = UserWithRolesSerializer
+
+    def get_queryset(self):
+        queryset = _users_with_roles().order_by("last_name", "first_name")
+        term = self.request.query_params.get("search", "").strip()
+        if term:
+            queryset = queryset.filter(
+                Q(email__icontains=term)
+                | Q(institutional_id__icontains=term)
+                | Q(first_name__icontains=term)
+                | Q(last_name__icontains=term)
+            )
+        return queryset
+
+
+class UserRoleListView(APIView):
+    """Roles of one user: list them (GET) and assign a new one (POST)."""
+
+    permission_classes = [HasPermissionCode]
+    required_permission = rbac.MANAGE_ROLES
+
+    @extend_schema(
+        summary="Roles asignados a un usuario",
+        description="Responde 404 si el usuario no existe (HU-07, CA3).",
+        responses=UserRoleSerializer(many=True),
+        tags=["rbac"],
+    )
+    def get(self, request, user_id):
+        user = _get_user(user_id)
+        user_roles = user.user_roles.select_related("role", "assigned_by").order_by("role__name")
+        return Response(UserRoleSerializer(user_roles, many=True).data)
+
+    @extend_schema(
+        summary="Asignar un rol a un usuario",
+        description=(
+            "Los permisos del rol quedan vigentes de inmediato (HU-07, CA1). "
+            "Responde 400 si el usuario ya tiene el rol o si el rol está inactivo."
+        ),
+        request=AssignRoleSerializer,
+        responses={201: UserRoleSerializer},
+        tags=["rbac"],
+    )
+    def post(self, request, user_id):
+        user = _get_user(user_id)
+        serializer = AssignRoleSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user_role = rbac.assign_role(
+            user=user, role=serializer.validated_data["role"], assigned_by=request.user
+        )
+        return Response(UserRoleSerializer(user_role).data, status=status.HTTP_201_CREATED)
+
+
+class UserRoleDetailView(APIView):
+    permission_classes = [HasPermissionCode]
+    required_permission = rbac.MANAGE_ROLES
+
+    @extend_schema(
+        summary="Retirar un rol a un usuario",
+        description=(
+            "El usuario pierde los permisos del rol (HU-07, CA2). Un administrador no "
+            "puede retirarse su propio rol de Administrador: responde 400 (HU-07, CA4)."
+        ),
+        responses={204: None},
+        tags=["rbac"],
+    )
+    def delete(self, request, user_id, role_id):
+        user = _get_user(user_id)
+        role = _get_role(role_id)
+        rbac.revoke_role(user=user, role=role, revoked_by=request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class MyAccessView(APIView):
+    """Roles and permission codes of the logged-in user."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Mis roles y permisos",
+        description="El frontend lo usa para mostrar u ocultar opciones según el rol.",
+        responses=MyAccessSerializer,
+        tags=["rbac"],
+    )
+    def get(self, request):
+        user = request.user
+        data = {
+            "roles": sorted(user.get_role_names()),
+            "permissions": sorted(user.get_role_permission_codes()),
+            "is_superuser": user.is_superuser,
+        }
+        return Response(MyAccessSerializer(data).data)
+
+
+# --- User profile (RF-06 / HU-06) ---------------------------------------------------
+
+
+class MyProfileView(APIView):
+    """Profile of the logged-in user. Always works on request.user: there is no
+    user id in the URL, so nobody can read or change another person's profile."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Mi perfil",
+        description=(
+            "Datos institucionales (solo lectura) y campos complementarios editables del "
+            "usuario autenticado (HU-06, CA1)."
+        ),
+        responses=ProfileSerializer,
+        tags=["core"],
+    )
+    def get(self, request):
+        return Response(ProfileSerializer(request.user).data)
+
+    @extend_schema(
+        summary="Actualizar mi perfil",
+        description=(
+            "Actualiza solo los campos complementarios: `phone`, `program`, `department` y "
+            "`semester` (HU-06, CA3). Los datos institucionales (correo, identificación, "
+            "nombres, apellidos, tipo de usuario) son de solo lectura: si se envían, se "
+            "ignoran y conservan su valor (CA2). Los datos inválidos responden 400 con el "
+            "mensaje de cada campo (CA4). Devuelve el perfil completo actualizado."
+        ),
+        request=ProfileUpdateSerializer,
+        responses=ProfileSerializer,
+        tags=["core"],
+    )
+    def patch(self, request):
+        serializer = ProfileUpdateSerializer(request.user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response(ProfileSerializer(user).data)
