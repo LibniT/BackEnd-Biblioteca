@@ -78,6 +78,7 @@ class Notification(TimeStampedModel):
         related_name="notifications",
         verbose_name="solicitud",
     )
+    event_type = models.CharField("evento", max_length=30, choices=EventType.choices, blank=True)
     recipient_email = models.EmailField("correo de destino")
     subject = models.CharField("asunto", max_length=255)
     body = models.TextField("cuerpo del mensaje")

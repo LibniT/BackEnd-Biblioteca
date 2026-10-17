@@ -6,8 +6,8 @@ from rest_framework.test import APIClient
 
 from apps.core.models import RequestType, Role, User, UserRole, UserType
 from apps.core.rbac import ADMIN_ROLE_NAME
-from apps.notifications.models import EventType, NotificationTemplate
-from apps.notifications.services import queue_notification
+from apps.notifications.models import EventType, Notification, NotificationTemplate
+from apps.notifications.services import notify
 
 pytestmark = pytest.mark.django_db
 
@@ -54,6 +54,12 @@ def valid_payload(**extra):
     return payload
 
 
+@pytest.fixture(autouse=True)
+def no_seeded_templates():
+    """These tests manage the templates themselves; drop the ones notifications.0003 seeds."""
+    NotificationTemplate.objects.all().delete()
+
+
 @pytest.fixture
 def admin():
     # The Administrador role gets system_config.manage_parameters from system_config.0002.
@@ -90,16 +96,9 @@ class TestTemplates:
         template = make_template()
 
         admin_client.patch(detail_url(template.pk), {"subject": "Hola {first_name}"}, format="json")
-        notification = queue_notification(
-            user=admin,
-            event_type=EventType.REQUEST_CREATED,
-            service_request=None,
-            context={"first_name": "Ana"},
-            default_subject="x",
-            default_body="x",
-        )
+        notify(EventType.REQUEST_CREATED, admin)
 
-        assert notification.subject == "Hola Ana"
+        assert Notification.objects.get().subject == "Hola Ana"
 
     def test_one_template_per_event_and_request_type(self, admin_client):
         make_template(request_type=RequestType.TRAINING)
