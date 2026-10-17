@@ -84,6 +84,12 @@ def test_free_day_has_the_opening_hours_as_available(sala):
     assert day.slots == (Slot(t(8), t(12), AVAILABLE), Slot(t(14), t(18), AVAILABLE))
 
 
+def test_reservation_in_progress_holds_its_time(sala, user):
+    reserve(sala, user, MONDAY, t(8), t(9), status=RequestStatus.IN_PROGRESS)
+
+    assert only_day(sala, MONDAY).slots[0] == Slot(t(8), t(9), RESERVED)
+
+
 def test_reservations_split_the_hours(sala, user):
     reserve(sala, user, MONDAY, t(9), t(10))
     reserve(sala, user, MONDAY, t(10), t(11), status=RequestStatus.APPROVED)

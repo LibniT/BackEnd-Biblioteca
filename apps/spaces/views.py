@@ -224,9 +224,10 @@ class SpaceStatusView(ManageSpacesMixin, APIView):
         summary="Cambiar el estado de un espacio (administración)",
         description=(
             "Un espacio en mantenimiento o inactivo deja de aparecer en el catálogo público "
-            "y no admite reservas nuevas. Si tiene reservas futuras pendientes o aprobadas, "
-            "responde 409 con la lista y no cambia nada (CA3); para aplicarlo igual, envía "
-            "de nuevo con `confirm: true`. Las reservas no se cancelan solas: se gestionan "
+            "y no admite reservas nuevas. Si tiene reservas futuras pendientes, aprobadas o "
+            "en curso, responde 409 con la lista y no cambia nada (CA3); para aplicarlo "
+            "igual, envía de nuevo con `confirm: true`. Las reservas no se cancelan solas: "
+            "se gestionan "
             "desde la gestión de reservas (HU-19)."
         ),
         request=SpaceStatusSerializer,

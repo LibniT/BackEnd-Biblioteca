@@ -56,8 +56,13 @@ class DayAvailability:
         return self.date.weekday()
 
 
-# Reservations still holding their time: pending or already approved.
-ACTIVE_REQUEST_STATUSES = (RequestStatus.PENDING, RequestStatus.APPROVED)
+# Reservations still holding their time: pending, approved or in progress. Same set as
+# find_conflicts() (HU-18), so the calendar and the conflict check always agree.
+ACTIVE_REQUEST_STATUSES = (
+    RequestStatus.PENDING,
+    RequestStatus.APPROVED,
+    RequestStatus.IN_PROGRESS,
+)
 
 
 def _holding_time() -> QuerySet:
