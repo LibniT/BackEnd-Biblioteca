@@ -12,7 +12,7 @@ class NotificationTemplateAdmin(admin.ModelAdmin):
 
 @admin.register(Notification)
 class NotificationAdmin(admin.ModelAdmin):
-    list_display = ["subject", "recipient_email", "status", "attempts", "scheduled_for", "sent_at"]
-    list_filter = ["status"]
+    list_display = ["subject", "recipient_email", "event_type", "status", "attempts", "sent_at"]
+    list_filter = ["event_type", "status"]
     search_fields = ["recipient_email", "subject"]
     raw_id_fields = ["user", "service_request"]

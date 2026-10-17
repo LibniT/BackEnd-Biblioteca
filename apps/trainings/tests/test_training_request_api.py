@@ -3,6 +3,7 @@
 import datetime
 
 import pytest
+from django.core import mail
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -98,11 +99,23 @@ class TestCreate:
         assert notification.status == NotificationStatus.PENDING
         assert line.name in notification.body
 
+    def test_ca1_the_e_mail_goes_out_after_the_commit(
+        self, auth_client, user, payload, line, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            auth_client.post(URL, payload, format="json")
+
+        assert len(mail.outbox) == 1
+        assert mail.outbox[0].to == [user.email]
+        assert mail.outbox[0].subject == "Recibimos tu solicitud de capacitación"
+        assert f"«{line.name}»" in mail.outbox[0].body
+        assert Notification.objects.get().status == NotificationStatus.SENT
+
     def test_ca1_uses_the_configured_template(self, auth_client, payload):
-        NotificationTemplate.objects.create(
-            name="Capacitación creada",
-            event_type=EventType.REQUEST_CREATED,
-            request_type=RequestType.TRAINING,
+        # notifications.0003 seeds this template; the administrator edits it.
+        NotificationTemplate.objects.filter(
+            event_type=EventType.REQUEST_CREATED, request_type=RequestType.TRAINING
+        ).update(
             subject="Solicitud #{request_id} recibida",
             body="Hola {first_name}, tu solicitud para {training_line} está pendiente.",
         )

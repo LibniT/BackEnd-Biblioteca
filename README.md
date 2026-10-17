@@ -72,7 +72,29 @@ Si alguien agrega una librería a `requirements/`, reconstruye la imagen con `do
 - La contraseña de Supabase **nunca** se sube al repo. Se comparte por el canal privado del equipo.
 - Solo se migra Supabase desde `develop` o `main`, nunca desde una rama personal con migraciones a medias.
 
-## 5. Plan B: sin Docker
+## 5. Correo y recordatorios (HU-27)
+
+Los correos se envían con `notify()` usando las plantillas que el administrador edita (admin o `/api/v1/notifications/templates/`). Cada envío queda en **Notificaciones** del admin con su estado (pendiente, enviada, fallida), intentos y último error; si falla, se intenta hasta 3 veces en total.
+
+**Configuración** (en tu `.env`; ver `.env.example`):
+
+| Variable | Desarrollo (por defecto) | Producción |
+|---|---|---|
+| `EMAIL_BACKEND` | `django.core.mail.backends.console.EmailBackend`: el correo se imprime en `docker compose logs web` | `django.core.mail.backends.smtp.EmailBackend` |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS` | no se usan | servidor SMTP, p. ej. `smtp.gmail.com`, `587`, `True` |
+| `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | vacíos | cuenta y contraseña de aplicación. **Nunca** en el repo |
+| `DEFAULT_FROM_EMAIL` | `Biblioteca UPC <no-reply@localhost>` | remitente institucional |
+
+**Recordatorios**: `python manage.py send_reminders` avisa a los usuarios de sus reservas aprobadas que empiezan en las próximas 24 horas, una sola vez por reserva. Prográmalo **cada hora** desde un único programador:
+
+```bash
+# cron del servidor (crontab -e)
+0 * * * * cd /ruta/al/proyecto && docker compose exec -T web python manage.py send_reminders
+```
+
+Con Celery beat, crea una tarea que llame a `call_command("send_reminders")` y prográmala con `crontab(minute=0)`.
+
+## 6. Plan B: sin Docker
 
 Si tu equipo no puede correr Docker:
 
@@ -87,7 +109,7 @@ python manage.py runserver
 
 Necesitas Python 3.12.
 
-## 6. Cómo trabajamos con Git
+## 7. Cómo trabajamos con Git
 
 ### Ramas
 
@@ -131,7 +153,7 @@ docs: update README
 chore: bump django
 ```
 
-## 7. Estructura
+## 8. Estructura
 
 ```
 config/              settings, urls raíz, wsgi/asgi
@@ -159,7 +181,7 @@ docker/              scripts del contenedor
 - Por defecto todo endpoint exige sesión iniciada. Un endpoint público debe declarar `permission_classes = [AllowAny]`.
 - Las pruebas van en `apps/<modulo>/tests/test_*.py`.
 
-## 8. Configuración del repo en GitHub (una sola vez, la hace el dueño)
+## 9. Configuración del repo en GitHub (una sola vez, la hace el dueño)
 
 En **Settings → Branches → Add branch ruleset**, para `main` y `develop`:
 

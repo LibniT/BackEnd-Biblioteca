@@ -19,6 +19,13 @@ env = environ.Env(
     CSRF_TRUSTED_ORIGINS=(list, []),
     DB_CONN_MAX_AGE=(int, 60),
     KOHA_OPAC_URL=(str, ""),
+    EMAIL_BACKEND=(str, "django.core.mail.backends.console.EmailBackend"),
+    EMAIL_HOST=(str, "localhost"),
+    EMAIL_PORT=(int, 587),
+    EMAIL_HOST_USER=(str, ""),
+    EMAIL_HOST_PASSWORD=(str, ""),
+    EMAIL_USE_TLS=(bool, True),
+    DEFAULT_FROM_EMAIL=(str, "Biblioteca UPC <no-reply@localhost>"),
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
@@ -156,6 +163,20 @@ CORS_ALLOW_CREDENTIALS = True
 # catalog as unavailable instead of failing (HU-02).
 
 KOHA_OPAC_URL = env("KOHA_OPAC_URL")
+
+# --- E-mail (HU-27) -----------------------------------------------------------
+# Console backend by default: in development the e-mails are printed in the log.
+
+EMAIL_BACKEND = env("EMAIL_BACKEND")
+EMAIL_HOST = env("EMAIL_HOST")
+EMAIL_PORT = env("EMAIL_PORT")
+EMAIL_HOST_USER = env("EMAIL_HOST_USER")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
+EMAIL_USE_TLS = env("EMAIL_USE_TLS")
+# Seconds per attempt: caps how long a dead SMTP server blocks the request
+# (up to 3 attempts x EMAIL_TIMEOUT, see notifications.services.MAX_ATTEMPTS).
+EMAIL_TIMEOUT = 5
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
 
 # --- Logging ----------------------------------------------------------------
 
