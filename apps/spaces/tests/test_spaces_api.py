@@ -9,10 +9,20 @@ from django.urls import reverse
 from PIL import Image
 from rest_framework.test import APIClient
 
-from apps.core.models import Permission, Role, RolePermission, User, UserRole, UserType
+from apps.core.models import (
+    Permission,
+    RequestStatus,
+    RequestType,
+    Role,
+    RolePermission,
+    ServiceRequest,
+    User,
+    UserRole,
+    UserType,
+)
 from apps.core.rbac import ADMIN_ROLE_NAME
 from apps.spaces import serializers as space_serializers
-from apps.spaces.models import Space, SpaceSchedule, SpaceStatus
+from apps.spaces.models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
 from apps.spaces.views import MANAGE_SPACES
 
 pytestmark = pytest.mark.django_db
@@ -462,3 +472,109 @@ class TestPermissions:
             last_name="Admin",
         )
         assert client_for(root).get(MANAGE_LIST_URL).status_code == 200
+
+
+def reserve(space, requester, day, status=RequestStatus.PENDING, start=9, end=10):
+    request = ServiceRequest.objects.create(
+        requester=requester, request_type=RequestType.SPACE_RESERVATION, status=status
+    )
+    return SpaceReservation.objects.create(
+        service_request=request,
+        space=space,
+        date=day,
+        start_time=datetime.time(start),
+        end_time=datetime.time(end),
+        purpose="Reunión",
+        estimated_attendees=4,
+    )
+
+
+FUTURE = datetime.date(2030, 3, 4)
+PAST = datetime.date(2020, 3, 4)
+
+
+class TestCA3FutureReservations:
+    @pytest.fixture
+    def requester(self):
+        return make_user("luis@unicesar.edu.co", "1002", first_name="Luis", last_name="Gómez")
+
+    @pytest.mark.parametrize("status", [SpaceStatus.MAINTENANCE, SpaceStatus.INACTIVE])
+    def test_warns_and_changes_nothing(self, admin_client, requester, status):
+        sala = make_space("Sala")
+        reservation = reserve(sala, requester, FUTURE, status=RequestStatus.APPROVED)
+
+        response = admin_client.post(status_url(sala.pk), {"status": status}, format="json")
+
+        assert response.status_code == 409
+        body = response.json()
+        assert body["detail"].startswith("El espacio tiene 1 reserva(s) futura(s).")
+        assert body["reservations"] == [
+            {
+                "id": reservation.pk,
+                "request_id": reservation.service_request_id,
+                "date": "2030-03-04",
+                "start_time": "09:00:00",
+                "end_time": "10:00:00",
+                "status": RequestStatus.APPROVED,
+                "status_display": "Aprobada",
+                "requester": "Luis Gómez",
+                "requester_email": "luis@unicesar.edu.co",
+            }
+        ]
+        sala.refresh_from_db()
+        assert sala.status == SpaceStatus.ACTIVE
+
+    def test_confirm_applies_it_and_keeps_the_reservations(self, admin_client, requester):
+        sala = make_space("Sala")
+        reservation = reserve(sala, requester, FUTURE)
+
+        response = admin_client.post(
+            status_url(sala.pk), {"status": SpaceStatus.INACTIVE, "confirm": True}, format="json"
+        )
+
+        assert response.status_code == 200
+        sala.refresh_from_db()
+        assert sala.status == SpaceStatus.INACTIVE
+        reservation.service_request.refresh_from_db()
+        assert reservation.service_request.status == RequestStatus.PENDING
+
+    def test_lists_them_in_date_order(self, admin_client, requester):
+        sala = make_space("Sala")
+        later = reserve(sala, requester, FUTURE + datetime.timedelta(days=2))
+        sooner = reserve(sala, requester, FUTURE)
+
+        body = admin_client.post(status_url(sala.pk), {"status": "INACTIVE"}, format="json").json()
+
+        assert [r["id"] for r in body["reservations"]] == [sooner.pk, later.pk]
+
+    @pytest.mark.parametrize(
+        ("day", "status"),
+        [
+            (PAST, RequestStatus.APPROVED),
+            (FUTURE, RequestStatus.CANCELLED),
+            (FUTURE, RequestStatus.REJECTED),
+        ],
+    )
+    def test_past_or_closed_reservations_do_not_warn(self, admin_client, requester, day, status):
+        sala = make_space("Sala")
+        reserve(sala, requester, day, status=status)
+
+        response = admin_client.post(status_url(sala.pk), {"status": "INACTIVE"}, format="json")
+
+        assert response.status_code == 200
+
+    def test_reservations_of_other_spaces_do_not_warn(self, admin_client, requester):
+        sala = make_space("Sala")
+        reserve(make_space("Otra"), requester, FUTURE)
+
+        response = admin_client.post(status_url(sala.pk), {"status": "INACTIVE"}, format="json")
+
+        assert response.status_code == 200
+
+    def test_activating_never_warns(self, admin_client, requester):
+        sala = make_space("Sala", status=SpaceStatus.MAINTENANCE)
+        reserve(sala, requester, FUTURE)
+
+        response = admin_client.post(status_url(sala.pk), {"status": "ACTIVE"}, format="json")
+
+        assert response.status_code == 200

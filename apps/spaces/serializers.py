@@ -228,3 +228,83 @@ class SpaceStatusSerializer(serializers.Serializer):
             "invalid_choice": "Estado no válido. Usa: " + ", ".join(SpaceStatus.values) + ".",
         },
     )
+    confirm = serializers.BooleanField(
+        default=False,
+        help_text=(
+            "true para confirmar el cambio aunque el espacio tenga reservas futuras "
+            "(después de ver el aviso 409)."
+        ),
+        error_messages={"invalid": "`confirm` debe ser true o false."},
+    )
+
+
+class AffectedReservationSerializer(serializers.Serializer):
+    """A future reservation listed in the warning before deactivating a space."""
+
+    id = serializers.IntegerField()
+    request_id = serializers.IntegerField(source="service_request_id")
+    date = serializers.DateField()
+    start_time = serializers.TimeField()
+    end_time = serializers.TimeField()
+    status = serializers.CharField(source="service_request.status")
+    status_display = serializers.CharField(source="service_request.get_status_display")
+    requester = serializers.CharField(source="service_request.requester.get_full_name")
+    requester_email = serializers.EmailField(source="service_request.requester.email")
+
+
+class SpaceStatusConflictSerializer(serializers.Serializer):
+    """Shape of the 409 answer of POST …/manage/<id>/status/ (documentation only)."""
+
+    detail = serializers.CharField()
+    reservations = AffectedReservationSerializer(many=True)
+
+
+# --- Availability (HU-17) --------------------------------------------------------------
+
+
+class AvailabilityQuerySerializer(serializers.Serializer):
+    """Query string of GET /api/v1/spaces/<id>/availability/."""
+
+    view = serializers.ChoiceField(
+        choices=[("week", "Semana"), ("month", "Mes")],
+        default="week",
+        error_messages={"invalid_choice": "Vista no válida. Usa week o month."},
+    )
+    date = serializers.DateField(
+        required=False,
+        error_messages={"invalid": "La fecha no es válida. Usa el formato AAAA-MM-DD."},
+    )
+
+
+class AvailabilitySlotSerializer(serializers.Serializer):
+    start = serializers.TimeField()
+    end = serializers.TimeField()
+    state = serializers.ChoiceField(
+        choices=[("available", "Disponible"), ("reserved", "Reservado"), ("blocked", "Bloqueado")]
+    )
+
+
+class AvailabilityDaySerializer(serializers.Serializer):
+    date = serializers.DateField()
+    day_of_week = serializers.IntegerField(help_text="0 = lunes … 6 = domingo")
+    is_open = serializers.BooleanField()
+    closed_reason = serializers.CharField(
+        allow_null=True, help_text="Por qué el espacio no abre ese día; null si abre."
+    )
+    slots = AvailabilitySlotSerializer(many=True)
+
+
+class SpaceBriefSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Space
+        fields = ["id", "name", "capacity"]
+
+
+class AvailabilityResponseSerializer(serializers.Serializer):
+    """Shape of GET /api/v1/spaces/<id>/availability/ (documentation only)."""
+
+    space = SpaceBriefSerializer()
+    view = serializers.CharField()
+    start = serializers.DateField()
+    end = serializers.DateField()
+    days = AvailabilityDaySerializer(many=True)
