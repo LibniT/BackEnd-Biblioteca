@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 from apps.core.db import date_range_constraint, positive_constraint, time_range_constraint
@@ -8,6 +9,13 @@ class SpaceStatus(models.TextChoices):
     ACTIVE = "ACTIVE", "Activo"
     MAINTENANCE = "MAINTENANCE", "En mantenimiento"
     INACTIVE = "INACTIVE", "Inactivo"
+
+
+class ReservationStatus(models.TextChoices):
+    PENDING = "pending", "Pendiente"
+    APPROVED = "approved", "Aprobada"
+    REJECTED = "rejected", "Rechazada"
+    CANCELLED = "cancelled", "Cancelada"
 
 
 class Space(TimeStampedModel):
@@ -84,6 +92,9 @@ class SpaceReservation(TimeStampedModel):
     purpose = models.TextField("propósito")
     estimated_attendees = models.PositiveSmallIntegerField("asistentes estimados")
     additional_requirements = models.TextField("requerimientos adicionales", blank=True)
+    status = models.CharField(
+        "estado", max_length=20, choices=ReservationStatus.choices, default=ReservationStatus.PENDING
+    )
 
     class Meta:
         verbose_name = "reserva de espacio"
@@ -133,3 +144,29 @@ class SpaceBlock(AuditModel):
 
     def __str__(self):
         return f"{self.space} bloqueado {self.start_date} – {self.end_date}"
+
+
+class ReservationEvent(models.Model):
+    """Trazabilidad de los cambios de estado en una reserva (RF-18)."""
+
+    reservation = models.ForeignKey(
+        SpaceReservation, on_delete=models.CASCADE, related_name="events", verbose_name="reserva"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        verbose_name="actor",
+    )
+    action = models.CharField("acción", max_length=50)
+    comment = models.TextField("comentario", blank=True)
+    created_at = models.DateTimeField("fecha de creación", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "evento de reserva"
+        verbose_name_plural = "eventos de reserva"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.reservation} - {self.action} ({self.created_at})"
