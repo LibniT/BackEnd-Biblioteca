@@ -52,10 +52,7 @@ def find_conflicts(space, start_dt, end_dt, exclude_id=None):
     for block in block_qs:
         if block.start_time is not None and block.end_time is not None:
             # Block has explicit hours; overlap requires time intersection.
-            if (
-                block.start_time < end_dt.time()
-                and block.end_time > start_dt.time()
-            ):
+            if block.start_time < end_dt.time() and block.end_time > start_dt.time():
                 overlapping_blocks.append(block)
         else:
             # Full-day block; conflicts with any interval on that day.
@@ -63,7 +60,5 @@ def find_conflicts(space, start_dt, end_dt, exclude_id=None):
 
     conflicts["blocks"] = overlapping_blocks
 
-    conflicts["conflict"] = bool(
-        conflicts["reservations"] or conflicts["blocks"]
-    )
+    conflicts["conflict"] = bool(conflicts["reservations"] or conflicts["blocks"])
     return conflicts
