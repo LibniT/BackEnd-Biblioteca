@@ -1,0 +1,310 @@
+"""Serializers of the space catalog (RF-16 / HU-16).
+
+Reservations (HU-18, HU-19) and blocks (HU-20) live in their own modules; this file
+only covers the spaces and their opening hours.
+"""
+
+from rest_framework import serializers
+from rest_framework.validators import UniqueValidator
+
+from .models import Space, SpaceSchedule, SpaceStatus
+
+ALLOWED_PHOTO_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
+PHOTO_FORMAT_MESSAGE = "La fotografía debe ser una imagen JPG, PNG o WEBP."
+TIME_ERRORS = {
+    "invalid": "La hora no es válida. Usa el formato HH:MM.",
+    "null": "La hora es obligatoria.",
+}
+
+
+# --- Opening hours ---------------------------------------------------------------------
+
+
+class SpaceScheduleSerializer(serializers.ModelSerializer):
+    """One opening range of a space for one weekday (0 = Monday … 6 = Sunday).
+
+    A weekday can have several ranges, but two active ranges of the same space and
+    day cannot overlap. The space comes from the URL, not from the body.
+    """
+
+    day_of_week_display = serializers.CharField(source="get_day_of_week_display", read_only=True)
+
+    class Meta:
+        model = SpaceSchedule
+        fields = [
+            "id",
+            "day_of_week",
+            "day_of_week_display",
+            "start_time",
+            "end_time",
+            "is_active",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        # The unique (space, day_of_week, start_time) constraint is checked in validate().
+        validators = []
+        extra_kwargs = {
+            "day_of_week": {
+                "error_messages": {
+                    "required": "El día de la semana es obligatorio.",
+                    "null": "El día de la semana es obligatorio.",
+                    "invalid_choice": "Día no válido. Usa un número de 0 (lunes) a 6 (domingo).",
+                }
+            },
+            "start_time": {
+                "error_messages": {**TIME_ERRORS, "required": "La hora de apertura es obligatoria."}
+            },
+            "end_time": {
+                "error_messages": {**TIME_ERRORS, "required": "La hora de cierre es obligatoria."}
+            },
+        }
+
+    def validate(self, attrs):
+        space = self.context["space"]
+        instance = self.instance
+        day = attrs.get("day_of_week", getattr(instance, "day_of_week", None))
+        start = attrs.get("start_time", getattr(instance, "start_time", None))
+        end = attrs.get("end_time", getattr(instance, "end_time", None))
+        is_active = attrs.get("is_active", getattr(instance, "is_active", True))
+
+        if end <= start:
+            raise serializers.ValidationError(
+                {"end_time": ["La hora de cierre debe ser posterior a la hora de apertura."]}
+            )
+
+        same_day = SpaceSchedule.objects.filter(space=space, day_of_week=day)
+        if instance is not None:
+            same_day = same_day.exclude(pk=instance.pk)
+        if same_day.filter(start_time=start).exists():
+            raise serializers.ValidationError(
+                {"start_time": ["Este espacio ya tiene un horario ese día que empieza a esa hora."]}
+            )
+        if is_active:
+            overlapping = (
+                same_day.filter(is_active=True, start_time__lt=end, end_time__gt=start)
+                .order_by("start_time")
+                .first()
+            )
+            if overlapping is not None:
+                raise serializers.ValidationError(
+                    {
+                        "start_time": [
+                            "El horario se cruza con otro del mismo día "
+                            f"({overlapping.start_time:%H:%M}-{overlapping.end_time:%H:%M})."
+                        ]
+                    }
+                )
+        return attrs
+
+
+class SpaceScheduleBriefSerializer(serializers.ModelSerializer):
+    day_of_week_display = serializers.CharField(source="get_day_of_week_display", read_only=True)
+
+    class Meta:
+        model = SpaceSchedule
+        fields = ["day_of_week", "day_of_week_display", "start_time", "end_time"]
+
+
+# --- Spaces ----------------------------------------------------------------------------
+
+
+class PublicSpaceSerializer(serializers.ModelSerializer):
+    """A space as the public catalog shows it: only active opening hours, no admin data."""
+
+    schedules = SpaceScheduleBriefSerializer(source="active_schedules", many=True, read_only=True)
+
+    class Meta:
+        model = Space
+        fields = [
+            "id",
+            "name",
+            "description",
+            "capacity",
+            "photo",
+            "requires_approval",
+            "schedules",
+        ]
+
+
+class PublicSpaceListResponseSerializer(serializers.Serializer):
+    """Shape of GET /api/v1/spaces/ (documentation only)."""
+
+    message = serializers.CharField(
+        allow_null=True,
+        help_text="Mensaje informativo cuando no hay espacios activos; null si los hay.",
+    )
+    spaces = PublicSpaceSerializer(many=True)
+
+
+class SpaceWriteSerializer(serializers.ModelSerializer):
+    """Create and edit spaces from the administration (HU-16, CA1 and CA2).
+
+    The status is read-only here: it changes through POST …/manage/<id>/status/, so
+    the warning about future reservations (HU-16, CA3) lives in one place. Send the
+    photo as multipart/form-data; `photo: null` (or an empty value) removes it.
+    """
+
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    schedules = SpaceScheduleSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Space
+        fields = [
+            "id",
+            "name",
+            "description",
+            "capacity",
+            "photo",
+            "status",
+            "status_display",
+            "requires_approval",
+            "schedules",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "status", "created_at", "updated_at"]
+        extra_kwargs = {
+            "name": {
+                "validators": [
+                    UniqueValidator(
+                        queryset=Space.objects.all(),
+                        message="Ya existe un espacio con este nombre.",
+                        lookup="iexact",
+                    )
+                ],
+                "error_messages": {
+                    "required": "El nombre del espacio es obligatorio.",
+                    "null": "El nombre del espacio es obligatorio.",
+                    "blank": "El nombre del espacio no puede estar vacío.",
+                    "max_length": "El nombre no puede superar {max_length} caracteres.",
+                },
+            },
+            "capacity": {
+                "min_value": 1,
+                "error_messages": {
+                    "required": "La capacidad es obligatoria.",
+                    "null": "La capacidad es obligatoria.",
+                    "invalid": "La capacidad debe ser un número entero.",
+                    "min_value": "La capacidad debe ser de al menos 1 persona.",
+                    "max_value": "La capacidad no puede ser mayor que {max_value}.",
+                },
+            },
+            "photo": {
+                "required": False,
+                "allow_null": True,
+                "error_messages": {
+                    "invalid_image": PHOTO_FORMAT_MESSAGE,
+                    "invalid": "Envía la fotografía como archivo (multipart/form-data).",
+                    "empty": "El archivo de la fotografía está vacío.",
+                    "max_length": "El nombre del archivo no puede superar {max_length} caracteres.",
+                },
+            },
+        }
+
+    def validate_photo(self, photo):
+        if not photo:
+            # The column is NOT NULL: "no photo" is stored as an empty path.
+            return ""
+        if photo.size > MAX_PHOTO_BYTES:
+            raise serializers.ValidationError("La fotografía no puede pesar más de 5 MB.")
+        # Django already opened the file with Pillow; `image.format` is the real format,
+        # whatever the file's extension says.
+        image = getattr(photo, "image", None)
+        if image is None or image.format not in ALLOWED_PHOTO_FORMATS:
+            raise serializers.ValidationError(PHOTO_FORMAT_MESSAGE)
+        return photo
+
+
+class SpaceStatusSerializer(serializers.Serializer):
+    """Body of POST /api/v1/spaces/manage/<id>/status/."""
+
+    status = serializers.ChoiceField(
+        choices=SpaceStatus.choices,
+        error_messages={
+            "required": "Envía el nuevo estado en `status`.",
+            "null": "Envía el nuevo estado en `status`.",
+            "invalid_choice": "Estado no válido. Usa: " + ", ".join(SpaceStatus.values) + ".",
+        },
+    )
+    confirm = serializers.BooleanField(
+        default=False,
+        help_text=(
+            "true para confirmar el cambio aunque el espacio tenga reservas futuras "
+            "(después de ver el aviso 409)."
+        ),
+        error_messages={"invalid": "`confirm` debe ser true o false."},
+    )
+
+
+class AffectedReservationSerializer(serializers.Serializer):
+    """A future reservation listed in the warning before deactivating a space."""
+
+    id = serializers.IntegerField()
+    request_id = serializers.IntegerField(source="service_request_id")
+    date = serializers.DateField()
+    start_time = serializers.TimeField()
+    end_time = serializers.TimeField()
+    status = serializers.CharField(source="service_request.status")
+    status_display = serializers.CharField(source="service_request.get_status_display")
+    requester = serializers.CharField(source="service_request.requester.get_full_name")
+    requester_email = serializers.EmailField(source="service_request.requester.email")
+
+
+class SpaceStatusConflictSerializer(serializers.Serializer):
+    """Shape of the 409 answer of POST …/manage/<id>/status/ (documentation only)."""
+
+    detail = serializers.CharField()
+    reservations = AffectedReservationSerializer(many=True)
+
+
+# --- Availability (HU-17) --------------------------------------------------------------
+
+
+class AvailabilityQuerySerializer(serializers.Serializer):
+    """Query string of GET /api/v1/spaces/<id>/availability/."""
+
+    view = serializers.ChoiceField(
+        choices=[("week", "Semana"), ("month", "Mes")],
+        default="week",
+        error_messages={"invalid_choice": "Vista no válida. Usa week o month."},
+    )
+    date = serializers.DateField(
+        required=False,
+        error_messages={"invalid": "La fecha no es válida. Usa el formato AAAA-MM-DD."},
+    )
+
+
+class AvailabilitySlotSerializer(serializers.Serializer):
+    start = serializers.TimeField()
+    end = serializers.TimeField()
+    state = serializers.ChoiceField(
+        choices=[("available", "Disponible"), ("reserved", "Reservado"), ("blocked", "Bloqueado")]
+    )
+
+
+class AvailabilityDaySerializer(serializers.Serializer):
+    date = serializers.DateField()
+    day_of_week = serializers.IntegerField(help_text="0 = lunes … 6 = domingo")
+    is_open = serializers.BooleanField()
+    closed_reason = serializers.CharField(
+        allow_null=True, help_text="Por qué el espacio no abre ese día; null si abre."
+    )
+    slots = AvailabilitySlotSerializer(many=True)
+
+
+class SpaceBriefSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Space
+        fields = ["id", "name", "capacity"]
+
+
+class AvailabilityResponseSerializer(serializers.Serializer):
+    """Shape of GET /api/v1/spaces/<id>/availability/ (documentation only)."""
+
+    space = SpaceBriefSerializer()
+    view = serializers.CharField()
+    start = serializers.DateField()
+    end = serializers.DateField()
+    days = AvailabilityDaySerializer(many=True)
