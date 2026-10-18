@@ -1,6 +1,6 @@
 """Conflict detection for space reservations (RF-18 / HU-18)."""
 
-from apps.core.models import RequestStatus
+from apps.spaces.availability import ACTIVE_REQUEST_STATUSES
 from apps.spaces.models import SpaceBlock, SpaceReservation
 
 
@@ -26,11 +26,7 @@ def find_conflicts(space, start_dt, end_dt, exclude_id=None):
         date=target_date,
         start_time__lt=end_dt.time(),
         end_time__gt=start_dt.time(),
-        service_request__status__in=[
-            RequestStatus.PENDING,
-            RequestStatus.APPROVED,
-            RequestStatus.IN_PROGRESS,
-        ],
+        service_request__status__in=ACTIVE_REQUEST_STATUSES,
     )
     if exclude_id is not None:
         reservation_qs = reservation_qs.exclude(id=exclude_id)
