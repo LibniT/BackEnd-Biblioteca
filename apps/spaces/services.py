@@ -171,6 +171,7 @@ def create_space_reservation(
         end_time=end_time,
         purpose=purpose,
         additional_requirements=additional_requirements,
+        estimated_attendees=estimated_attendees,
         service_request=service_request,
     )
     ServiceRequestHistory.objects.create(

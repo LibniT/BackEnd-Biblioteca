@@ -345,7 +345,6 @@ class SpaceReservationCreateView(APIView):
                 return Response(
                     {
                         "detail": result["message"],
-                        "conflicts": result.get("conflicts"),
                         "alternative_slots": result.get("alternative_slots", []),
                         "error_code": error_code,
                     },
