@@ -12,7 +12,7 @@ from apps.core.models import (
     User,
 )
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation
-from apps.spaces.services import find_conflicts
+from apps.spaces.services import find_conflicts, validate_reservation
 
 
 @pytest.fixture
@@ -153,3 +153,62 @@ def test_find_conflicts_exclude_id(space, active_service_request):
     result = find_conflicts(space, start_dt, end_dt, exclude_id=reservation.id)
     assert result["conflict"] is False
     assert len(result["reservations"]) == 0
+
+
+@pytest.mark.django_db
+def test_validate_reservation_capacity_exceeded(space):
+    """Scenario: Capacity exceeded - estimated_attendees > space.capacity."""
+    result = validate_reservation(
+        space=space,
+        date=timezone.now().date(),
+        start_time=datetime.strptime("10:00", "%H:%M").time(),
+        end_time=datetime.strptime("12:00", "%H:%M").time(),
+        estimated_attendees=15,  # space.capacity is 10
+    )
+    assert result["valid"] is False
+    assert result["error_code"] == "CAPACITY_EXCEEDED"
+    assert "excede la capacidad máxima del espacio (10)" in result["message"]
+
+
+@pytest.mark.django_db
+def test_validate_reservation_schedule_conflict(space, active_service_request):
+    """Scenario: Schedule conflict with existing reservation, returns alternatives."""
+    # Create an existing reservation from 09:00 to 11:00
+    SpaceReservation.objects.create(
+        service_request=active_service_request,
+        space=space,
+        date=timezone.now().date(),
+        start_time="09:00",
+        end_time="11:00",
+        purpose="Reunión existente",
+        estimated_attendees=5,
+    )
+
+    # Try to reserve overlapping time (10:00-12:00)
+    result = validate_reservation(
+        space=space,
+        date=timezone.now().date(),
+        start_time=datetime.strptime("10:00", "%H:%M").time(),
+        end_time=datetime.strptime("12:00", "%H:%M").time(),
+        estimated_attendees=5,
+    )
+    assert result["valid"] is False
+    assert result["error_code"] == "SCHEDULE_CONFLICT"
+    assert "conflicts" in result  # conflicts data is included
+    assert "alternative_slots" in result
+    assert isinstance(result["alternative_slots"], list)
+    # Should have up to 3 alternative slots
+    assert len(result["alternative_slots"]) <= 3
+
+
+@pytest.mark.django_db
+def test_validate_reservation_success(space):
+    """Scenario: Valid reservation - capacity ok and no conflicts."""
+    result = validate_reservation(
+        space=space,
+        date=timezone.now().date(),
+        start_time=datetime.strptime("10:00", "%H:%M").time(),
+        end_time=datetime.strptime("12:00", "%H:%M").time(),
+        estimated_attendees=5,  # within capacity (10)
+    )
+    assert result["valid"] is True

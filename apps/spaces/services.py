@@ -1,7 +1,9 @@
 """Conflict detection for space reservations (RF-18 / HU-18)."""
 
-from apps.spaces.availability import ACTIVE_REQUEST_STATUSES
-from apps.spaces.models import SpaceBlock, SpaceReservation
+import datetime
+
+from apps.spaces.availability import ACTIVE_REQUEST_STATUSES, get_availability
+from apps.spaces.models import Space, SpaceBlock, SpaceReservation
 
 
 def find_conflicts(space, start_dt, end_dt, exclude_id=None):
@@ -58,3 +60,70 @@ def find_conflicts(space, start_dt, end_dt, exclude_id=None):
 
     conflicts["conflict"] = bool(conflicts["reservations"] or conflicts["blocks"])
     return conflicts
+
+
+def validate_reservation(
+    space: Space,
+    date: datetime.date,
+    start_time: datetime.time,
+    end_time: datetime.time,
+    estimated_attendees: int,
+    exclude_id: int | None = None,
+) -> dict:
+    """
+    Valida la capacidad y la disponibilidad de un espacio para una fecha y hora dadas.
+    Si hay conflicto de capacidad o de horario, retorna los detalles y hasta 3 alternativas.
+    """
+    # 1. Validar capacidad de asistentes
+    if estimated_attendees > space.capacity:
+        return {
+            "valid": False,
+            "error_code": "CAPACITY_EXCEEDED",
+            "message": (
+                f"El número de asistentes ({estimated_attendees}) "
+                f"excede la capacidad máxima del espacio ({space.capacity})."
+            ),
+        }
+
+    # 2. Construir datetimes combinados para la validación de conflictos
+    start_dt = datetime.datetime.combine(date, start_time)
+    end_dt = datetime.datetime.combine(date, end_time)
+
+    # 3. Validar solapamientos usando find_conflicts
+    conflict_data = find_conflicts(space, start_dt, end_dt, exclude_id=exclude_id)
+
+    if conflict_data["conflict"]:
+        # Si hay conflicto, obtenemos la disponibilidad del día para sugerir alternativas
+        day_availability = get_availability(space, date, date)
+
+        alternative_slots = []
+        if day_availability and day_availability[0].slots:
+            requested_duration = end_dt - start_dt
+
+            for slot in day_availability[0].slots:
+                if slot.state == "available":
+                    slot_start = datetime.datetime.combine(date, slot.start)
+                    slot_end = datetime.datetime.combine(date, slot.end)
+                    slot_duration = slot_end - slot_start
+                    if slot_duration >= requested_duration:
+                        alternative_slots.append({
+                            "start_time": slot.start.strftime("%H:%M"),
+                            "end_time": slot.end.strftime("%H:%M"),
+                        })
+                if len(alternative_slots) >= 3:
+                    break
+
+        return {
+            "valid": False,
+            "error_code": "SCHEDULE_CONFLICT",
+            "message": (
+                "El horario seleccionado presenta un conflicto "
+                "con una reserva o bloqueo existente."
+            ),
+            "conflicts": conflict_data,
+            "alternative_slots": alternative_slots,
+        }
+
+    return {
+        "valid": True,
+    }
