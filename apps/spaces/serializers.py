@@ -7,7 +7,7 @@ only covers the spaces and their opening hours.
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
-from .models import Space, SpaceSchedule, SpaceStatus
+from .models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
 
 ALLOWED_PHOTO_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
@@ -308,3 +308,67 @@ class AvailabilityResponseSerializer(serializers.Serializer):
     start = serializers.DateField()
     end = serializers.DateField()
     days = AvailabilityDaySerializer(many=True)
+
+
+class SpaceReservationCreateSerializer(serializers.ModelSerializer):
+    """Serializer para crear una nueva reserva de espacio."""
+
+    space = serializers.PrimaryKeyRelatedField(
+        queryset=Space.objects.all(),
+        write_only=True,
+        required=True,
+    )
+    date = serializers.DateField()
+    start_time = serializers.TimeField()
+    end_time = serializers.TimeField()
+    purpose = serializers.CharField()
+    estimated_attendees = serializers.IntegerField(min_value=1)
+    additional_requirements = serializers.CharField(required=False, allow_blank=True)
+
+    class Meta:
+        model = SpaceReservation
+        fields = [
+            "id",
+            "space",
+            "date",
+            "start_time",
+            "end_time",
+            "purpose",
+            "estimated_attendees",
+            "additional_requirements",
+        ]
+
+    def validate(self, attrs):
+        if attrs["start_time"] >= attrs["end_time"]:
+            raise serializers.ValidationError(
+                {"start_time": "La hora de inicio debe ser anterior a la hora de fin."}
+            )
+        return attrs
+
+
+class SpaceReservationSerializer(serializers.ModelSerializer):
+    """Output de una reserva de espacio recién creada."""
+
+    status = serializers.CharField(source="service_request.status", read_only=True)
+    status_display = serializers.CharField(
+        source="service_request.get_status_display", read_only=True
+    )
+    request_id = serializers.IntegerField(source="service_request.id", read_only=True)
+    space_name = serializers.CharField(source="space.name", read_only=True)
+
+    class Meta:
+        model = SpaceReservation
+        fields = [
+            "id",
+            "request_id",
+            "status",
+            "status_display",
+            "space",
+            "space_name",
+            "date",
+            "start_time",
+            "end_time",
+            "purpose",
+            "estimated_attendees",
+            "additional_requirements",
+        ]

@@ -2,6 +2,11 @@
 
 import datetime
 
+from django.db import transaction
+
+from apps.core.models import RequestStatus, RequestType, ServiceRequest, ServiceRequestHistory
+from apps.notifications.models import EventType
+from apps.notifications.services import notify
 from apps.spaces.availability import ACTIVE_REQUEST_STATUSES, get_availability
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation
 
@@ -106,10 +111,12 @@ def validate_reservation(
                     slot_end = datetime.datetime.combine(date, slot.end)
                     slot_duration = slot_end - slot_start
                     if slot_duration >= requested_duration:
-                        alternative_slots.append({
-                            "start_time": slot.start.strftime("%H:%M"),
-                            "end_time": slot.end.strftime("%H:%M"),
-                        })
+                        alternative_slots.append(
+                            {
+                                "start_time": slot.start.strftime("%H:%M"),
+                                "end_time": slot.end.strftime("%H:%M"),
+                            }
+                        )
                 if len(alternative_slots) >= 3:
                     break
 
@@ -117,8 +124,7 @@ def validate_reservation(
             "valid": False,
             "error_code": "SCHEDULE_CONFLICT",
             "message": (
-                "El horario seleccionado presenta un conflicto "
-                "con una reserva o bloqueo existente."
+                "El horario seleccionado presenta un conflicto con una reserva o bloqueo existente."
             ),
             "conflicts": conflict_data,
             "alternative_slots": alternative_slots,
@@ -126,4 +132,69 @@ def validate_reservation(
 
     return {
         "valid": True,
+    }
+
+
+@transaction.atomic
+def create_space_reservation(
+    user,
+    space: Space,
+    date: datetime.date,
+    start_time: datetime.time,
+    end_time: datetime.time,
+    estimated_attendees: int,
+    exclude_id: int | None = None,
+    purpose: str = "",
+    additional_requirements: str = "",
+) -> dict:
+    """Crea una nueva reserva de espacio y valida capacidad y disponibilidad."""
+    validation = validate_reservation(
+        space=space,
+        date=date,
+        start_time=start_time,
+        end_time=end_time,
+        estimated_attendees=estimated_attendees,
+        exclude_id=exclude_id,
+    )
+    if not validation["valid"]:
+        return validation
+
+    service_request = ServiceRequest.objects.create(
+        requester=user,
+        request_type=RequestType.SPACE_RESERVATION,
+        status=RequestStatus.PENDING,
+    )
+    reservation = SpaceReservation.objects.create(
+        space=space,
+        date=date,
+        start_time=start_time,
+        end_time=end_time,
+        purpose=purpose,
+        additional_requirements=additional_requirements,
+        service_request=service_request,
+    )
+    ServiceRequestHistory.objects.create(
+        request=service_request,
+        previous_status="",
+        new_status=RequestStatus.PENDING,
+        changed_by=user,
+        reason="Solicitud creada por el usuario.",
+    )
+    notify(
+        EventType.REQUEST_CREATED,
+        user,
+        {
+            "space": space.id,
+            "date": date.isoformat(),
+            "start_time": start_time.isoformat(),
+            "end_time": end_time.isoformat(),
+            "attendees": estimated_attendees,
+        },
+        service_request,
+    )
+
+    return {
+        "valid": True,
+        "reservation": reservation,
+        "service_request": service_request,
     }

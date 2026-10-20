@@ -19,13 +19,13 @@ from rest_framework.generics import (
     RetrieveAPIView,
     RetrieveUpdateDestroyAPIView,
 )
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.permissions import HasPermissionCode
 
-from . import availability, selectors
+from . import availability, selectors, services
 from .models import Space, SpaceSchedule, SpaceStatus
 from .serializers import (
     AffectedReservationSerializer,
@@ -35,6 +35,8 @@ from .serializers import (
     PublicSpaceListResponseSerializer,
     PublicSpaceSerializer,
     SpaceBriefSerializer,
+    SpaceReservationCreateSerializer,
+    SpaceReservationSerializer,
     SpaceScheduleSerializer,
     SpaceStatusConflictSerializer,
     SpaceStatusSerializer,
@@ -259,9 +261,6 @@ class SpaceStatusView(ManageSpacesMixin, APIView):
         return Response(SpaceWriteSerializer(space, context={"request": request}).data)
 
 
-# --- Opening hours (HU-16) -------------------------------------------------------------
-
-
 class SpaceScheduleMixin(ManageSpacesMixin):
     serializer_class = SpaceScheduleSerializer
 
@@ -306,3 +305,56 @@ class SpaceScheduleListView(SpaceScheduleMixin, ListCreateAPIView):
 )
 class SpaceScheduleDetailView(SpaceScheduleMixin, RetrieveUpdateDestroyAPIView):
     pass
+
+
+@extend_schema(
+    summary="Crea una reserva de espacio",
+    description=(
+        "Valida capacidad y disponibilidad. Debe responder 400 si se excede la "
+        "capacidad, 409 si hay conflicto de horario y 201 si se crea."
+    ),
+    request=SpaceReservationCreateSerializer,
+    responses={
+        201: SpaceReservationSerializer,
+    },
+)
+class SpaceReservationCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = SpaceReservationCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = services.create_space_reservation(
+            user=request.user,
+            space=serializer.validated_data["space"],
+            date=serializer.validated_data["date"],
+            start_time=serializer.validated_data["start_time"],
+            end_time=serializer.validated_data["end_time"],
+            estimated_attendees=serializer.validated_data["estimated_attendees"],
+            purpose=serializer.validated_data.get("purpose", ""),
+            additional_requirements=serializer.validated_data.get("additional_requirements", ""),
+        )
+        if not result.get("valid"):
+            error_code = result.get("error_code")
+            if error_code == "CAPACITY_EXCEEDED":
+                return Response(
+                    {"detail": result["message"], "error_code": error_code},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            elif error_code == "SCHEDULE_CONFLICT":
+                return Response(
+                    {
+                        "detail": result["message"],
+                        "conflicts": result.get("conflicts"),
+                        "alternative_slots": result.get("alternative_slots", []),
+                        "error_code": error_code,
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+            return Response(
+                {"detail": result.get("message", "Error desconocido"), "error_code": error_code},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        reservation = result.get("reservation")
+        output_serializer = SpaceReservationSerializer(reservation)
+        return Response(output_serializer.data, status=status.HTTP_201_CREATED)

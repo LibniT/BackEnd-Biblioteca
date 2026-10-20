@@ -6,6 +6,7 @@ from .views import (
     SpaceListView,
     SpaceManageDetailView,
     SpaceManageListView,
+    SpaceReservationCreateView,
     SpaceScheduleDetailView,
     SpaceScheduleListView,
     SpaceStatusView,
@@ -31,4 +32,5 @@ urlpatterns = [
         SpaceScheduleDetailView.as_view(),
         name="manage-schedule-detail",
     ),
+    path("reservations/", SpaceReservationCreateView.as_view(), name="reservation-create"),
 ]
