@@ -1,6 +1,11 @@
 from django.urls import path
 
 from .views import (
+    ReservationApproveView,
+    ReservationCancelView,
+    ReservationInboxView,
+    ReservationManageDetailView,
+    ReservationRejectView,
     SpaceAvailabilityView,
     SpaceDetailView,
     SpaceListView,
@@ -33,4 +38,26 @@ urlpatterns = [
         name="manage-schedule-detail",
     ),
     path("reservations/", SpaceReservationCreateView.as_view(), name="reservation-create"),
+    # Reservation management (HU-19)
+    path("manage/reservations/", ReservationInboxView.as_view(), name="manage-reservation-list"),
+    path(
+        "manage/reservations/<int:pk>/",
+        ReservationManageDetailView.as_view(),
+        name="manage-reservation-detail",
+    ),
+    path(
+        "manage/reservations/<int:pk>/approve/",
+        ReservationApproveView.as_view(),
+        name="manage-reservation-approve",
+    ),
+    path(
+        "manage/reservations/<int:pk>/reject/",
+        ReservationRejectView.as_view(),
+        name="manage-reservation-reject",
+    ),
+    path(
+        "manage/reservations/<int:pk>/cancel/",
+        ReservationCancelView.as_view(),
+        name="manage-reservation-cancel",
+    ),
 ]

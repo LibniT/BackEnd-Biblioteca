@@ -148,8 +148,13 @@ def create_space_reservation(
     exclude_id: int | None = None,
     purpose: str = "",
     additional_requirements: str = "",
+    created_by=None,
 ) -> dict:
-    """Crea una nueva reserva de espacio y valida capacidad y disponibilidad."""
+    """Crea una nueva reserva de espacio y valida capacidad y disponibilidad.
+
+    `created_by` es el personal que la registra en nombre de `user` (HU-19); sin él,
+    la crea el propio usuario (HU-18).
+    """
     validation = validate_reservation(
         space=space,
         date=date,
@@ -163,6 +168,7 @@ def create_space_reservation(
 
     service_request = ServiceRequest.objects.create(
         requester=user,
+        created_by=created_by,
         request_type=RequestType.SPACE_RESERVATION,
         status=RequestStatus.PENDING,
     )
@@ -180,8 +186,12 @@ def create_space_reservation(
         request=service_request,
         previous_status="",
         new_status=RequestStatus.PENDING,
-        changed_by=user,
-        reason="Solicitud creada por el usuario.",
+        changed_by=created_by or user,
+        reason=(
+            "Solicitud creada por el personal en nombre del usuario."
+            if created_by
+            else "Solicitud creada por el usuario."
+        ),
     )
     notify(
         EventType.REQUEST_CREATED,
@@ -269,3 +279,243 @@ def cancel_reservation(reservation: SpaceReservation, actor, reason: str) -> Spa
 
     reservation.service_request = service_request
     return reservation
+
+
+# --- Reservation management (HU-19) ----------------------------------------------------
+
+APPROVABLE_STATUSES = (RequestStatus.PENDING, RequestStatus.RESCHEDULE_PROPOSED)
+REJECTABLE_STATUSES = (RequestStatus.PENDING,)
+# Same statuses that can be cancelled: the reservation is still alive.
+MODIFIABLE_STATUSES = CANCELLABLE_STATUSES
+
+ALREADY_APPROVED_MESSAGE = "La reserva ya está aprobada."
+NOT_APPROVABLE_MESSAGE = "Solo se pueden aprobar reservas pendientes o con nueva fecha propuesta."
+REJECT_REASON_REQUIRED_MESSAGE = "El motivo del rechazo es obligatorio."
+ALREADY_REJECTED_MESSAGE = "La reserva ya está rechazada."
+NOT_REJECTABLE_MESSAGE = "Solo se pueden rechazar reservas pendientes."
+NOT_MODIFIABLE_MESSAGE = "No se puede modificar una reserva {status}."
+NO_CHANGES_MESSAGE = "No hay cambios para guardar."
+
+# Fields of SpaceReservation that modify_space_reservation() accepts.
+MODIFIABLE_FIELDS = (
+    "space",
+    "date",
+    "start_time",
+    "end_time",
+    "purpose",
+    "estimated_attendees",
+    "additional_requirements",
+)
+# Changing any of these can create a conflict or exceed the capacity.
+SCHEDULING_FIELDS = ("space", "date", "start_time", "end_time", "estimated_attendees")
+
+
+def _lock_request(reservation: SpaceReservation) -> ServiceRequest:
+    """The reservation's request, locked and read again from the database, so the
+    status checks use the current value and two simultaneous changes are serialized.
+    Call it inside transaction.atomic()."""
+    return (
+        ServiceRequest.objects.select_for_update()
+        .select_related("requester")
+        .get(pk=reservation.service_request_id)
+    )
+
+
+def _reservation_context(reservation: SpaceReservation, **extra) -> dict:
+    return {
+        "space": reservation.space.name,
+        "date": reservation.date.isoformat(),
+        "start_time": reservation.start_time.strftime("%H:%M"),
+        "end_time": reservation.end_time.strftime("%H:%M"),
+        **extra,
+    }
+
+
+def _change_status(
+    service_request: ServiceRequest, actor, new_status: str, reason: str, *, close: bool
+) -> None:
+    previous_status = service_request.status
+    service_request.status = new_status
+    fields = ["status", "updated_at"]
+    if close:
+        service_request.closed_at = timezone.now()
+        fields.append("closed_at")
+    service_request.save(update_fields=fields)
+    ServiceRequestHistory.objects.create(
+        request=service_request,
+        previous_status=previous_status,
+        new_status=new_status,
+        changed_by=actor,
+        reason=reason,
+    )
+
+
+def approve_reservation(reservation: SpaceReservation, actor, reason: str = "") -> dict:
+    """Approve a pending (or rescheduled) reservation (HU-19).
+
+    Capacity and conflicts are checked again, excluding the reservation itself: a
+    block or another reservation may have taken the time since it was requested.
+    Returns the same shape as create_space_reservation(): {"valid": True,
+    "reservation": ...} or validate_reservation()'s error dict (nothing saved).
+    Raises ValidationError when the current status cannot be approved.
+    """
+    reason = (reason or "").strip()
+    with transaction.atomic():
+        service_request = _lock_request(reservation)
+        if service_request.status == RequestStatus.APPROVED:
+            raise ValidationError({"detail": [ALREADY_APPROVED_MESSAGE]})
+        if service_request.status not in APPROVABLE_STATUSES:
+            raise ValidationError({"detail": [NOT_APPROVABLE_MESSAGE]})
+
+        validation = validate_reservation(
+            space=reservation.space,
+            date=reservation.date,
+            start_time=reservation.start_time,
+            end_time=reservation.end_time,
+            estimated_attendees=reservation.estimated_attendees,
+            exclude_id=reservation.pk,
+        )
+        if not validation["valid"]:
+            return validation
+
+        _change_status(service_request, actor, RequestStatus.APPROVED, reason, close=False)
+        notify(
+            EventType.REQUEST_APPROVED,
+            service_request.requester,
+            _reservation_context(reservation, reason=reason),
+            service_request,
+        )
+
+    reservation.service_request = service_request
+    return {"valid": True, "reservation": reservation}
+
+
+def reject_reservation(reservation: SpaceReservation, actor, reason: str) -> SpaceReservation:
+    """Reject a pending reservation with a mandatory reason (HU-19).
+
+    Closes the request (closed_at), records the history and notifies the requester
+    with REQUEST_REJECTED. Raises ValidationError (nothing saved) when the reason is
+    empty or the current status cannot be rejected.
+    """
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValidationError({"reason": [REJECT_REASON_REQUIRED_MESSAGE]})
+
+    with transaction.atomic():
+        service_request = _lock_request(reservation)
+        if service_request.status == RequestStatus.REJECTED:
+            raise ValidationError({"detail": [ALREADY_REJECTED_MESSAGE]})
+        if service_request.status not in REJECTABLE_STATUSES:
+            raise ValidationError({"detail": [NOT_REJECTABLE_MESSAGE]})
+
+        _change_status(service_request, actor, RequestStatus.REJECTED, reason, close=True)
+        notify(
+            EventType.REQUEST_REJECTED,
+            service_request.requester,
+            _reservation_context(reservation, reason=reason),
+            service_request,
+        )
+
+    reservation.service_request = service_request
+    return reservation
+
+
+def _describe_changes(reservation: SpaceReservation, changes: dict) -> str:
+    """Human-readable summary of the changes for the history (in Spanish)."""
+    parts = []
+    if "space" in changes:
+        parts.append(f"espacio {reservation.space.name} → {changes['space'].name}")
+    if "date" in changes:
+        parts.append(f"fecha {reservation.date.isoformat()} → {changes['date'].isoformat()}")
+    if "start_time" in changes or "end_time" in changes:
+        start = changes.get("start_time", reservation.start_time)
+        end = changes.get("end_time", reservation.end_time)
+        parts.append(
+            f"horario {reservation.start_time:%H:%M}-{reservation.end_time:%H:%M} → "
+            f"{start:%H:%M}-{end:%H:%M}"
+        )
+    if "estimated_attendees" in changes:
+        parts.append(
+            f"asistentes {reservation.estimated_attendees} → {changes['estimated_attendees']}"
+        )
+    if "purpose" in changes:
+        parts.append("propósito actualizado")
+    if "additional_requirements" in changes:
+        parts.append("requerimientos adicionales actualizados")
+    return "Reserva modificada: " + "; ".join(parts) + "."
+
+
+def modify_space_reservation(
+    reservation: SpaceReservation, actor, changes: dict, reason: str = ""
+) -> dict:
+    """Change the date, hours, space, purpose or attendees of a reservation (HU-19).
+
+    `changes` holds only the fields to change (keys of MODIFIABLE_FIELDS). When the
+    space, date, hours or attendees change, capacity and conflicts are checked with
+    validate_reservation(exclude_id=reservation.pk), so the reservation never
+    conflicts with itself. The status is kept; the history records the change
+    (previous = new = current status) and the requester gets REQUEST_MODIFIED.
+
+    Returns {"valid": True, "reservation": ...} or validate_reservation()'s error
+    dict (nothing saved). Raises ValidationError when the status cannot be modified
+    or nothing changes.
+    """
+    unknown = set(changes) - set(MODIFIABLE_FIELDS)
+    if unknown:
+        raise ValueError(f"Fields that cannot be modified: {sorted(unknown)}")
+    reason = (reason or "").strip()
+
+    with transaction.atomic():
+        service_request = _lock_request(reservation)
+        if service_request.status not in MODIFIABLE_STATUSES:
+            raise ValidationError(
+                {
+                    "detail": [
+                        NOT_MODIFIABLE_MESSAGE.format(
+                            status=service_request.get_status_display().lower()
+                        )
+                    ]
+                }
+            )
+        reservation = SpaceReservation.objects.select_related("space").get(pk=reservation.pk)
+        changes = {
+            field: value for field, value in changes.items() if getattr(reservation, field) != value
+        }
+        if not changes:
+            raise ValidationError({"detail": [NO_CHANGES_MESSAGE]})
+
+        if any(field in changes for field in SCHEDULING_FIELDS):
+            validation = validate_reservation(
+                space=changes.get("space", reservation.space),
+                date=changes.get("date", reservation.date),
+                start_time=changes.get("start_time", reservation.start_time),
+                end_time=changes.get("end_time", reservation.end_time),
+                estimated_attendees=changes.get(
+                    "estimated_attendees", reservation.estimated_attendees
+                ),
+                exclude_id=reservation.pk,
+            )
+            if not validation["valid"]:
+                return validation
+
+        description = _describe_changes(reservation, changes)
+        for field, value in changes.items():
+            setattr(reservation, field, value)
+        reservation.save(update_fields=[*changes, "updated_at"])
+        service_request.save(update_fields=["updated_at"])
+        ServiceRequestHistory.objects.create(
+            request=service_request,
+            previous_status=service_request.status,
+            new_status=service_request.status,
+            changed_by=actor,
+            reason=f"{description} Motivo: {reason}" if reason else description,
+        )
+        notify(
+            EventType.REQUEST_MODIFIED,
+            service_request.requester,
+            _reservation_context(reservation, changes=description, reason=reason),
+            service_request,
+        )
+
+    reservation.service_request = service_request
+    return {"valid": True, "reservation": reservation}

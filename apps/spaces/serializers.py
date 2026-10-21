@@ -1,11 +1,10 @@
-"""Serializers of the space catalog (RF-16 / HU-16).
-
-Reservations (HU-18, HU-19) and blocks (HU-20) live in their own modules; this file
-only covers the spaces and their opening hours.
-"""
+"""Serializers of the spaces module: catalog (HU-16), availability (HU-17),
+reservations (HU-18) and their management by the staff (HU-19)."""
 
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
+
+from apps.core.models import RequestStatus, ServiceRequestHistory, User
 
 from .models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
 
@@ -372,3 +371,275 @@ class SpaceReservationSerializer(serializers.ModelSerializer):
             "estimated_attendees",
             "additional_requirements",
         ]
+
+
+# --- Reservation management (HU-19) ----------------------------------------------------
+
+DATE_ERRORS = {
+    "invalid": "La fecha no es válida. Usa el formato AAAA-MM-DD.",
+    "null": "La fecha es obligatoria.",
+}
+ACTIVE_SPACE_ERRORS = {
+    "required": "El espacio es obligatorio.",
+    "null": "El espacio es obligatorio.",
+    "does_not_exist": "El espacio no existe o no está activo.",
+    "incorrect_type": "El espacio debe ser el id numérico del espacio.",
+}
+ATTENDEES_ERRORS = {
+    "required": "El número de asistentes es obligatorio.",
+    "null": "El número de asistentes es obligatorio.",
+    "invalid": "El número de asistentes debe ser un número entero.",
+    "min_value": "Debe asistir al menos 1 persona.",
+    "max_value": "El número de asistentes no puede ser mayor que {max_value}.",
+}
+PURPOSE_ERRORS = {
+    "required": "El propósito de la reserva es obligatorio.",
+    "null": "El propósito de la reserva es obligatorio.",
+    "blank": "El propósito de la reserva no puede estar vacío.",
+}
+END_BEFORE_START_MESSAGE = "La hora de fin debe ser posterior a la hora de inicio."
+
+
+def _active_space_field(**kwargs):
+    return serializers.PrimaryKeyRelatedField(
+        queryset=Space.objects.filter(status=SpaceStatus.ACTIVE),
+        error_messages=ACTIVE_SPACE_ERRORS,
+        **kwargs,
+    )
+
+
+class ReservationInboxQuerySerializer(serializers.Serializer):
+    """Query string of GET /api/v1/spaces/manage/reservations/."""
+
+    status = serializers.ChoiceField(
+        choices=RequestStatus.choices,
+        required=False,
+        error_messages={
+            "invalid_choice": "Estado no válido. Usa: " + ", ".join(RequestStatus.values) + "."
+        },
+    )
+    space = serializers.IntegerField(
+        required=False,
+        min_value=1,
+        error_messages={
+            "invalid": "El espacio debe ser el id numérico del espacio.",
+            "min_value": "El espacio debe ser el id numérico del espacio.",
+        },
+    )
+    date_from = serializers.DateField(required=False, error_messages=DATE_ERRORS)
+    date_to = serializers.DateField(required=False, error_messages=DATE_ERRORS)
+    search = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        date_from, date_to = attrs.get("date_from"), attrs.get("date_to")
+        if date_from and date_to and date_from > date_to:
+            raise serializers.ValidationError(
+                {"date_to": ["La fecha final no puede ser anterior a la fecha inicial."]}
+            )
+        return attrs
+
+
+class RequesterSerializer(serializers.ModelSerializer):
+    full_name = serializers.CharField(source="get_full_name", read_only=True)
+
+    class Meta:
+        model = User
+        fields = ["id", "full_name", "email", "institutional_id"]
+
+
+class ReservationInboxSerializer(serializers.ModelSerializer):
+    """A reservation as the staff inbox lists it."""
+
+    request_id = serializers.IntegerField(source="service_request_id", read_only=True)
+    status = serializers.CharField(source="service_request.status", read_only=True)
+    status_display = serializers.CharField(
+        source="service_request.get_status_display", read_only=True
+    )
+    space = SpaceBriefSerializer(read_only=True)
+    requester = RequesterSerializer(source="service_request.requester", read_only=True)
+    created_at = serializers.DateTimeField(source="service_request.created_at", read_only=True)
+
+    class Meta:
+        model = SpaceReservation
+        fields = [
+            "id",
+            "request_id",
+            "status",
+            "status_display",
+            "space",
+            "date",
+            "start_time",
+            "end_time",
+            "purpose",
+            "estimated_attendees",
+            "requester",
+            "created_at",
+        ]
+
+
+class ReservationHistorySerializer(serializers.ModelSerializer):
+    # Plain strings (read only): RequestStatus already has an enum in the schema.
+    previous_status = serializers.CharField(read_only=True)
+    new_status = serializers.CharField(read_only=True)
+    previous_status_display = serializers.CharField(
+        source="get_previous_status_display", read_only=True
+    )
+    new_status_display = serializers.CharField(source="get_new_status_display", read_only=True)
+    changed_by = serializers.SerializerMethodField(
+        help_text="Correo de quien hizo el cambio; null si lo hizo el sistema."
+    )
+
+    class Meta:
+        model = ServiceRequestHistory
+        fields = [
+            "previous_status",
+            "previous_status_display",
+            "new_status",
+            "new_status_display",
+            "changed_by",
+            "reason",
+            "created_at",
+        ]
+
+    def get_changed_by(self, entry) -> str | None:
+        return entry.changed_by.email if entry.changed_by else None
+
+
+class ReservationDetailSerializer(ReservationInboxSerializer):
+    """A reservation with who registered it and its full status history."""
+
+    created_by = serializers.SerializerMethodField(
+        help_text="Correo del personal que la registró en nombre del solicitante; null si la "
+        "creó el propio solicitante."
+    )
+    closed_at = serializers.DateTimeField(source="service_request.closed_at", read_only=True)
+    history = ReservationHistorySerializer(
+        source="service_request.history", many=True, read_only=True
+    )
+
+    class Meta(ReservationInboxSerializer.Meta):
+        fields = [
+            *ReservationInboxSerializer.Meta.fields,
+            "additional_requirements",
+            "created_by",
+            "closed_at",
+            "history",
+        ]
+
+    def get_created_by(self, reservation) -> str | None:
+        created_by = reservation.service_request.created_by
+        return created_by.email if created_by else None
+
+
+class ReservationActionSerializer(serializers.Serializer):
+    """Body of approve / reject / cancel.
+
+    The reason is optional to approve and mandatory to reject or cancel; the services
+    enforce it, so the rule holds wherever they are called from.
+    """
+
+    reason = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        help_text="Motivo de la decisión. Obligatorio para rechazar y cancelar.",
+        error_messages={
+            "invalid": "El motivo debe ser un texto.",
+            "null": "El motivo debe ser un texto.",
+        },
+    )
+
+
+class ReservationModifySerializer(serializers.Serializer):
+    """Body of PATCH /api/v1/spaces/manage/reservations/<id>/ (partial).
+
+    Send only what changes. Needs the reservation in context["reservation"] to check
+    the hours against the values that are not sent.
+    """
+
+    space = _active_space_field(required=False)
+    date = serializers.DateField(required=False, error_messages=DATE_ERRORS)
+    start_time = serializers.TimeField(required=False, error_messages=TIME_ERRORS)
+    end_time = serializers.TimeField(required=False, error_messages=TIME_ERRORS)
+    purpose = serializers.CharField(required=False, error_messages=PURPOSE_ERRORS)
+    estimated_attendees = serializers.IntegerField(
+        required=False, min_value=1, max_value=32767, error_messages=ATTENDEES_ERRORS
+    )
+    additional_requirements = serializers.CharField(required=False, allow_blank=True)
+    reason = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        write_only=True,
+        help_text="Motivo del cambio (opcional); se guarda en el historial.",
+    )
+
+    def validate(self, attrs):
+        changes = {key: value for key, value in attrs.items() if key != "reason"}
+        if not changes:
+            raise serializers.ValidationError(
+                {"detail": ["Envía al menos un dato de la reserva para modificar."]}
+            )
+        reservation = self.context["reservation"]
+        start = attrs.get("start_time", reservation.start_time)
+        end = attrs.get("end_time", reservation.end_time)
+        if end <= start:
+            raise serializers.ValidationError({"end_time": [END_BEFORE_START_MESSAGE]})
+        return attrs
+
+
+class ReservationCreateForThirdPartySerializer(serializers.Serializer):
+    """Body of POST /api/v1/spaces/manage/reservations/: the staff reserves for someone.
+
+    `requester_email` must belong to an active user; validated_data["requester"] is
+    that user.
+    """
+
+    requester_email = serializers.EmailField(
+        error_messages={
+            "required": "El correo del solicitante es obligatorio.",
+            "null": "El correo del solicitante es obligatorio.",
+            "blank": "El correo del solicitante es obligatorio.",
+            "invalid": "El correo del solicitante no es válido.",
+        }
+    )
+    space = _active_space_field()
+    date = serializers.DateField(
+        error_messages={**DATE_ERRORS, "required": "La fecha es obligatoria."}
+    )
+    start_time = serializers.TimeField(
+        error_messages={**TIME_ERRORS, "required": "La hora de inicio es obligatoria."}
+    )
+    end_time = serializers.TimeField(
+        error_messages={**TIME_ERRORS, "required": "La hora de fin es obligatoria."}
+    )
+    purpose = serializers.CharField(error_messages=PURPOSE_ERRORS)
+    estimated_attendees = serializers.IntegerField(
+        min_value=1, max_value=32767, error_messages=ATTENDEES_ERRORS
+    )
+    additional_requirements = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate(self, attrs):
+        requester = User.objects.filter(
+            email__iexact=attrs["requester_email"], is_active=True
+        ).first()
+        if requester is None:
+            raise serializers.ValidationError(
+                {"requester_email": ["No existe un usuario activo con ese correo."]}
+            )
+        if attrs["end_time"] <= attrs["start_time"]:
+            raise serializers.ValidationError({"end_time": [END_BEFORE_START_MESSAGE]})
+        attrs["requester"] = requester
+        return attrs
+
+
+class ReservationErrorSerializer(serializers.Serializer):
+    """Shape of the 400 (capacity) and 409 (conflict) answers, as in HU-18
+    (documentation only)."""
+
+    detail = serializers.CharField()
+    error_code = serializers.ChoiceField(choices=["CAPACITY_EXCEEDED", "SCHEDULE_CONFLICT"])
+    alternative_slots = serializers.ListField(
+        child=serializers.DictField(child=serializers.CharField()),
+        required=False,
+        help_text="Hasta 3 franjas libres del mismo día (solo en 409).",
+    )

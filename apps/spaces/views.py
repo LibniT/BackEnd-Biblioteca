@@ -1,7 +1,9 @@
-"""Space catalog (RF-16 / HU-16) and its public listing (HU-17).
+"""Space catalog (RF-16 / HU-16), its public listing (HU-17), reservations (HU-18)
+and their management by the staff (HU-19).
 
-Everything under manage/ requires `spaces.manage_spaces`; the public listing only
-shows active spaces with their active opening hours.
+manage/ (spaces) requires `spaces.manage_spaces` and manage/reservations/ requires
+`spaces.manage_reservations`; the public listing only shows active spaces with their
+active opening hours.
 """
 
 import calendar
@@ -15,6 +17,7 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import (
+    ListAPIView,
     ListCreateAPIView,
     RetrieveAPIView,
     RetrieveUpdateDestroyAPIView,
@@ -23,6 +26,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.models import RequestStatus
 from apps.core.permissions import HasPermissionCode
 
 from . import availability, selectors, services
@@ -34,6 +38,13 @@ from .serializers import (
     AvailabilityResponseSerializer,
     PublicSpaceListResponseSerializer,
     PublicSpaceSerializer,
+    ReservationActionSerializer,
+    ReservationCreateForThirdPartySerializer,
+    ReservationDetailSerializer,
+    ReservationErrorSerializer,
+    ReservationInboxQuerySerializer,
+    ReservationInboxSerializer,
+    ReservationModifySerializer,
     SpaceBriefSerializer,
     SpaceReservationCreateSerializer,
     SpaceReservationSerializer,
@@ -359,3 +370,209 @@ class SpaceReservationCreateView(APIView):
         reservation = result.get("reservation")
         output_serializer = SpaceReservationSerializer(reservation)
         return Response(output_serializer.data, status=status.HTTP_201_CREATED)
+
+
+# --- Reservation management (HU-19) ----------------------------------------------------
+
+
+class ManageReservationsMixin:
+    permission_classes = [HasPermissionCode]
+    required_permission = MANAGE_RESERVATIONS
+
+
+def _reservation_error_response(result: dict) -> Response:
+    """Same mapping as HU-18: 400 when the capacity is exceeded, 409 on a conflict."""
+    error_code = result.get("error_code")
+    if error_code == "SCHEDULE_CONFLICT":
+        return Response(
+            {
+                "detail": result["message"],
+                "alternative_slots": result.get("alternative_slots", []),
+                "error_code": error_code,
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
+    return Response(
+        {"detail": result.get("message", "Error desconocido"), "error_code": error_code},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
+def _detail_response(request, pk, status_code=status.HTTP_200_OK) -> Response:
+    """The reservation read again with its fresh history."""
+    reservation = selectors.reservation_detail().get(pk=pk)
+    return Response(
+        ReservationDetailSerializer(reservation, context={"request": request}).data,
+        status=status_code,
+    )
+
+
+ERROR_RESPONSES = {400: ReservationErrorSerializer, 409: ReservationErrorSerializer}
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Bandeja de reservas de espacios (administración)",
+        description=(
+            "Todas las reservas de espacio, las solicitudes más recientes primero. Filtra "
+            "por `status`, `space` (id), `date_from` y `date_to` (fecha de la reserva, "
+            "AAAA-MM-DD) y `search` (correo, nombres, apellidos o identificación del "
+            "solicitante). Un filtro inválido responde 400."
+        ),
+        parameters=[
+            OpenApiParameter(
+                "status", OpenApiTypes.STR, enum=RequestStatus.values, description="Estado."
+            ),
+            OpenApiParameter("space", OpenApiTypes.INT, description="Id del espacio."),
+            OpenApiParameter("date_from", OpenApiTypes.DATE, description="Desde esta fecha."),
+            OpenApiParameter("date_to", OpenApiTypes.DATE, description="Hasta esta fecha."),
+            OpenApiParameter("search", OpenApiTypes.STR, description="Texto a buscar."),
+        ],
+        tags=TAGS,
+    ),
+    post=extend_schema(
+        summary="Crear reserva para un tercero (administración)",
+        description=(
+            "El personal registra una reserva en nombre de `requester_email` (un usuario "
+            "activo). Queda Pendiente, con el solicitante como dueño y el personal en "
+            "`created_by`, y se notifica al solicitante. Responde 400 si el correo no "
+            "existe o se excede la capacidad, y 409 con `alternative_slots` si el horario "
+            "choca con otra reserva o un bloqueo."
+        ),
+        request=ReservationCreateForThirdPartySerializer,
+        responses={201: ReservationDetailSerializer, **ERROR_RESPONSES},
+        tags=TAGS,
+    ),
+)
+class ReservationInboxView(ManageReservationsMixin, ListAPIView):
+    serializer_class = ReservationInboxSerializer
+
+    def get_queryset(self):
+        query = ReservationInboxQuerySerializer(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        return selectors.reservation_inbox(query.validated_data)
+
+    def post(self, request):
+        serializer = ReservationCreateForThirdPartySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        result = services.create_space_reservation(
+            user=data["requester"],
+            space=data["space"],
+            date=data["date"],
+            start_time=data["start_time"],
+            end_time=data["end_time"],
+            estimated_attendees=data["estimated_attendees"],
+            purpose=data["purpose"],
+            additional_requirements=data["additional_requirements"],
+            created_by=request.user,
+        )
+        if not result["valid"]:
+            return _reservation_error_response(result)
+        return _detail_response(request, result["reservation"].pk, status.HTTP_201_CREATED)
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Detalle de una reserva (administración)",
+        description="Datos del espacio y del solicitante, y el historial de estados.",
+        tags=TAGS,
+    ),
+    patch=extend_schema(
+        summary="Modificar reserva (administración)",
+        description=(
+            "Cambia espacio, fecha, horas, propósito, asistentes o requerimientos (envía "
+            "solo lo que cambia) de una reserva Pendiente, Aprobada, En curso o con nueva "
+            "fecha propuesta; conserva su estado. Si cambia el espacio, la fecha, las horas "
+            "o los asistentes se valida de nuevo: 400 si se excede la capacidad, 409 con "
+            "`alternative_slots` si hay conflicto. Queda en el historial y se notifica al "
+            "solicitante."
+        ),
+        request=ReservationModifySerializer,
+        responses={200: ReservationDetailSerializer, **ERROR_RESPONSES},
+        tags=TAGS,
+    ),
+)
+class ReservationManageDetailView(ManageReservationsMixin, RetrieveAPIView):
+    serializer_class = ReservationDetailSerializer
+    http_method_names = ["get", "patch", "head", "options"]
+
+    def get_queryset(self):
+        return selectors.reservation_detail()
+
+    def patch(self, request, pk):
+        reservation = self.get_object()
+        serializer = ReservationModifySerializer(
+            data=request.data, context={"reservation": reservation}
+        )
+        serializer.is_valid(raise_exception=True)
+        changes = dict(serializer.validated_data)
+        reason = changes.pop("reason", "")
+        result = services.modify_space_reservation(reservation, request.user, changes, reason)
+        if not result["valid"]:
+            return _reservation_error_response(result)
+        return _detail_response(request, pk)
+
+
+class ReservationActionView(ManageReservationsMixin, APIView):
+    """Base of approve / reject / cancel: runs `perform()` on the reservation."""
+
+    def perform(self, reservation, actor, reason: str) -> dict | None:
+        raise NotImplementedError
+
+    def post(self, request, pk):
+        reservation = get_object_or_404(selectors.reservation_detail(), pk=pk)
+        serializer = ReservationActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = self.perform(reservation, request.user, serializer.validated_data["reason"])
+        if result is not None and not result["valid"]:
+            return _reservation_error_response(result)
+        return _detail_response(request, pk)
+
+
+@extend_schema(
+    summary="Aprobar reserva (administración)",
+    description=(
+        "Pendiente o con nueva fecha propuesta → Aprobada. El motivo es opcional. Se valida "
+        "otra vez la capacidad y el horario (otra reserva o un bloqueo pudo ocuparlo): 400 "
+        "por capacidad, 409 por conflicto. Queda en el historial y se notifica al "
+        "solicitante. Otro estado responde 400."
+    ),
+    request=ReservationActionSerializer,
+    responses={200: ReservationDetailSerializer, **ERROR_RESPONSES},
+    tags=TAGS,
+)
+class ReservationApproveView(ReservationActionView):
+    def perform(self, reservation, actor, reason):
+        return services.approve_reservation(reservation, actor, reason)
+
+
+@extend_schema(
+    summary="Rechazar reserva (administración)",
+    description=(
+        "Pendiente → Rechazada, con motivo obligatorio. Cierra la solicitud, queda en el "
+        "historial y se notifica al solicitante. Sin motivo u otro estado responde 400."
+    ),
+    request=ReservationActionSerializer,
+    responses={200: ReservationDetailSerializer},
+    tags=TAGS,
+)
+class ReservationRejectView(ReservationActionView):
+    def perform(self, reservation, actor, reason):
+        services.reject_reservation(reservation, actor, reason)
+
+
+@extend_schema(
+    summary="Cancelar reserva (administración)",
+    description=(
+        "Pendiente, Aprobada, En curso o con nueva fecha propuesta → Cancelada, con motivo "
+        "obligatorio. Cierra la solicitud, queda en el historial y se notifica al "
+        "solicitante. Sin motivo u otro estado responde 400."
+    ),
+    request=ReservationActionSerializer,
+    responses={200: ReservationDetailSerializer},
+    tags=TAGS,
+)
+class ReservationCancelView(ReservationActionView):
+    def perform(self, reservation, actor, reason):
+        services.cancel_reservation(reservation, actor, reason)

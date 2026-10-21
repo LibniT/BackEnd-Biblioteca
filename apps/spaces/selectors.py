@@ -1,8 +1,10 @@
 """Read-only queries of the spaces module."""
 
-from django.db.models import Prefetch, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
 
-from .models import Space, SpaceSchedule, SpaceStatus
+from apps.core.models import RequestType, ServiceRequestHistory
+
+from .models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
 
 SCHEDULE_ORDERING = ("day_of_week", "start_time")
 
@@ -21,4 +23,52 @@ def all_spaces() -> QuerySet[Space]:
     """Every space in any status, with all its opening hours, for the administration."""
     return Space.objects.order_by("name").prefetch_related(
         Prefetch("schedules", queryset=SpaceSchedule.objects.order_by(*SCHEDULE_ORDERING))
+    )
+
+
+# --- Reservation management (HU-19) ----------------------------------------------------
+
+
+def _space_reservations() -> QuerySet[SpaceReservation]:
+    return SpaceReservation.objects.filter(
+        service_request__request_type=RequestType.SPACE_RESERVATION
+    ).select_related("space", "service_request", "service_request__requester")
+
+
+def reservation_inbox(filters: dict | None = None) -> QuerySet[SpaceReservation]:
+    """Every space reservation, newest request first, for the staff inbox (HU-19).
+
+    `filters` may hold: status, space (id or Space), date_from, date_to and search
+    (requester's e-mail, names or institutional id).
+    """
+    filters = filters or {}
+    reservations = _space_reservations().order_by("-service_request__created_at", "-pk")
+    if filters.get("status"):
+        reservations = reservations.filter(service_request__status=filters["status"])
+    if filters.get("space"):
+        reservations = reservations.filter(space=filters["space"])
+    if filters.get("date_from"):
+        reservations = reservations.filter(date__gte=filters["date_from"])
+    if filters.get("date_to"):
+        reservations = reservations.filter(date__lte=filters["date_to"])
+    term = (filters.get("search") or "").strip()
+    if term:
+        reservations = reservations.filter(
+            Q(service_request__requester__email__icontains=term)
+            | Q(service_request__requester__first_name__icontains=term)
+            | Q(service_request__requester__last_name__icontains=term)
+            | Q(service_request__requester__institutional_id__icontains=term)
+        )
+    return reservations
+
+
+def reservation_detail() -> QuerySet[SpaceReservation]:
+    """Space reservations with who registered them and their status history (HU-19)."""
+    history = ServiceRequestHistory.objects.select_related("changed_by").order_by(
+        "created_at", "pk"
+    )
+    return (
+        _space_reservations()
+        .select_related("service_request__created_by")
+        .prefetch_related(Prefetch("service_request__history", queryset=history))
     )
