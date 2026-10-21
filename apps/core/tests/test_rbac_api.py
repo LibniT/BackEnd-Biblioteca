@@ -11,6 +11,7 @@ from apps.core.models import Permission, Role, RolePermission, User, UserRole, U
 from apps.core.permissions import HasPermissionCode
 from apps.core.rbac import ADMIN_ROLE_NAME, MANAGE_ROLES
 from apps.portal.views import MANAGE_CONTENT, MANAGE_RESOURCES
+from apps.spaces.views import MANAGE_RESERVATIONS, MANAGE_SPACES
 from apps.system_config.views import MANAGE_PARAMETERS
 
 pytestmark = pytest.mark.django_db
@@ -22,8 +23,18 @@ MY_ACCESS_URL = reverse("core:my-access")
 
 # Every permission the migrations give to the Administrador role, sorted by code.
 # Add here the permission of each new module (core.0002, portal.0003 and 0004,
-# system_config.0002).
-ADMIN_PERMISSIONS = sorted([MANAGE_ROLES, MANAGE_CONTENT, MANAGE_RESOURCES, MANAGE_PARAMETERS])
+# system_config.0002, spaces.0002 and 0003).
+ADMIN_PERMISSIONS = sorted(
+    [
+        MANAGE_ROLES,
+        MANAGE_CONTENT,
+        MANAGE_RESOURCES,
+        MANAGE_PARAMETERS,
+        MANAGE_RESERVATIONS,
+        MANAGE_SPACES,
+    ]
+)
+SPACES_STAFF_ROLE_NAME = "Personal de espacios"
 
 
 def user_roles_url(user):
@@ -237,3 +248,23 @@ def test_migration_seeds_the_roles_and_the_admin_permission():
     admin_role = Role.objects.get(name=ADMIN_ROLE_NAME)
     codes = set(admin_role.role_permissions.values_list("permission__code", flat=True))
     assert codes == set(ADMIN_PERMISSIONS)
+
+
+def test_migration_seeds_the_spaces_staff_role_with_reservations_permission():
+    # Seeded by migration spaces.0002 (base of HU-19 / HU-20).
+    permission = Permission.objects.get(code=MANAGE_RESERVATIONS)
+    assert permission.name == "Gestionar reservas de espacios"
+    spaces_staff = Role.objects.get(name=SPACES_STAFF_ROLE_NAME)
+    assert spaces_staff.is_active
+    codes = set(spaces_staff.role_permissions.values_list("permission__code", flat=True))
+    assert codes == {MANAGE_RESERVATIONS}
+    assert RolePermission.objects.filter(role__name=ADMIN_ROLE_NAME, permission=permission).exists()
+
+
+def test_spaces_staff_role_grants_manage_reservations():
+    user = make_user("staff@unicesar.edu.co", "5005", user_type=UserType.ADMINISTRATIVE)
+    assert not user.has_perm(MANAGE_RESERVATIONS)
+
+    UserRole.objects.create(user=user, role=Role.objects.get(name=SPACES_STAFF_ROLE_NAME))
+
+    assert User.objects.get(pk=user.pk).has_perm(MANAGE_RESERVATIONS)

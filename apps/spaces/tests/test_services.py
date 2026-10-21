@@ -1,6 +1,6 @@
 """Unit tests for spaces service conflict detection (RF-18 / HU-18)."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from django.utils import timezone
@@ -11,8 +11,8 @@ from apps.core.models import (
     ServiceRequest,
     User,
 )
-from apps.spaces.models import Space, SpaceBlock, SpaceReservation
-from apps.spaces.services import find_conflicts
+from apps.spaces.models import Space, SpaceBlock, SpaceReservation, SpaceSchedule
+from apps.spaces.services import find_conflicts, validate_reservation
 
 
 @pytest.fixture
@@ -27,7 +27,17 @@ def user():
 
 @pytest.fixture
 def space():
-    return Space.objects.create(name="Test Space", capacity=10)
+    space = Space.objects.create(name="Test Space", capacity=10)
+    for day in range(7):
+        SpaceSchedule.objects.create(
+            space=space, day_of_week=day, start_time="08:00", end_time="20:00"
+        )
+    return space
+
+
+@pytest.fixture
+def next_week():
+    return timezone.localdate() + timedelta(days=7)
 
 
 @pytest.fixture
@@ -153,3 +163,103 @@ def test_find_conflicts_exclude_id(space, active_service_request):
     result = find_conflicts(space, start_dt, end_dt, exclude_id=reservation.id)
     assert result["conflict"] is False
     assert len(result["reservations"]) == 0
+
+
+@pytest.mark.django_db
+def test_validate_reservation_capacity_exceeded(space, next_week):
+    """Scenario: Capacity exceeded - estimated_attendees > space.capacity."""
+    result = validate_reservation(
+        space=space,
+        date=next_week,
+        start_time=datetime.strptime("10:00", "%H:%M").time(),
+        end_time=datetime.strptime("12:00", "%H:%M").time(),
+        estimated_attendees=15,  # space.capacity is 10
+    )
+    assert result["valid"] is False
+    assert result["error_code"] == "CAPACITY_EXCEEDED"
+    assert "excede la capacidad máxima del espacio (10)" in result["message"]
+
+
+@pytest.mark.django_db
+def test_validate_reservation_schedule_conflict(space, active_service_request, next_week):
+    """Scenario: Schedule conflict with existing reservation, returns alternatives."""
+    # Create an existing reservation from 09:00 to 11:00
+    SpaceReservation.objects.create(
+        service_request=active_service_request,
+        space=space,
+        date=next_week,
+        start_time="09:00",
+        end_time="11:00",
+        purpose="Reunión existente",
+        estimated_attendees=5,
+    )
+
+    # Try to reserve overlapping time (10:00-12:00)
+    result = validate_reservation(
+        space=space,
+        date=next_week,
+        start_time=datetime.strptime("10:00", "%H:%M").time(),
+        end_time=datetime.strptime("12:00", "%H:%M").time(),
+        estimated_attendees=5,
+    )
+    assert result["valid"] is False
+    assert result["error_code"] == "SCHEDULE_CONFLICT"
+    assert "conflicts" in result  # conflicts data is included
+    assert "alternative_slots" in result
+    assert isinstance(result["alternative_slots"], list)
+    # Should have up to 3 alternative slots
+    assert len(result["alternative_slots"]) <= 3
+
+
+@pytest.mark.django_db
+def test_validate_reservation_success(space, next_week):
+    """Scenario: Valid reservation - capacity ok and no conflicts."""
+    result = validate_reservation(
+        space=space,
+        date=next_week,
+        start_time=datetime.strptime("10:00", "%H:%M").time(),
+        end_time=datetime.strptime("12:00", "%H:%M").time(),
+        estimated_attendees=5,  # within capacity (10)
+    )
+    assert result["valid"] is True
+
+
+@pytest.mark.django_db
+def test_validate_reservation_ignores_the_excluded_reservation(
+    space, pending_service_request, next_week
+):
+    """Approving or modifying re-validates the reservation itself: it must not block."""
+    reservation = SpaceReservation.objects.create(
+        service_request=pending_service_request,
+        space=space,
+        date=next_week,
+        start_time="10:00",
+        end_time="11:00",
+        purpose="Pendiente",
+        estimated_attendees=5,
+    )
+    result = validate_reservation(
+        space=space,
+        date=next_week,
+        start_time=datetime.strptime("10:00", "%H:%M").time(),
+        end_time=datetime.strptime("11:00", "%H:%M").time(),
+        estimated_attendees=5,
+        exclude_id=reservation.pk,
+    )
+    assert result["valid"] is True
+
+
+@pytest.mark.django_db
+def test_validate_reservation_rejects_an_hour_already_past_today(space):
+    now = timezone.localtime()
+    one_hour_ago = (now - timedelta(hours=1)).time()
+    if one_hour_ago > now.time():
+        pytest.skip("Right after midnight there is no earlier hour today.")
+    result = validate_reservation(
+        space=space,
+        date=now.date(),
+        start_time=one_hour_ago,
+        end_time=now.time(),
+        estimated_attendees=1,
+    )
+    assert result["error_code"] == "PAST_DATE"
