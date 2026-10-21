@@ -5,6 +5,20 @@ run with DEBUG=False. It is idempotent: it only creates what is missing and neve
 deletes or overwrites existing rows (an existing user keeps its password).
 
     python manage.py seed_spaces_demo
+
+To repeat a demo after its reservations were approved, rejected or cancelled:
+
+    python manage.py seed_spaces_demo --reset
+
+--reset first deletes ONLY what belongs to the demo users, and then seeds again. A
+demo user is one of the USERS e-mails that still has DEMO_PASSWORD; real
+institutional users (unusable password) or an account with another password never
+match. For those users it deletes:
+  - their space reservation requests (with their SpaceReservation and status history),
+  - the notifications sent to them or about those requests,
+  - the blocks they created.
+Spaces, opening hours, users and roles are kept. Reservations of other users that a
+demo block cancelled stay cancelled: reset cannot know their previous state.
 """
 
 import datetime
@@ -12,6 +26,7 @@ import datetime
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.core.models import (
@@ -25,6 +40,7 @@ from apps.core.models import (
     UserRole,
     UserType,
 )
+from apps.notifications.models import Notification
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation, SpaceSchedule, SpaceStatus
 
 DEMO_PASSWORD = "Demo1234!"
@@ -105,8 +121,18 @@ def next_weekdays(start: datetime.date, count: int) -> list[datetime.date]:
 class Command(BaseCommand):
     help = (
         "Crea datos de demostración de espacios, usuarios, reservas y un bloqueo "
-        "(solo para entornos locales; no borra nada)."
+        "(solo para entornos locales). Sin --reset no borra nada."
     )
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--reset",
+            action="store_true",
+            help=(
+                "Antes de sembrar, borra las reservas, notificaciones y bloqueos de los "
+                "usuarios de demo (correo de demo y contraseña de demo) para repetir la demo."
+            ),
+        )
 
     def handle(self, *args, **options):
         if not settings.DEBUG:
@@ -116,11 +142,38 @@ class Command(BaseCommand):
             )
         self.summary: dict[str, list[int]] = {}
         with transaction.atomic():
+            if options["reset"]:
+                self.reset_demo_data()
             spaces = self.seed_spaces()
             users = self.seed_users()
             self.seed_reservations(spaces, users)
             self.seed_block(spaces, users)
         self.print_summary()
+
+    # --- Reset -----------------------------------------------------------------------
+
+    def demo_users(self) -> list[User]:
+        """USERS e-mails that still have the demo password (see the module docstring)."""
+        candidates = User.objects.filter(email__in=[row[0] for row in USERS])
+        return [user for user in candidates if user.check_password(DEMO_PASSWORD)]
+
+    def reset_demo_data(self) -> None:
+        users = self.demo_users()
+        requests = ServiceRequest.objects.filter(
+            request_type=RequestType.SPACE_RESERVATION, requester__in=users
+        )
+        notifications, _ = Notification.objects.filter(
+            Q(user__in=users) | Q(service_request__in=requests)
+        ).delete()
+        reservations = SpaceReservation.objects.filter(service_request__in=requests).count()
+        # Deleting the request cascades to its SpaceReservation and its history.
+        requests.delete()
+        blocks, _ = SpaceBlock.objects.filter(created_by__in=users).delete()
+        owners = ", ".join(user.email for user in users) or "ningún usuario de demo"
+        self.stdout.write(
+            f"Reset: {reservations} reservas, {notifications} notificaciones y {blocks} "
+            f"bloqueos de demo borrados ({owners})."
+        )
 
     # --- Steps -----------------------------------------------------------------------
 
@@ -216,8 +269,10 @@ class Command(BaseCommand):
                 25,
             ),
         ]
+        self.demo_slots = []
         for space_name, date, start_time, end_time, status, purpose, attendees in reservations:
             space = spaces[space_name]
+            self.demo_slots.append((space, date, start_time, end_time))
             exists = SpaceReservation.objects.filter(
                 space=space, date=date, start_time=start_time, end_time=end_time
             ).exists()
@@ -279,6 +334,20 @@ class Command(BaseCommand):
         self.stdout.write("Datos de demostración de espacios:")
         for label, (created, existing) in self.summary.items():
             self.stdout.write(f"  {label}: {created} creados, {existing} ya existían")
+        # Dates are relative to today, so the demo script needs them (and the ids).
+        self.stdout.write("Reservas de demo (id · espacio · fecha · horario · estado):")
+        for space, date, start_time, end_time in self.demo_slots:
+            reservation = (
+                SpaceReservation.objects.filter(
+                    space=space, date=date, start_time=start_time, end_time=end_time
+                )
+                .select_related("service_request")
+                .first()
+            )
+            self.stdout.write(
+                f"  #{reservation.pk} · {space.name} · {date.isoformat()} · "
+                f"{start_time:%H:%M}-{end_time:%H:%M} · {reservation.service_request.status}"
+            )
         self.stdout.write(
             self.style.SUCCESS(
                 f"Listo. Usuarios de demo: {', '.join(u[0] for u in USERS)} "
