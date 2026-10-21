@@ -1,8 +1,10 @@
-"""Conflict detection for space reservations (RF-18 / HU-18)."""
+"""Conflict detection, creation and cancellation of space reservations (RF-18 / RF-19)."""
 
 import datetime
 
 from django.db import transaction
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 
 from apps.core.models import RequestStatus, RequestType, ServiceRequest, ServiceRequestHistory
 from apps.notifications.models import EventType
@@ -199,3 +201,71 @@ def create_space_reservation(
         "reservation": reservation,
         "service_request": service_request,
     }
+
+
+# Statuses a reservation can be cancelled from (HU-19 / HU-20).
+CANCELLABLE_STATUSES = (
+    RequestStatus.PENDING,
+    RequestStatus.APPROVED,
+    RequestStatus.IN_PROGRESS,
+    RequestStatus.RESCHEDULE_PROPOSED,
+)
+REASON_REQUIRED_MESSAGE = "El motivo de la cancelación es obligatorio."
+ALREADY_CANCELLED_MESSAGE = "La reserva ya está cancelada."
+NOT_CANCELLABLE_MESSAGE = "La reserva no se puede cancelar en su estado actual."
+
+
+def cancel_reservation(reservation: SpaceReservation, actor, reason: str) -> SpaceReservation:
+    """Cancel one space reservation (HU-19 inbox and HU-20 blocks reuse it).
+
+    Moves its ServiceRequest to CANCELLED with closed_at, records the change in
+    ServiceRequestHistory (changed_by=actor, reason) and notifies the requester with
+    REQUEST_CANCELLED (the e-mail goes out after the commit). Only this reservation
+    changes: blocks and other reservations are left untouched.
+
+    Returns the same reservation with `service_request` already updated.
+    Raises rest_framework's ValidationError (400 in a view) when `reason` is empty
+    or the current status cannot be cancelled; nothing is saved in that case.
+    """
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValidationError({"reason": [REASON_REQUIRED_MESSAGE]})
+
+    with transaction.atomic():
+        # Lock the request so two simultaneous cancellations cannot both pass the check.
+        service_request = (
+            ServiceRequest.objects.select_for_update()
+            .select_related("requester")
+            .get(pk=reservation.service_request_id)
+        )
+        previous_status = service_request.status
+        if previous_status == RequestStatus.CANCELLED:
+            raise ValidationError({"detail": [ALREADY_CANCELLED_MESSAGE]})
+        if previous_status not in CANCELLABLE_STATUSES:
+            raise ValidationError({"detail": [NOT_CANCELLABLE_MESSAGE]})
+
+        service_request.status = RequestStatus.CANCELLED
+        service_request.closed_at = timezone.now()
+        service_request.save(update_fields=["status", "closed_at", "updated_at"])
+        ServiceRequestHistory.objects.create(
+            request=service_request,
+            previous_status=previous_status,
+            new_status=RequestStatus.CANCELLED,
+            changed_by=actor,
+            reason=reason,
+        )
+        notify(
+            EventType.REQUEST_CANCELLED,
+            service_request.requester,
+            {
+                "space": reservation.space.name,
+                "date": reservation.date.isoformat(),
+                "start_time": reservation.start_time.strftime("%H:%M"),
+                "end_time": reservation.end_time.strftime("%H:%M"),
+                "reason": reason,
+            },
+            service_request,
+        )
+
+    reservation.service_request = service_request
+    return reservation
