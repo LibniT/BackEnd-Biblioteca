@@ -3,12 +3,13 @@
 import datetime
 
 from django.db import transaction
+from django.utils import timezone
 
 from apps.core.models import RequestStatus, RequestType, ServiceRequest, ServiceRequestHistory
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
 from apps.spaces.availability import ACTIVE_REQUEST_STATUSES, get_availability
-from apps.spaces.models import Space, SpaceBlock, SpaceReservation
+from apps.spaces.models import Space, SpaceBlock, SpaceReservation, SpaceStatus
 
 
 def find_conflicts(space, start_dt, end_dt, exclude_id=None):
@@ -79,6 +80,25 @@ def validate_reservation(
     Valida la capacidad y la disponibilidad de un espacio para una fecha y hora dadas.
     Si hay conflicto de capacidad o de horario, retorna los detalles y hasta 3 alternativas.
     """
+    if space.status != SpaceStatus.ACTIVE:
+        return {
+            "valid": False,
+            "error_code": "SPACE_INACTIVE",
+            "message": "El espacio no está disponible.",
+        }
+    if date < timezone.localtime().date():
+        return {
+            "valid": False,
+            "error_code": "PAST_DATE",
+            "message": "No se pueden reservar fechas pasadas.",
+        }
+    day_availability = get_availability(space, date, date)[0]
+    if not day_availability.is_open:
+        return {
+            "valid": False,
+            "error_code": "OUT_OF_SCHEDULE",
+            "message": "El espacio no está disponible en esa fecha.",
+        }
     # 1. Validar capacidad de asistentes
     if estimated_attendees > space.capacity:
         return {
@@ -89,23 +109,16 @@ def validate_reservation(
                 f"excede la capacidad máxima del espacio ({space.capacity})."
             ),
         }
-
-    # 2. Construir datetimes combinados para la validación de conflictos
+    # 2. Detectar conflictos con reservas existentes
     start_dt = datetime.datetime.combine(date, start_time)
     end_dt = datetime.datetime.combine(date, end_time)
-
-    # 3. Validar solapamientos usando find_conflicts
     conflict_data = find_conflicts(space, start_dt, end_dt, exclude_id=exclude_id)
-
     if conflict_data["conflict"]:
-        # Si hay conflicto, obtenemos la disponibilidad del día para sugerir alternativas
-        day_availability = get_availability(space, date, date)
-
+        # Si hay conflicto, obtener la disponibilidad del día para sugerir alternativas
         alternative_slots = []
-        if day_availability and day_availability[0].slots:
+        if day_availability.slots:
             requested_duration = end_dt - start_dt
-
-            for slot in day_availability[0].slots:
+            for slot in day_availability.slots:
                 if slot.state == "available":
                     slot_start = datetime.datetime.combine(date, slot.start)
                     slot_end = datetime.datetime.combine(date, slot.end)
@@ -119,7 +132,6 @@ def validate_reservation(
                         )
                 if len(alternative_slots) >= 3:
                     break
-
         return {
             "valid": False,
             "error_code": "SCHEDULE_CONFLICT",
@@ -128,6 +140,18 @@ def validate_reservation(
             ),
             "conflicts": conflict_data,
             "alternative_slots": alternative_slots,
+        }
+
+    # 3. Verificar que la franja solicitada cae dentro de un slot disponible
+    fits = any(
+        slot.state == "available" and slot.start <= start_time and end_time <= slot.end
+        for slot in day_availability.slots
+    )
+    if not fits:
+        return {
+            "valid": False,
+            "error_code": "OUT_OF_SCHEDULE",
+            "message": "La reserva está fuera del horario de atención.",
         }
 
     return {

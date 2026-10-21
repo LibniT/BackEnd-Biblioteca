@@ -7,7 +7,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from apps.core.models import RequestStatus, RequestType, ServiceRequest, User, UserType
-from apps.spaces.models import Space, SpaceReservation
+from apps.spaces.models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
 
 pytestmark = pytest.mark.django_db
 
@@ -38,14 +38,24 @@ def auth_client(user):
 
 @pytest.fixture
 def space():
-    return Space.objects.create(name="Sala de Lectura", capacity=8)
+    s = Space.objects.create(name="Sala de Lectura", capacity=8)
+    for dow in range(7):
+        SpaceSchedule.objects.create(
+            space=s,
+            day_of_week=dow,
+            start_time="08:00",
+            end_time="22:00",
+            is_active=True,
+        )
+    return s
 
 
 @pytest.fixture
 def payload(space):
+    future_date = datetime.date.today() + datetime.timedelta(days=7)
     return {
         "space": space.id,
-        "date": datetime.date(2026, 10, 19).isoformat(),
+        "date": future_date.isoformat(),
         "start_time": "10:00",
         "end_time": "11:00",
         "purpose": "Sesión de estudio",
@@ -84,7 +94,7 @@ class TestCA3:
     def test_schedule_conflict_returns_409_with_alternatives(
         self, auth_client, user, payload, space
     ):
-        # Crear un bloque/reserva existente en el mismo rango
+        # Create an existing reservation at the same time
         request = ServiceRequest.objects.create(
             requester=user,
             request_type=RequestType.SPACE_RESERVATION,
@@ -106,3 +116,32 @@ class TestCA3:
         assert data.get("error_code") == "SCHEDULE_CONFLICT"
         assert "alternative_slots" in data
         assert isinstance(data.get("alternative_slots"), list)
+
+
+class TestInactiveSpace:
+    def test_create_reservation_inactive_space(self, auth_client, payload):
+        space = Space.objects.get(id=payload["space"])
+        space.status = SpaceStatus.INACTIVE
+        space.save()
+        response = auth_client.post(reservation_url(), payload, format="json")
+        assert response.status_code == 400
+        assert response.json().get("error_code") == "SPACE_INACTIVE"
+
+
+class TestPastDate:
+    def test_create_reservation_past_date(self, auth_client, payload):
+        import datetime as dt
+
+        payload["date"] = (dt.datetime.now(dt.UTC) - dt.timedelta(days=1)).strftime("%Y-%m-%d")
+        response = auth_client.post(reservation_url(), payload, format="json")
+        assert response.status_code == 400
+        assert response.json().get("error_code") == "PAST_DATE"
+
+
+class TestOutOfSchedule:
+    def test_create_reservation_out_of_schedule(self, auth_client, payload):
+        payload["start_time"] = "23:00"
+        payload["end_time"] = "23:30"
+        response = auth_client.post(reservation_url(), payload, format="json")
+        assert response.status_code == 400
+        assert response.json().get("error_code") == "OUT_OF_SCHEDULE"

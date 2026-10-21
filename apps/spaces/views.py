@@ -336,7 +336,12 @@ class SpaceReservationCreateView(APIView):
         )
         if not result.get("valid"):
             error_code = result.get("error_code")
-            if error_code == "CAPACITY_EXCEEDED":
+            if error_code in (
+                "CAPACITY_EXCEEDED",
+                "SPACE_INACTIVE",
+                "PAST_DATE",
+                "OUT_OF_SCHEDULE",
+            ):
                 return Response(
                     {"detail": result["message"], "error_code": error_code},
                     status=status.HTTP_400_BAD_REQUEST,
