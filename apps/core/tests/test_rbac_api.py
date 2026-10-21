@@ -11,7 +11,7 @@ from apps.core.models import Permission, Role, RolePermission, User, UserRole, U
 from apps.core.permissions import HasPermissionCode
 from apps.core.rbac import ADMIN_ROLE_NAME, MANAGE_ROLES
 from apps.portal.views import MANAGE_CONTENT, MANAGE_RESOURCES
-from apps.spaces.views import MANAGE_RESERVATIONS
+from apps.spaces.views import MANAGE_RESERVATIONS, MANAGE_SPACES
 from apps.system_config.views import MANAGE_PARAMETERS
 
 pytestmark = pytest.mark.django_db
@@ -23,9 +23,16 @@ MY_ACCESS_URL = reverse("core:my-access")
 
 # Every permission the migrations give to the Administrador role, sorted by code.
 # Add here the permission of each new module (core.0002, portal.0003 and 0004,
-# system_config.0002, spaces.0002).
+# system_config.0002, spaces.0002 and 0003).
 ADMIN_PERMISSIONS = sorted(
-    [MANAGE_ROLES, MANAGE_CONTENT, MANAGE_RESOURCES, MANAGE_PARAMETERS, MANAGE_RESERVATIONS]
+    [
+        MANAGE_ROLES,
+        MANAGE_CONTENT,
+        MANAGE_RESOURCES,
+        MANAGE_PARAMETERS,
+        MANAGE_RESERVATIONS,
+        MANAGE_SPACES,
+    ]
 )
 SPACES_STAFF_ROLE_NAME = "Personal de espacios"
 

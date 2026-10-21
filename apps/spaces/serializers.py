@@ -638,7 +638,15 @@ class ReservationErrorSerializer(serializers.Serializer):
     (documentation only)."""
 
     detail = serializers.CharField()
-    error_code = serializers.ChoiceField(choices=["CAPACITY_EXCEEDED", "SCHEDULE_CONFLICT"])
+    error_code = serializers.ChoiceField(
+        choices=[
+            "CAPACITY_EXCEEDED",
+            "SCHEDULE_CONFLICT",
+            "SPACE_INACTIVE",
+            "PAST_DATE",
+            "OUT_OF_SCHEDULE",
+        ]
+    )
     alternative_slots = serializers.ListField(
         child=serializers.DictField(child=serializers.CharField()),
         required=False,

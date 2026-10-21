@@ -62,8 +62,7 @@ from .serializers import (
     SpaceWriteSerializer,
 )
 
-# Permission code. It lives in core_permission; the migration that seeds it is pending
-# (see the PR): until then only superusers pass.
+# Space catalog of HU-16. Seeded by migration spaces.0003.
 MANAGE_SPACES = "spaces.manage_spaces"
 # Reservation inbox of HU-19/HU-20. Seeded by migration spaces.0002.
 MANAGE_RESERVATIONS = "spaces.manage_reservations"

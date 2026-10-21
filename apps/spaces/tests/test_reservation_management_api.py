@@ -102,7 +102,14 @@ def space():
 
 @pytest.fixture
 def other_space():
-    return Space.objects.create(name="Hemeroteca", capacity=30)
+    space = Space.objects.create(name="Hemeroteca", capacity=30)
+    SpaceSchedule.objects.create(
+        space=space,
+        day_of_week=DayOfWeek.WEDNESDAY,
+        start_time=datetime.time(7, 0),
+        end_time=datetime.time(18, 0),
+    )
+    return space
 
 
 def make_reservation(

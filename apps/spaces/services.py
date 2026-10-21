@@ -9,7 +9,7 @@ from rest_framework.exceptions import ValidationError
 from apps.core.models import RequestStatus, RequestType, ServiceRequest, ServiceRequestHistory
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
-from apps.spaces.availability import ACTIVE_REQUEST_STATUSES, get_availability
+from apps.spaces.availability import ACTIVE_REQUEST_STATUSES, _merge, get_availability
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation, SpaceStatus
 from apps.spaces.selectors import affected_reservations
 
@@ -88,11 +88,12 @@ def validate_reservation(
             "error_code": "SPACE_INACTIVE",
             "message": "El espacio no está disponible.",
         }
-    if date < timezone.localtime().date():
+    now = timezone.localtime()
+    if date < now.date() or (date == now.date() and start_time <= now.time()):
         return {
             "valid": False,
             "error_code": "PAST_DATE",
-            "message": "No se pueden reservar fechas pasadas.",
+            "message": "No se pueden reservar fechas u horas que ya pasaron.",
         }
     day_availability = get_availability(space, date, date)[0]
     if not day_availability.is_open:
@@ -144,12 +145,10 @@ def validate_reservation(
             "alternative_slots": alternative_slots,
         }
 
-    # 3. Verificar que la franja solicitada cae dentro de un slot disponible
-    fits = any(
-        slot.state == "available" and slot.start <= start_time and end_time <= slot.end
-        for slot in day_availability.slots
-    )
-    if not fits:
+    # 3. The request must fit the opening hours. Pieces of any state count: conflicts were
+    # checked above, and the excluded reservation still shows as "reserved" here.
+    open_ranges = _merge((slot.start, slot.end) for slot in day_availability.slots)
+    if not any(start <= start_time and end_time <= end for start, end in open_ranges):
         return {
             "valid": False,
             "error_code": "OUT_OF_SCHEDULE",

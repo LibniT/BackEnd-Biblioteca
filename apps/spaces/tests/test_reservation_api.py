@@ -4,6 +4,7 @@ import datetime
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.core.models import RequestStatus, RequestType, ServiceRequest, User, UserType
@@ -52,7 +53,7 @@ def space():
 
 @pytest.fixture
 def payload(space):
-    future_date = datetime.date.today() + datetime.timedelta(days=7)
+    future_date = timezone.localdate() + datetime.timedelta(days=7)
     return {
         "space": space.id,
         "date": future_date.isoformat(),
@@ -130,9 +131,7 @@ class TestInactiveSpace:
 
 class TestPastDate:
     def test_create_reservation_past_date(self, auth_client, payload):
-        import datetime as dt
-
-        payload["date"] = (dt.datetime.now(dt.UTC) - dt.timedelta(days=1)).strftime("%Y-%m-%d")
+        payload["date"] = (timezone.localdate() - datetime.timedelta(days=1)).isoformat()
         response = auth_client.post(reservation_url(), payload, format="json")
         assert response.status_code == 400
         assert response.json().get("error_code") == "PAST_DATE"
