@@ -1,9 +1,12 @@
 """Read-only queries of the spaces module."""
 
+import datetime
+
 from django.db.models import Prefetch, Q, QuerySet
 
 from apps.core.models import RequestType, ServiceRequestHistory
 
+from .availability import ACTIVE_REQUEST_STATUSES
 from .models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
 
 SCHEDULE_ORDERING = ("day_of_week", "start_time")
@@ -72,3 +75,31 @@ def reservation_detail() -> QuerySet[SpaceReservation]:
         .select_related("service_request__created_by")
         .prefetch_related(Prefetch("service_request__history", queryset=history))
     )
+
+
+# --- Blocks (HU-20) --------------------------------------------------------------------
+
+
+def affected_reservations(
+    space: Space,
+    start_date: datetime.date,
+    end_date: datetime.date,
+    start_time: datetime.time | None = None,
+    end_time: datetime.time | None = None,
+) -> QuerySet[SpaceReservation]:
+    """Reservations of `space` that a block would take away (HU-20).
+
+    Only reservations still holding their time (ACTIVE_REQUEST_STATUSES) on a date of
+    the range. Without hours the block covers whole days; with hours, only the
+    reservations that overlap them. Ordered by date and time.
+    """
+    reservations = SpaceReservation.objects.filter(
+        space=space,
+        date__range=(start_date, end_date),
+        service_request__status__in=ACTIVE_REQUEST_STATUSES,
+    )
+    if start_time is not None and end_time is not None:
+        reservations = reservations.filter(start_time__lt=end_time, end_time__gt=start_time)
+    return reservations.select_related(
+        "space", "service_request", "service_request__requester"
+    ).order_by("date", "start_time", "pk")

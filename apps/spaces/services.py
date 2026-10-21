@@ -11,6 +11,7 @@ from apps.notifications.models import EventType
 from apps.notifications.services import notify
 from apps.spaces.availability import ACTIVE_REQUEST_STATUSES, get_availability
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation
+from apps.spaces.selectors import affected_reservations
 
 
 def find_conflicts(space, start_dt, end_dt, exclude_id=None):
@@ -519,3 +520,53 @@ def modify_space_reservation(
 
     reservation.service_request = service_request
     return {"valid": True, "reservation": reservation}
+
+
+# --- Blocks (HU-20) --------------------------------------------------------------------
+
+BLOCK_CANCELLATION_REASON = "Bloqueo institucional: {reason}"
+
+
+def create_space_block(
+    space: Space,
+    start_date: datetime.date,
+    end_date: datetime.date,
+    start_time: datetime.time | None,
+    end_time: datetime.time | None,
+    reason: str,
+    actor,
+) -> tuple[SpaceBlock, list[SpaceReservation]]:
+    """Block `space` and cancel the reservations it takes away (HU-20).
+
+    Without hours the block covers whole days. Everything happens in one transaction:
+    the block is created (created_by = updated_by = actor) and each affected
+    reservation is cancelled through cancel_reservation(), which records its history
+    and notifies the requester. The affected reservations are looked up again here, so
+    a reservation made after the preview is cancelled too; one that someone else
+    closed in the meantime is skipped.
+
+    Returns (block, cancelled reservations). The caller asks for confirmation first:
+    this function does not.
+    """
+    reason = reason.strip()
+    with transaction.atomic():
+        block = SpaceBlock.objects.create(
+            space=space,
+            start_date=start_date,
+            end_date=end_date,
+            start_time=start_time,
+            end_time=end_time,
+            reason=reason,
+            created_by=actor,
+            updated_by=actor,
+        )
+        cancelled = []
+        cancellation_reason = BLOCK_CANCELLATION_REASON.format(reason=reason)
+        for reservation in affected_reservations(space, start_date, end_date, start_time, end_time):
+            try:
+                cancelled.append(cancel_reservation(reservation, actor, cancellation_reason))
+            except ValidationError:
+                # Closed by someone else after the lookup: nothing left to cancel.
+                # cancel_reservation() runs in its own savepoint, so the block stays.
+                continue
+    return block, cancelled

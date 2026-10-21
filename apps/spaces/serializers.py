@@ -1,12 +1,13 @@
 """Serializers of the spaces module: catalog (HU-16), availability (HU-17),
-reservations (HU-18) and their management by the staff (HU-19)."""
+reservations (HU-18), their management by the staff (HU-19) and blocks (HU-20)."""
 
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
 from apps.core.models import RequestStatus, ServiceRequestHistory, User
 
-from .models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
+from .models import Space, SpaceBlock, SpaceReservation, SpaceSchedule, SpaceStatus
 
 ALLOWED_PHOTO_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
@@ -643,3 +644,114 @@ class ReservationErrorSerializer(serializers.Serializer):
         required=False,
         help_text="Hasta 3 franjas libres del mismo día (solo en 409).",
     )
+
+
+# --- Blocks (HU-20) --------------------------------------------------------------------
+
+
+class SpaceBlockCreateSerializer(serializers.Serializer):
+    """Body of POST /api/v1/spaces/blocks/.
+
+    Without hours the block covers the whole days of the range; with hours, only that
+    time on each day. `confirm` applies it even if it cancels reservations.
+    """
+
+    space = _active_space_field()
+    start_date = serializers.DateField(
+        error_messages={**DATE_ERRORS, "required": "La fecha de inicio es obligatoria."}
+    )
+    end_date = serializers.DateField(
+        error_messages={**DATE_ERRORS, "required": "La fecha de fin es obligatoria."}
+    )
+    start_time = serializers.TimeField(
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text="Opcional. Sin horas, el bloqueo cubre los días completos.",
+        error_messages=TIME_ERRORS,
+    )
+    end_time = serializers.TimeField(
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text="Opcional. Si se envía, también va start_time.",
+        error_messages=TIME_ERRORS,
+    )
+    reason = serializers.CharField(
+        error_messages={
+            "required": "El motivo del bloqueo es obligatorio.",
+            "null": "El motivo del bloqueo es obligatorio.",
+            "blank": "El motivo del bloqueo es obligatorio.",
+            "invalid": "El motivo debe ser un texto.",
+        }
+    )
+    confirm = serializers.BooleanField(
+        default=False,
+        help_text=(
+            "true para aplicar el bloqueo aunque afecte reservas, que se cancelan "
+            "(después de ver el aviso 409)."
+        ),
+        error_messages={"invalid": "`confirm` debe ser true o false."},
+    )
+
+    def validate(self, attrs):
+        if attrs["end_date"] < attrs["start_date"]:
+            raise serializers.ValidationError(
+                {"end_date": ["La fecha de fin no puede ser anterior a la fecha de inicio."]}
+            )
+        start, end = attrs["start_time"], attrs["end_time"]
+        if (start is None) != (end is None):
+            missing = "end_time" if end is None else "start_time"
+            raise serializers.ValidationError(
+                {
+                    missing: [
+                        "Envía la hora de inicio y la de fin, o ninguna para bloquear "
+                        "los días completos."
+                    ]
+                }
+            )
+        if start is not None and end <= start:
+            raise serializers.ValidationError({"end_time": [END_BEFORE_START_MESSAGE]})
+        return attrs
+
+
+class SpaceBlockSerializer(serializers.ModelSerializer):
+    """A block just created, with the reservations it cancelled."""
+
+    space = SpaceBriefSerializer(read_only=True)
+    created_by = serializers.SerializerMethodField(help_text="Correo de quien creó el bloqueo.")
+    cancelled_reservations = serializers.SerializerMethodField(
+        help_text="Reservas canceladas por el bloqueo; vacío si no afectó ninguna."
+    )
+
+    class Meta:
+        model = SpaceBlock
+        fields = [
+            "id",
+            "space",
+            "start_date",
+            "end_date",
+            "start_time",
+            "end_time",
+            "reason",
+            "created_by",
+            "created_at",
+            "cancelled_reservations",
+        ]
+
+    def get_created_by(self, block) -> str | None:
+        return block.created_by.email if block.created_by else None
+
+    @extend_schema_field(AffectedReservationSerializer(many=True))
+    def get_cancelled_reservations(self, block):
+        return AffectedReservationSerializer(
+            self.context.get("cancelled_reservations", []), many=True
+        ).data
+
+
+class SpaceBlockConflictSerializer(serializers.Serializer):
+    """Shape of the 409 answer of POST /api/v1/spaces/blocks/ (documentation only)."""
+
+    detail = serializers.CharField()
+    confirm_required = serializers.BooleanField()
+    affected_reservations = AffectedReservationSerializer(many=True)

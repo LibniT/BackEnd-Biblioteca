@@ -7,6 +7,7 @@ from .views import (
     ReservationManageDetailView,
     ReservationRejectView,
     SpaceAvailabilityView,
+    SpaceBlockCreateView,
     SpaceDetailView,
     SpaceListView,
     SpaceManageDetailView,
@@ -60,4 +61,6 @@ urlpatterns = [
         ReservationCancelView.as_view(),
         name="manage-reservation-cancel",
     ),
+    # Blocks (HU-20)
+    path("blocks/", SpaceBlockCreateView.as_view(), name="block-create"),
 ]

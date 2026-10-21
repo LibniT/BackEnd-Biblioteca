@@ -1,5 +1,5 @@
-"""Space catalog (RF-16 / HU-16), its public listing (HU-17), reservations (HU-18)
-and their management by the staff (HU-19).
+"""Space catalog (RF-16 / HU-16), its public listing (HU-17), reservations (HU-18),
+their management by the staff (HU-19) and blocks (HU-20).
 
 manage/ (spaces) requires `spaces.manage_spaces` and manage/reservations/ requires
 `spaces.manage_reservations`; the public listing only shows active spaces with their
@@ -13,7 +13,12 @@ from django.db.models import ProtectedError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+    extend_schema_view,
+)
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import (
@@ -45,6 +50,9 @@ from .serializers import (
     ReservationInboxQuerySerializer,
     ReservationInboxSerializer,
     ReservationModifySerializer,
+    SpaceBlockConflictSerializer,
+    SpaceBlockCreateSerializer,
+    SpaceBlockSerializer,
     SpaceBriefSerializer,
     SpaceReservationCreateSerializer,
     SpaceReservationSerializer,
@@ -65,6 +73,9 @@ NO_SPACES_MESSAGE = "En este momento no hay espacios disponibles para reservar."
 FUTURE_RESERVATIONS_MESSAGE = (
     "El espacio tiene {count} reserva(s) futura(s). Revísalas antes de dejarlo {status}; "
     "para hacerlo igual, envía de nuevo con confirm=true."
+)
+BLOCK_AFFECTS_RESERVATIONS_MESSAGE = (
+    "El bloqueo afecta {count} reserva(s). Envía confirm=true para aplicarlo y cancelarlas."
 )
 SPACE_IN_USE_MESSAGE = (
     "No se puede eliminar el espacio porque tiene reservas o bloqueos. "
@@ -576,3 +587,65 @@ class ReservationRejectView(ReservationActionView):
 class ReservationCancelView(ReservationActionView):
     def perform(self, reservation, actor, reason):
         services.cancel_reservation(reservation, actor, reason)
+
+
+# --- Blocks (HU-20) --------------------------------------------------------------------
+
+
+class SpaceBlockCreateView(ManageReservationsMixin, APIView):
+    """Block a space for some hours, a day or a range of days."""
+
+    @extend_schema(
+        summary="Bloquear un espacio (administración)",
+        description=(
+            "Bloquea el espacio entre `start_date` y `end_date`: los días completos o, con "
+            "`start_time` y `end_time`, solo esa franja cada día. Si el bloqueo afecta "
+            "reservas pendientes, aprobadas o en curso, responde 409 con la lista y no "
+            "cambia nada (CA1); para aplicarlo igual, envía de nuevo con `confirm: true`: "
+            "se crea el bloqueo y se cancelan esas reservas con el motivo del bloqueo, "
+            "dejando historial y notificando a cada solicitante (CA2). Sin reservas "
+            "afectadas, el bloqueo se crea directamente (CA3). Datos inválidos: 400."
+        ),
+        request=SpaceBlockCreateSerializer,
+        responses={
+            201: SpaceBlockSerializer,
+            400: OpenApiResponse(
+                description="Datos inválidos: un mensaje en español por cada campo con error."
+            ),
+            409: SpaceBlockConflictSerializer,
+        },
+        tags=TAGS,
+    )
+    def post(self, request):
+        serializer = SpaceBlockCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        period = (
+            data["space"],
+            data["start_date"],
+            data["end_date"],
+            data["start_time"],
+            data["end_time"],
+        )
+
+        if not data["confirm"]:
+            affected = list(selectors.affected_reservations(*period))
+            if affected:
+                return Response(
+                    {
+                        "detail": BLOCK_AFFECTS_RESERVATIONS_MESSAGE.format(count=len(affected)),
+                        "confirm_required": True,
+                        "affected_reservations": AffectedReservationSerializer(
+                            affected, many=True
+                        ).data,
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+        block, cancelled = services.create_space_block(
+            *period, reason=data["reason"], actor=request.user
+        )
+        return Response(
+            SpaceBlockSerializer(block, context={"cancelled_reservations": cancelled}).data,
+            status=status.HTTP_201_CREATED,
+        )
