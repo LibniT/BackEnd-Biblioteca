@@ -152,7 +152,10 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     # Several models have a `status` field with different choices; name each enum.
-    "ENUM_NAME_OVERRIDES": {"SpaceStatusEnum": "apps.spaces.models.SpaceStatus"},
+    "ENUM_NAME_OVERRIDES": {
+        "SpaceStatusEnum": "apps.spaces.models.SpaceStatus",
+        "DayOfWeekEnum": "apps.core.models.DayOfWeek",
+    },
 }
 
 # --- CORS (the frontend is built by another team) ----------------------------
