@@ -7,12 +7,14 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework.views import APIView
 
+from apps.advisories.views import MANAGE_ADVISORIES
 from apps.core.models import Permission, Role, RolePermission, User, UserRole, UserType
 from apps.core.permissions import HasPermissionCode
 from apps.core.rbac import ADMIN_ROLE_NAME, MANAGE_ROLES
 from apps.portal.views import MANAGE_CONTENT, MANAGE_RESOURCES
 from apps.spaces.views import MANAGE_RESERVATIONS, MANAGE_SPACES
 from apps.system_config.views import MANAGE_PARAMETERS
+from apps.tablets.views import MANAGE_LOANS
 
 pytestmark = pytest.mark.django_db
 
@@ -23,7 +25,7 @@ MY_ACCESS_URL = reverse("core:my-access")
 
 # Every permission the migrations give to the Administrador role, sorted by code.
 # Add here the permission of each new module (core.0002, portal.0003 and 0004,
-# system_config.0002, spaces.0002 and 0003).
+# system_config.0002, spaces.0002 and 0003, advisories.0003, tablets.0002).
 ADMIN_PERMISSIONS = sorted(
     [
         MANAGE_ROLES,
@@ -32,6 +34,8 @@ ADMIN_PERMISSIONS = sorted(
         MANAGE_PARAMETERS,
         MANAGE_RESERVATIONS,
         MANAGE_SPACES,
+        MANAGE_ADVISORIES,
+        MANAGE_LOANS,
     ]
 )
 SPACES_STAFF_ROLE_NAME = "Personal de espacios"
@@ -268,3 +272,9 @@ def test_spaces_staff_role_grants_manage_reservations():
     UserRole.objects.create(user=user, role=Role.objects.get(name=SPACES_STAFF_ROLE_NAME))
 
     assert User.objects.get(pk=user.pk).has_perm(MANAGE_RESERVATIONS)
+
+
+def test_migration_gives_the_loans_permission_to_the_loans_role():
+    role = Role.objects.get(name="Responsable de préstamos")
+    codes = set(role.role_permissions.values_list("permission__code", flat=True))
+    assert codes == {MANAGE_LOANS}

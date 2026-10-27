@@ -194,11 +194,19 @@ class User(AbstractBaseUser, ActiveModel):
         return any(code.startswith(prefix) for code in self.get_role_permission_codes())
 
 
+class RoleManager(models.Manager):
+    def get_by_natural_key(self, name):
+        return self.get(name=name)
+
+
 class Role(ActiveModel):
     """A function inside the system that groups permissions (RF-07)."""
 
     name = models.CharField("nombre", max_length=50, unique=True)
     description = models.TextField("descripción", blank=True)
+
+    # Fixtures refer to the seeded roles by name (fixtures/*_demo.json).
+    objects = RoleManager()
 
     class Meta:
         ordering = ["name"]
@@ -207,6 +215,9 @@ class Role(ActiveModel):
 
     def __str__(self) -> str:
         return self.name
+
+    def natural_key(self):
+        return (self.name,)
 
 
 class Permission(TimeStampedModel):

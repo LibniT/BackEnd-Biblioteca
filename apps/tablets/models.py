@@ -135,6 +135,7 @@ class LoanReturn(TimeStampedModel):
     accessories = models.TextField("accesorios devueltos", blank=True)
     observations = models.TextField("observaciones", blank=True)
     is_late = models.BooleanField("devolución tardía", default=False)
+    late_minutes = models.PositiveIntegerField("minutos de retraso", default=0)
     responsible = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -154,6 +155,7 @@ class IncidentType(models.TextChoices):
     DAMAGE = "DAMAGE", "Daño"
     MISSING_ACCESSORY = "MISSING_ACCESSORY", "Accesorio faltante"
     LATE_RETURN = "LATE_RETURN", "Devolución tardía"
+    OVERDUE = "OVERDUE", "Préstamo vencido"
     LOSS = "LOSS", "Pérdida"
     OTHER = "OTHER", "Otra"
 
@@ -169,8 +171,11 @@ class LoanIncident(TimeStampedModel):
     reported_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
+        null=True,
+        blank=True,
         related_name="reported_incidents",
         verbose_name="reportada por",
+        help_text="Vacío cuando la registra el sistema (préstamo vencido).",
     )
 
     reported_at = models.DateTimeField("fecha del reporte", auto_now_add=True)
