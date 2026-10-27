@@ -86,7 +86,7 @@ def loan_search(filters: dict) -> QuerySet[TabletLoan]:
     """Loans for the staff, by tablet code, user (e-mail, names, id) or date (HU-23)."""
     loans = (
         TabletLoan.objects.filter(service_request__request_type=RequestType.TABLET_LOAN)
-        .select_related("tablet", "service_request__requester", "delivery", "return_record")
+        .select_related("tablet", "service_request__requester")
         .order_by("-reserved_date", "-start_time", "-pk")
     )
     if filters.get("tablet"):

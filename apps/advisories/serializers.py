@@ -252,13 +252,9 @@ class AvailableSlotSerializer(serializers.ModelSerializer):
 
 
 class SlotQuerySerializer(serializers.Serializer):
-    from_ = serializers.DateField(required=False)
+    # "from" is a Python keyword: declared through the class namespace.
+    locals()["from"] = serializers.DateField(required=False)
     to = serializers.DateField(required=False)
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        # "from" is a Python keyword: expose the field under that name.
-        self.fields["from"] = self.fields.pop("from_")
 
 
 class TopicSuggestionSerializer(serializers.Serializer):

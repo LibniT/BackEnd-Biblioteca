@@ -82,6 +82,14 @@ class TestSlots:
             {"id": topic.pk, "name": topic.name, "next_date": NEXT_MONDAY.isoformat()}
         ]
 
+    def test_from_and_to_limit_the_range(self, client, topic, schedule):
+        url = reverse("advisories:topic-slots", args=[topic.pk])
+        second_week = NEXT_MONDAY + datetime.timedelta(days=7)
+
+        body = client.get(url, {"from": second_week.isoformat()}).json()
+
+        assert {row["date"] for row in body["slots"]} == {second_week.isoformat()}
+
     def test_ca4_next_date_after_the_range(self, client, topic, schedule):
         url = reverse("advisories:topic-slots", args=[topic.pk])
         day_before = NEXT_MONDAY - datetime.timedelta(days=1)
