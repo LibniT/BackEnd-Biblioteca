@@ -42,3 +42,12 @@ class TabletLoanAdmin(admin.ModelAdmin):
     autocomplete_fields = ["tablet"]
     raw_id_fields = ["service_request"]
     inlines = [LoanDeliveryInline, LoanReturnInline, LoanIncidentInline]
+
+
+@admin.register(LoanIncident)
+class LoanIncidentAdmin(admin.ModelAdmin):
+    list_display = ["loan", "incident_type", "reported_by", "created_at"]
+    list_filter = ["incident_type"]
+    date_hierarchy = "created_at"
+    raw_id_fields = ["loan"]
+    autocomplete_fields = ["reported_by"]
