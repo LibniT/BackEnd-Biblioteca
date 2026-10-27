@@ -152,7 +152,10 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     # Several models have a `status` field with different choices; name each enum.
-    "ENUM_NAME_OVERRIDES": {"SpaceStatusEnum": "apps.spaces.models.SpaceStatus"},
+    "ENUM_NAME_OVERRIDES": {
+        "SpaceStatusEnum": "apps.spaces.models.SpaceStatus",
+        "DayOfWeekEnum": "apps.core.models.DayOfWeek",
+    },
 }
 
 # --- CORS (the frontend is built by another team) ----------------------------
@@ -179,6 +182,19 @@ EMAIL_USE_TLS = env("EMAIL_USE_TLS")
 # (up to 3 attempts x EMAIL_TIMEOUT, see notifications.services.MAX_ATTEMPTS).
 EMAIL_TIMEOUT = 5
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
+
+# --- Advisories and tablet loans (Iteration 3) ---------------------------------
+
+# Users can cancel or reschedule an advisory until this many hours before it (HU-14, CA3).
+ADVISORY_CANCEL_HOURS = 2
+# Daily loan blocks offered for tablets (HU-22), as ("HH:MM", "HH:MM") in local time.
+TABLET_LOAN_SLOTS = [
+    ("08:00", "10:00"),
+    ("10:00", "12:00"),
+    ("12:00", "14:00"),
+    ("14:00", "16:00"),
+    ("16:00", "18:00"),
+]
 
 # --- Logging ----------------------------------------------------------------
 

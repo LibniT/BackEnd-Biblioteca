@@ -1,0 +1,103 @@
+[
+  {
+    "model": "core.user",
+    "pk": "d3a00000-0000-4000-8000-000000000004",
+    "fields": {
+      "email": "prestamos.demo@unicesar.edu.co",
+      "institutional_id": "DEMO-004",
+      "first_name": "Jorge",
+      "last_name": "Salcedo",
+      "user_type": "ADMINISTRATIVE",
+      "program": "",
+      "password": "pbkdf2_sha256$1000000$RC9y18u1fH0ZDfY4EYpawf$qBEtE9O1f92MWjwytQZp6OQwMQmCe130It2HdZhXCvc=",
+      "is_active": true,
+      "is_staff": false,
+      "is_superuser": false,
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  },
+  {
+    "model": "core.user",
+    "pk": "d3a00000-0000-4000-8000-000000000003",
+    "fields": {
+      "email": "estudiante.demo@unicesar.edu.co",
+      "institutional_id": "DEMO-003",
+      "first_name": "Valentina",
+      "last_name": "Ríos",
+      "user_type": "STUDENT",
+      "program": "Ingeniería de Sistemas",
+      "password": "pbkdf2_sha256$1000000$RC9y18u1fH0ZDfY4EYpawf$qBEtE9O1f92MWjwytQZp6OQwMQmCe130It2HdZhXCvc=",
+      "is_active": true,
+      "is_staff": false,
+      "is_superuser": false,
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  },
+  {
+    "model": "core.userrole",
+    "pk": 900003,
+    "fields": {
+      "user": "d3a00000-0000-4000-8000-000000000004",
+      "role": [
+        "Responsable de préstamos"
+      ],
+      "assigned_at": "2026-10-26T12:00:00Z",
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  },
+  {
+    "model": "tablets.tablet",
+    "pk": 900001,
+    "fields": {
+      "internal_code": "DEMO-T01",
+      "serial": "DEMO-SN-0001",
+      "model": "Samsung Galaxy Tab A8",
+      "accessories": "Cargador, funda",
+      "operational_status": "OPERATIONAL",
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  },
+  {
+    "model": "tablets.tablet",
+    "pk": 900002,
+    "fields": {
+      "internal_code": "DEMO-T02",
+      "serial": "DEMO-SN-0002",
+      "model": "Samsung Galaxy Tab A8",
+      "accessories": "Cargador, funda, lápiz",
+      "operational_status": "OPERATIONAL",
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  },
+  {
+    "model": "tablets.tablet",
+    "pk": 900003,
+    "fields": {
+      "internal_code": "DEMO-T03",
+      "serial": "DEMO-SN-0003",
+      "model": "Samsung Galaxy Tab A8",
+      "accessories": "Cargador",
+      "operational_status": "OPERATIONAL",
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  },
+  {
+    "model": "tablets.tablet",
+    "pk": 900004,
+    "fields": {
+      "internal_code": "DEMO-T04",
+      "serial": "DEMO-SN-0004",
+      "model": "Samsung Galaxy Tab A8",
+      "accessories": "Cargador",
+      "operational_status": "MAINTENANCE",
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  }
+]

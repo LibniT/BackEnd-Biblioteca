@@ -94,6 +94,27 @@ Los correos se envían con `notify()` usando las plantillas que el administrador
 
 Con Celery beat, crea una tarea que llame a `call_command("send_reminders")` y prográmala con `crontab(minute=0)`.
 
+**Préstamos vencidos (HU-24)**: `python manage.py check_overdue_loans` marca como vencidos los préstamos de tablet entregados que no se devolvieron a tiempo, registra la novedad y avisa al usuario y a los responsables de préstamos, una sola vez por préstamo. Prográmalo igual, por ejemplo **cada 15 minutos**:
+
+```bash
+*/15 * * * * cd /ruta/al/proyecto && docker compose exec -T web python manage.py check_overdue_loans
+```
+
+**Parámetros de la Iteración 3** (en `config/settings.py`): `ADVISORY_CANCEL_HOURS` (horas antes de una asesoría hasta las que se puede cancelar o reprogramar, por defecto 2) y `TABLET_LOAN_SLOTS` (franjas diarias de préstamo de tablets, por defecto bloques de 2 horas de 08:00 a 18:00).
+
+**Datos de demo (Iteración 3)**: después de `migrate`, carga los usuarios, temas y tablets de demo (contraseña `Demo1234!`, solo para uso local):
+
+```bash
+docker compose exec web python manage.py loaddata fixtures/advisories_demo.json fixtures/tablets_demo.json
+```
+
+| Usuario | Rol | Para mostrar |
+|---|---|---|
+| `admin.demo@unicesar.edu.co` | Administrador | Configurar una jornada (HU-13) |
+| `facilitador.demo@unicesar.edu.co` | Facilitador | Agenda y resultado de citas (HU-15) |
+| `estudiante.demo@unicesar.edu.co` | Usuario | Agendar y cancelar una asesoría (HU-14) y pedir una tablet (HU-22) |
+| `prestamos.demo@unicesar.edu.co` | Responsable de préstamos | Entregar y recibir la tablet (HU-23) |
+
 ## 6. Plan B: sin Docker
 
 Si tu equipo no puede correr Docker:
