@@ -180,6 +180,19 @@ EMAIL_USE_TLS = env("EMAIL_USE_TLS")
 EMAIL_TIMEOUT = 5
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
 
+# --- Advisories and tablet loans (Iteration 3) ---------------------------------
+
+# Users can cancel or reschedule an advisory until this many hours before it (HU-14, CA3).
+ADVISORY_CANCEL_HOURS = 2
+# Daily loan blocks offered for tablets (HU-22), as ("HH:MM", "HH:MM") in local time.
+TABLET_LOAN_SLOTS = [
+    ("08:00", "10:00"),
+    ("10:00", "12:00"),
+    ("12:00", "14:00"),
+    ("14:00", "16:00"),
+    ("16:00", "18:00"),
+]
+
 # --- Logging ----------------------------------------------------------------
 
 LOGGING = {
