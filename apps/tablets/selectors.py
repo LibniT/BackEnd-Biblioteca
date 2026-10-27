@@ -11,8 +11,6 @@ from apps.system_config.business_days import is_business_day
 
 from .models import LoanIncident, OperationalStatus, Tablet, TabletLoan
 
-# Loans that keep their tablet busy: reserved, delivered, or delivered and overdue.
-HOLDING_STATUSES = (RequestStatus.APPROVED, RequestStatus.IN_PROGRESS, RequestStatus.OVERDUE)
 NEXT_SLOTS_DAYS = 14
 NEXT_SLOTS_LIMIT = 3
 
@@ -26,7 +24,12 @@ def loan_slots() -> list[tuple[datetime.time, datetime.time]]:
 
 
 def overlapping_loans(start: datetime.datetime, end: datetime.datetime) -> QuerySet[TabletLoan]:
-    """Loans holding their tablet at some moment between two local datetimes."""
+    """Loans holding their tablet at some moment between two local datetimes.
+
+    A reserved or delivered loan holds its own time range. A delivered loan already
+    past its due time (overdue, marked or not yet) holds the tablet until it is
+    returned, whatever the range: nobody knows when it will come back.
+    """
     # Compared field by field: a date + time sum would be read as UTC by the database.
     starts_before_end = Q(reserved_date__lt=end.date()) | Q(
         reserved_date=end.date(), start_time__lt=end.time()
@@ -34,9 +37,17 @@ def overlapping_loans(start: datetime.datetime, end: datetime.datetime) -> Query
     ends_after_start = Q(due_date__gt=start.date()) | Q(
         due_date=start.date(), due_time__gt=start.time()
     )
-    return TabletLoan.objects.filter(
-        starts_before_end, ends_after_start, service_request__status__in=HOLDING_STATUSES
+    now = timezone.localtime()
+    past_due = Q(due_date__lt=now.date()) | Q(due_date=now.date(), due_time__lte=now.time())
+    in_range = Q(
+        starts_before_end,
+        ends_after_start,
+        service_request__status__in=(RequestStatus.APPROVED, RequestStatus.IN_PROGRESS),
     )
+    still_out = Q(service_request__status=RequestStatus.OVERDUE) | Q(
+        past_due, service_request__status=RequestStatus.IN_PROGRESS
+    )
+    return TabletLoan.objects.filter(in_range | still_out)
 
 
 def available_tablets(start: datetime.datetime, end: datetime.datetime) -> QuerySet[Tablet]:

@@ -4,6 +4,7 @@ import datetime
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.advisories.tests.conftest import (
     NEXT_MONDAY,
@@ -18,7 +19,7 @@ from apps.core.models import RequestStatus
 pytestmark = pytest.mark.django_db
 
 AGENDA_URL = reverse("advisories:agenda")
-YESTERDAY = datetime.date.today() - datetime.timedelta(days=1)
+YESTERDAY = timezone.localdate() - datetime.timedelta(days=1)
 
 
 @pytest.fixture

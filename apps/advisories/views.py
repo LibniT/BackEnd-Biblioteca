@@ -7,6 +7,7 @@ appointments (HU-15).
 
 import datetime
 
+from django.db import transaction
 from django.db.models import ProtectedError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -169,6 +170,7 @@ class ExceptionMixin(ManageAdvisoriesMixin):
     def get_serializer_context(self):
         return {**super().get_serializer_context(), "schedule": self.get_schedule()}
 
+    @transaction.atomic
     def _save_and_regenerate(self, serializer, **extra):
         exception = serializer.save(**extra)
         exception.slots_to_review = services.generate_slots(self.get_schedule())
@@ -202,6 +204,7 @@ class ExceptionDetailView(ExceptionMixin, RetrieveUpdateDestroyAPIView):
     def perform_update(self, serializer):
         self._save_and_regenerate(serializer)
 
+    @transaction.atomic
     def perform_destroy(self, instance):
         instance.delete()
         services.generate_slots(self.get_schedule())

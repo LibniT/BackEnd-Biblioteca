@@ -20,8 +20,11 @@ def notify(
     user: User,
     context: dict | None = None,
     service_request: ServiceRequest | None = None,
-) -> None:
+) -> Notification | None:
     """E-mail `user` the active template of `event` (an EventType value). Never raises.
+
+    Returns the queued Notification, or None when nothing was queued (unknown event,
+    no active template or an error, all logged).
 
     Reservations, trainings, etc. share the generic events: the template for
     service_request.request_type wins over the generic one (empty type). Templates
@@ -73,6 +76,7 @@ def notify(
                 body=_render(template.body, values),
             )
         transaction.on_commit(lambda: send_notification(notification))
+        return notification
     except Exception:
         logger.exception(
             "Could not notify %r (user %r, request %r)",
@@ -80,6 +84,7 @@ def notify(
             getattr(user, "pk", user),
             getattr(service_request, "pk", None),
         )
+        return None
 
 
 def send_notification(notification: Notification) -> None:

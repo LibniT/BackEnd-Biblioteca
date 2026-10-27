@@ -2,13 +2,16 @@
 
 import datetime
 from io import StringIO
+from unittest import mock
 
 import pytest
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.core.models import RequestStatus
 from apps.notifications.models import EventType, Notification
+from apps.tablets import services
 from apps.tablets.models import IncidentType, LoanIncident, OperationalStatus
 from apps.tablets.selectors import available_tablets
 from apps.tablets.tests.conftest import (
@@ -75,6 +78,26 @@ class TestCA1Deliver:
         response = client_for(staff).post(deliver_url(loan), {"device_condition": "GOOD"})
         assert response.status_code == 400
         assert response.json()["detail"] == ["Solo se puede entregar un préstamo reservado."]
+
+    def test_a_broken_tablet_is_replaced_at_delivery(self, staff, student, tablet):
+        loan = make_loan(tablet, student)
+        tablet.operational_status = OperationalStatus.DAMAGED
+        tablet.save()
+        make_tablet("T-02")
+
+        body = client_for(staff).post(deliver_url(loan), {"device_condition": "GOOD"}).json()
+
+        assert (body["status"], body["tablet"]) == (RequestStatus.IN_PROGRESS, "T-02")
+
+    def test_without_a_replacement_delivery_is_400(self, staff, student, tablet):
+        loan = make_loan(tablet, student)
+        tablet.operational_status = OperationalStatus.DAMAGED
+        tablet.save()
+
+        response = client_for(staff).post(deliver_url(loan), {"device_condition": "GOOD"})
+
+        assert response.status_code == 400
+        assert "no hay otra libre" in response.json()["detail"][0]
 
 
 class TestReturn:
@@ -156,6 +179,54 @@ class TestHU24Overdue:
         assert self.run() == "Préstamos vencidos: 0\n"
         assert Notification.objects.count() == 2
         assert LoanIncident.objects.count() == 1
+
+    def test_the_same_day_counts_only_once_the_due_time_passed(self, student, tablet):
+        now = timezone.localtime()
+        if now.time() < datetime.time(0, 2) or now.time() > datetime.time(23, 57):
+            pytest.skip("Too close to midnight to build a same-day loan.")
+        past = (now - datetime.timedelta(minutes=1)).time()
+        future = (now + datetime.timedelta(minutes=2)).time()
+        start = datetime.time(0, 0)
+        due = make_loan(
+            tablet, student, day=TODAY, start=start, end=past, status=RequestStatus.IN_PROGRESS
+        )
+        not_yet = make_loan(
+            make_tablet("T-02"),
+            student,
+            day=TODAY,
+            start=start,
+            end=future,
+            status=RequestStatus.IN_PROGRESS,
+        )
+
+        assert self.run() == "Préstamos vencidos: 1\n"
+        due.refresh_from_db()
+        not_yet.refresh_from_db()
+        assert due.service_request.status == RequestStatus.OVERDUE
+        assert not_yet.service_request.status == RequestStatus.IN_PROGRESS
+
+    def test_one_failing_loan_does_not_stop_the_others(self, student, tablet):
+        first = make_loan(tablet, student, day=YESTERDAY, status=RequestStatus.IN_PROGRESS)
+        second = make_loan(
+            make_tablet("T-02"), student, day=YESTERDAY, status=RequestStatus.IN_PROGRESS
+        )
+        real = services._loan_context
+
+        def broken_for_first(loan):
+            if loan.pk == first.pk:
+                raise RuntimeError("boom")
+            return real(loan)
+
+        out = StringIO()
+        with mock.patch.object(services, "_loan_context", broken_for_first):
+            with pytest.raises(CommandError):
+                call_command("check_overdue_loans", stdout=out)
+
+        assert out.getvalue() == "Préstamos vencidos: 1\n"
+        first.refresh_from_db()
+        second.refresh_from_db()
+        assert first.service_request.status == RequestStatus.IN_PROGRESS  # rolled back
+        assert second.service_request.status == RequestStatus.OVERDUE
 
     def test_ca3_nothing_overdue_generates_nothing(self, staff, student, tablet):
         make_loan(tablet, student, status=RequestStatus.IN_PROGRESS)  # due next week

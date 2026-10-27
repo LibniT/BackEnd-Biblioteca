@@ -127,12 +127,17 @@ def generate_slots(schedule: AdvisorySchedule) -> list[AdvisorySlot]:
     """Create, update or deactivate the slots of `schedule` (HU-13, CA1 and CA3).
 
     Slots inside the validity, on its weekdays and hours, skipping exceptions and
-    holidays. Only slots without booked appointments change: a free slot that is no
-    longer offered is deactivated (CANCELLED), never deleted. Returns the slots that
-    have booked appointments but no longer fit, so the caller can show them.
+    holidays. A slot that is no longer offered is deactivated (CANCELLED), never
+    deleted; if it has booked appointments they are kept and the slot is returned so
+    the caller can show them for review. A booked slot still offered keeps its hours
+    and only follows a capacity change (never below its bookings).
     """
     desired = _desired_slots(schedule)
-    slots = {(slot.date, slot.start_time): slot for slot in schedule.slots.select_for_update()}
+    # Locked in pk order, like reschedule_appointment(), so they cannot deadlock.
+    slots = {
+        (slot.date, slot.start_time): slot
+        for slot in schedule.slots.select_for_update().order_by("pk")
+    }
     booked = dict(
         AdvisoryAppointment.objects.filter(slot__schedule=schedule, service_request__status=BOOKED)
         .values("slot")
@@ -142,11 +147,16 @@ def generate_slots(schedule: AdvisorySchedule) -> list[AdvisorySlot]:
     now = timezone.now()
     to_update, conflicts = [], []
     for key, slot in slots.items():
-        if booked.get(slot.pk):
-            if key not in desired:
-                conflicts.append(slot)
-            continue
-        if key in desired:
+        taken = booked.get(slot.pk, 0)
+        if taken and key not in desired:
+            # Its appointments are kept for review, but it takes no new bookings.
+            conflicts.append(slot)
+            slot.status = SlotStatus.CANCELLED
+        elif taken:
+            # Keep its hours and bookings; follow a capacity change, never below the bookings.
+            slot.capacity = max(schedule.capacity, taken)
+            slot.status = SlotStatus.FULL if taken >= slot.capacity else SlotStatus.AVAILABLE
+        elif key in desired:
             slot.status = SlotStatus.AVAILABLE
             slot.end_time = desired[key]
             slot.capacity = schedule.capacity
@@ -312,6 +322,13 @@ def reschedule_appointment(appointment: AdvisoryAppointment, new_slot: AdvisoryS
     not available, the old appointment stays as it was (HU-14)."""
     if new_slot.pk == appointment.slot_id:
         raise ValidationError({"slot": [SAME_SLOT_MESSAGE]})
+    # Lock both slots in pk order first: two people swapping slots would otherwise
+    # each hold one lock and wait for the other (deadlock).
+    list(
+        AdvisorySlot.objects.select_for_update()
+        .filter(pk__in=[appointment.slot_id, new_slot.pk])
+        .order_by("pk")
+    )
     cancel_appointment(appointment, user, notify_user=False, reason="Reprogramada por el usuario.")
     new = book_slot(new_slot, user, appointment.need_description, rescheduled_from=appointment)
     notify(EventType.REQUEST_MODIFIED, user, _appointment_context(new), new.service_request)

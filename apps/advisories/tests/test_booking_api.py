@@ -112,6 +112,15 @@ class TestCA1Book:
         assert notification.subject == "Tu asesoría de Normas APA quedó agendada"
         assert "con Luis Pérez" in notification.body
 
+    def test_the_e_mail_is_sent_after_the_commit(
+        self, client, slot, student, django_capture_on_commit_callbacks, mailoutbox
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            assert book(client, slot).status_code == 201
+
+        assert [mail.to for mail in mailoutbox] == [[student.email]]
+        assert mailoutbox[0].subject == "Tu asesoría de Normas APA quedó agendada"
+
     def test_need_is_required(self, client, slot):
         response = client.post(APPOINTMENTS_URL, {"slot": slot.pk})
         assert response.status_code == 400

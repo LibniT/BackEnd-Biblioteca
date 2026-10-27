@@ -1,6 +1,7 @@
 import datetime
 
 import pytest
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.advisories.models import (
@@ -22,7 +23,7 @@ from apps.core.models import (
     UserType,
 )
 
-TODAY = datetime.date.today()
+TODAY = timezone.localdate()
 # A Monday at least a week ahead, so every slot of the tests is in the future.
 NEXT_MONDAY = TODAY + datetime.timedelta(days=7 - TODAY.weekday() + 7)
 

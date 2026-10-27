@@ -7,6 +7,7 @@ from its operational status.
 """
 
 import datetime
+import logging
 
 from django.db import transaction
 from django.db.models import Q
@@ -37,6 +38,8 @@ from .models import (
     TabletLoan,
 )
 
+logger = logging.getLogger(__name__)
+
 MANAGE_LOANS = "tablets.manage_loans"
 
 INVALID_SLOT_MESSAGE = "Elige una de las franjas de préstamo ofrecidas."
@@ -44,8 +47,13 @@ PAST_SLOT_MESSAGE = "La franja elegida ya terminó."
 CLOSED_DAY_MESSAGE = "La Biblioteca no presta tablets ese día."
 NO_TABLETS_MESSAGE = "No hay tablets disponibles en esa franja. Elige otra."
 NOT_RESERVED_MESSAGE = "Solo se puede entregar un préstamo reservado."
-TABLET_NOT_OPERATIONAL_MESSAGE = "La tablet asignada no está operativa; registra otra solicitud."
+NO_REPLACEMENT_MESSAGE = (
+    "La tablet asignada no está operativa y no hay otra libre en esa franja; cancela el "
+    "préstamo o elige otra franja."
+)
 NOT_DELIVERED_MESSAGE = "Solo se puede recibir un préstamo entregado."
+NO_TABLET_ASSIGNED_MESSAGE = "El préstamo no tiene una tablet asignada."
+ALREADY_HAS_LOAN_MESSAGE = "Ya tienes un préstamo de tablet en esa franja."
 
 
 class NoTabletAvailable(APIException):
@@ -82,7 +90,7 @@ def _set_status(service_request, actor, new_status, reason, *, close=False) -> N
 
 def _loan_context(loan: TabletLoan) -> dict:
     return {
-        "tablet": loan.tablet.internal_code,
+        "tablet": loan.tablet.internal_code if loan.tablet_id else "sin asignar",
         "date": loan.reserved_date.strftime("%d/%m/%Y"),
         "start_time": loan.start_time.strftime("%H:%M"),
         "end_time": loan.due_time.strftime("%H:%M"),
@@ -90,7 +98,6 @@ def _loan_context(loan: TabletLoan) -> dict:
     }
 
 
-@transaction.atomic
 def request_loan(user, day: datetime.date, start_time: datetime.time) -> TabletLoan:
     """Reserve a free tablet for one loan block (HU-22, CA1).
 
@@ -107,18 +114,9 @@ def request_loan(user, day: datetime.date, start_time: datetime.time) -> TabletL
     if not is_business_day(day):
         raise ValidationError({"date": [CLOSED_DAY_MESSAGE]})
 
-    start = datetime.datetime.combine(day, start_time)
-    end = datetime.datetime.combine(day, end_time)
-    # Lock the operational tablets so two requests for the last one are served in turn.
-    # shortcut: locks the whole inventory per request; fine for a few dozen tablets.
-    tablets = list(
-        Tablet.objects.select_for_update()
-        .filter(operational_status=OperationalStatus.OPERATIONAL)
-        .order_by("internal_code")
-    )
-    busy = set(selectors.overlapping_loans(start, end).values_list("tablet_id", flat=True))
-    tablet = next((tablet for tablet in tablets if tablet.pk not in busy), None)
-    if tablet is None:
+    loan = _reserve_tablet(user, day, start_time, end_time)
+    if loan is None:
+        # Built after the transaction, so the inventory lock is not held meanwhile.
         raise NoTabletAvailable(
             [
                 {
@@ -130,6 +128,28 @@ def request_loan(user, day: datetime.date, start_time: datetime.time) -> TabletL
                 for slot in selectors.next_free_slots(day, start_time)
             ]
         )
+    return loan
+
+
+@transaction.atomic
+def _reserve_tablet(user, day, start_time, end_time) -> TabletLoan | None:
+    """The loan with a free tablet, or None when every tablet is taken."""
+    start = datetime.datetime.combine(day, start_time)
+    end = datetime.datetime.combine(day, end_time)
+    # Lock the operational tablets so two requests for the last one are served in turn.
+    # shortcut: locks the whole inventory per request; fine for a few dozen tablets.
+    tablets = list(
+        Tablet.objects.select_for_update()
+        .filter(operational_status=OperationalStatus.OPERATIONAL)
+        .order_by("internal_code")
+    )
+    overlapping = selectors.overlapping_loans(start, end)
+    if overlapping.filter(service_request__requester=user).exists():
+        raise ValidationError({"start_time": [ALREADY_HAS_LOAN_MESSAGE]})
+    busy = set(overlapping.values_list("tablet_id", flat=True))
+    tablet = next((tablet for tablet in tablets if tablet.pk not in busy), None)
+    if tablet is None:
+        return None
 
     service_request = ServiceRequest.objects.create(
         requester=user, request_type=RequestType.TABLET_LOAN, status=RequestStatus.APPROVED
@@ -155,14 +175,41 @@ def request_loan(user, day: datetime.date, start_time: datetime.time) -> TabletL
     return loan
 
 
+def _replace_tablet(loan: TabletLoan) -> None:
+    """Give the loan another free operational tablet for its range, or raise 400.
+
+    For a reserved loan whose tablet broke (or was never assigned) since the request.
+    """
+    start = datetime.datetime.combine(loan.reserved_date, loan.start_time)
+    end = datetime.datetime.combine(loan.due_date, loan.due_time)
+    tablets = list(
+        Tablet.objects.select_for_update()
+        .filter(operational_status=OperationalStatus.OPERATIONAL)
+        .order_by("internal_code")
+    )
+    busy = set(
+        selectors.overlapping_loans(start, end)
+        .exclude(pk=loan.pk)
+        .values_list("tablet_id", flat=True)
+    )
+    tablet = next((tablet for tablet in tablets if tablet.pk not in busy), None)
+    if tablet is None:
+        raise ValidationError({"detail": [NO_REPLACEMENT_MESSAGE]})
+    loan.tablet = tablet
+    loan.save(update_fields=["tablet", "updated_at"])
+
+
 @transaction.atomic
 def deliver_loan(loan: TabletLoan, actor, *, condition: str, accessories="", observations=""):
-    """Hand the tablet over: only a reserved loan, and it becomes IN_PROGRESS (HU-23, CA1)."""
+    """Hand the tablet over: only a reserved loan, and it becomes IN_PROGRESS (HU-23, CA1).
+
+    If the assigned tablet is no longer operational, another free one is assigned.
+    """
     service_request = ServiceRequest.objects.select_for_update().get(pk=loan.service_request_id)
     if service_request.status != RequestStatus.APPROVED:
         raise ValidationError({"detail": [NOT_RESERVED_MESSAGE]})
-    if loan.tablet.operational_status != OperationalStatus.OPERATIONAL:
-        raise ValidationError({"detail": [TABLET_NOT_OPERATIONAL_MESSAGE]})
+    if loan.tablet_id is None or loan.tablet.operational_status != OperationalStatus.OPERATIONAL:
+        _replace_tablet(loan)
 
     LoanDelivery.objects.create(
         loan=loan,
@@ -196,6 +243,8 @@ def return_loan(
     service_request = ServiceRequest.objects.select_for_update().get(pk=loan.service_request_id)
     if service_request.status not in (RequestStatus.IN_PROGRESS, RequestStatus.OVERDUE):
         raise ValidationError({"detail": [NOT_DELIVERED_MESSAGE]})
+    if loan.tablet_id is None:
+        raise ValidationError({"detail": [NO_TABLET_ASSIGNED_MESSAGE]})
 
     now = timezone.now()
     late_minutes = max(0, int((now - _aware(loan.due_date, loan.due_time)).total_seconds() // 60))
@@ -239,45 +288,57 @@ def loan_staff() -> list[User]:
     )
 
 
-def check_overdue_loans() -> int:
+def check_overdue_loans() -> tuple[int, int]:
     """Mark delivered loans past their due time as OVERDUE and alert (HU-24, CA1-CA3).
 
     Each loan gets an OVERDUE incident, an e-mail to the user and one to each loans
-    staff member, once: an OVERDUE loan is not picked again. Returns how many loans
-    were marked.
+    staff member, once: an OVERDUE loan is not picked again. A loan that fails is
+    rolled back and logged, and the others go on. Returns (marked, failed).
     """
     now = timezone.localtime()
     due = Q(due_date__lt=now.date()) | Q(due_date=now.date(), due_time__lte=now.time())
     loans = TabletLoan.objects.filter(
         due, service_request__status=RequestStatus.IN_PROGRESS, overdue_notified_at=None
     ).select_related("tablet", "service_request__requester")
-    staff = loan_staff() if loans.exists() else []
-    marked = 0
+    if not loans.exists():
+        return 0, 0
+    staff = loan_staff()
+    if not staff:
+        logger.error("No active user has %s: overdue loans alert nobody on staff", MANAGE_LOANS)
+    marked = failed = 0
     for loan in loans:
-        with transaction.atomic():
-            service_request = ServiceRequest.objects.select_for_update().get(
-                pk=loan.service_request_id
-            )
-            if service_request.status != RequestStatus.IN_PROGRESS:
-                continue  # returned while the command was running
-            _set_status(service_request, None, RequestStatus.OVERDUE, "Préstamo vencido.")
-            LoanIncident.objects.create(
-                loan=loan,
-                incident_type=IncidentType.OVERDUE,
-                description=f"No se devolvió antes de {loan.due_date:%d/%m/%Y} "
-                f"{loan.due_time:%H:%M}.",
-            )
-            loan.overdue_notified_at = timezone.now()
-            loan.save(update_fields=["overdue_notified_at", "updated_at"])
-            requester = service_request.requester
-            context = _loan_context(loan)
-            notify(EventType.LOAN_OVERDUE_USER, requester, context, service_request)
-            staff_context = {
-                **context,
-                "requester_name": requester.get_full_name(),
-                "requester_email": requester.email,
-            }
-            for member in staff:
-                notify(EventType.LOAN_OVERDUE_STAFF, member, staff_context, service_request)
-        marked += 1
-    return marked
+        try:
+            if _mark_overdue(loan, staff):
+                marked += 1
+        except Exception:
+            logger.exception("Could not mark tablet loan %s as overdue", loan.pk)
+            failed += 1
+    return marked, failed
+
+
+@transaction.atomic
+def _mark_overdue(loan: TabletLoan, staff: list[User]) -> bool:
+    service_request = ServiceRequest.objects.select_for_update().get(pk=loan.service_request_id)
+    if service_request.status != RequestStatus.IN_PROGRESS:
+        return False  # returned while the command was running
+    _set_status(service_request, None, RequestStatus.OVERDUE, "Préstamo vencido.")
+    LoanIncident.objects.create(
+        loan=loan,
+        incident_type=IncidentType.OVERDUE,
+        description=f"No se devolvió antes de {loan.due_date:%d/%m/%Y} {loan.due_time:%H:%M}.",
+    )
+    requester = service_request.requester
+    context = _loan_context(loan)
+    if notify(EventType.LOAN_OVERDUE_USER, requester, context, service_request):
+        loan.overdue_notified_at = timezone.now()
+        loan.save(update_fields=["overdue_notified_at", "updated_at"])
+    else:
+        logger.error("Overdue alert for tablet loan %s was not queued", loan.pk)
+    staff_context = {
+        **context,
+        "requester_name": requester.get_full_name(),
+        "requester_email": requester.email,
+    }
+    for member in staff:
+        notify(EventType.LOAN_OVERDUE_STAFF, member, staff_context, service_request)
+    return True

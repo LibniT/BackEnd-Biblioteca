@@ -3,6 +3,7 @@
 import datetime
 
 import pytest
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.advisories.models import (
@@ -15,6 +16,7 @@ from apps.advisories.services import (
     ALREADY_BOOKED_MESSAGE,
     SlotTaken,
     book_slot,
+    cancel_appointment,
     generate_slots,
     validate_session_overlap,
 )
@@ -138,9 +140,26 @@ class TestGenerateSlots:
 
         assert conflicts == [booked]
         booked.refresh_from_db()
-        assert booked.status == SlotStatus.AVAILABLE
+        # Its appointment is kept, but the slot takes no new bookings.
+        assert booked.status == SlotStatus.CANCELLED
+        assert booked.appointments.get().service_request.status == RequestStatus.APPROVED
         free = schedule.slots.get(date=NEXT_MONDAY, start_time=NINE)
         assert free.status == SlotStatus.CANCELLED
+
+    def test_a_capacity_change_reaches_booked_slots(self, topic, facilitator, student):
+        schedule = make_schedule(topic, facilitator)
+        generate_slots(schedule)
+        booked = schedule.slots.get(date=NEXT_MONDAY, start_time=EIGHT)
+        book_slot(booked, student, "x")
+        booked.refresh_from_db()
+        assert booked.status == SlotStatus.FULL
+
+        schedule.capacity = 3
+        schedule.save()
+        generate_slots(schedule)
+
+        booked.refresh_from_db()
+        assert (booked.capacity, booked.status) == (3, SlotStatus.AVAILABLE)
 
     def test_regenerating_twice_creates_nothing_new(self, topic, facilitator):
         schedule = make_schedule(topic, facilitator)
@@ -181,7 +200,24 @@ class TestBookSlot:
             book_slot(slot, student, "x")
 
         slot.status = SlotStatus.AVAILABLE
-        slot.date = datetime.date.today() - datetime.timedelta(days=1)
+        slot.date = timezone.localdate() - datetime.timedelta(days=1)
         slot.save()
         with pytest.raises(ValidationError):
             book_slot(slot, student, "x")
+
+
+def test_an_excluded_slot_with_a_booking_takes_no_more_bookings(topic, facilitator, student):
+    """HU-13, CA3: neither its free places nor a cancelled place are offered again."""
+    schedule = make_schedule(topic, facilitator, capacity=2)
+    generate_slots(schedule)
+    slot = schedule.slots.get(date=NEXT_MONDAY, start_time=EIGHT)
+    appointment = book_slot(slot, student, "x")
+    AdvisoryScheduleException.objects.create(schedule=schedule, date=NEXT_MONDAY)
+    generate_slots(schedule)
+
+    with pytest.raises(ValidationError):
+        book_slot(slot, make_user("otra@unicesar.edu.co", "9103"), "x")
+
+    cancel_appointment(appointment, student)
+    slot.refresh_from_db()
+    assert slot.status == SlotStatus.CANCELLED

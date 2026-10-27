@@ -5,6 +5,7 @@ import datetime
 import pytest
 from django.core.management import call_command
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.core.models import RequestStatus, User
@@ -12,7 +13,7 @@ from apps.core.models import RequestStatus, User
 pytestmark = pytest.mark.django_db
 
 PASSWORD = "Demo1234!"
-TODAY = datetime.date.today()
+TODAY = timezone.localdate()
 NEXT_MONDAY = TODAY + datetime.timedelta(days=7 - TODAY.weekday() + 7)
 
 

@@ -1,6 +1,7 @@
 import datetime
 
 import pytest
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.core.models import (
@@ -14,7 +15,7 @@ from apps.core.models import (
 )
 from apps.tablets.models import Tablet, TabletLoan
 
-TODAY = datetime.date.today()
+TODAY = timezone.localdate()
 # A Monday at least a week ahead: a business day whose loan blocks are all in the future.
 NEXT_MONDAY = TODAY + datetime.timedelta(days=7 - TODAY.weekday() + 7)
 EIGHT, TEN, NOON = datetime.time(8), datetime.time(10), datetime.time(12)
