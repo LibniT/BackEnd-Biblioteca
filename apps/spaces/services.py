@@ -160,6 +160,9 @@ def validate_reservation(
     }
 
 
+AUTO_APPROVED_REASON = "Aprobada automáticamente: el espacio no requiere aprobación."
+
+
 @transaction.atomic
 def create_space_reservation(
     user,
@@ -177,6 +180,10 @@ def create_space_reservation(
 
     `created_by` es el personal que la registra en nombre de `user` (HU-19); sin él,
     la crea el propio usuario (HU-18).
+
+    La reserva queda Pendiente si el espacio requiere aprobación; si no, queda Aprobada
+    de una vez y se notifica con REQUEST_APPROVED en lugar de REQUEST_CREATED (CU-18,
+    postcondición: "pendiente o confirmada según la regla del espacio").
     """
     validation = validate_reservation(
         space=space,
@@ -189,11 +196,12 @@ def create_space_reservation(
     if not validation["valid"]:
         return validation
 
+    initial_status = RequestStatus.PENDING if space.requires_approval else RequestStatus.APPROVED
     service_request = ServiceRequest.objects.create(
         requester=user,
         created_by=created_by,
         request_type=RequestType.SPACE_RESERVATION,
-        status=RequestStatus.PENDING,
+        status=initial_status,
     )
     reservation = SpaceReservation.objects.create(
         space=space,
@@ -205,27 +213,28 @@ def create_space_reservation(
         estimated_attendees=estimated_attendees,
         service_request=service_request,
     )
+    reason = (
+        "Solicitud creada por el personal en nombre del usuario."
+        if created_by
+        else "Solicitud creada por el usuario."
+    )
+    if initial_status == RequestStatus.APPROVED:
+        reason += " " + AUTO_APPROVED_REASON
     ServiceRequestHistory.objects.create(
         request=service_request,
         previous_status="",
-        new_status=RequestStatus.PENDING,
+        new_status=initial_status,
         changed_by=created_by or user,
-        reason=(
-            "Solicitud creada por el personal en nombre del usuario."
-            if created_by
-            else "Solicitud creada por el usuario."
-        ),
+        reason=reason,
     )
     notify(
-        EventType.REQUEST_CREATED,
+        (
+            EventType.REQUEST_APPROVED
+            if initial_status == RequestStatus.APPROVED
+            else EventType.REQUEST_CREATED
+        ),
         user,
-        {
-            "space": space.id,
-            "date": date.isoformat(),
-            "start_time": start_time.isoformat(),
-            "end_time": end_time.isoformat(),
-            "attendees": estimated_attendees,
-        },
+        _reservation_context(reservation, attendees=estimated_attendees),
         service_request,
     )
 

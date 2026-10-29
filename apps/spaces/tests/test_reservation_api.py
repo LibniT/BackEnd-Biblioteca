@@ -7,7 +7,15 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.core.models import RequestStatus, RequestType, ServiceRequest, User, UserType
+from apps.core.models import (
+    RequestStatus,
+    RequestType,
+    ServiceRequest,
+    ServiceRequestHistory,
+    User,
+    UserType,
+)
+from apps.notifications.models import EventType, Notification
 from apps.spaces.models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
 
 pytestmark = pytest.mark.django_db
@@ -81,6 +89,66 @@ class TestCA1:
             status=RequestStatus.PENDING,
         )
         assert SpaceReservation.objects.get(service_request=service_request).space == space
+
+
+class TestApprovalRule:
+    """CU-18, postcondición: pendiente o confirmada según la regla del espacio."""
+
+    def test_space_that_requires_approval_stays_pending(self, auth_client, user, payload):
+        response = auth_client.post(reservation_url(), payload, format="json")
+
+        assert response.status_code == 201
+        assert response.json()["status"] == RequestStatus.PENDING
+        service_request = ServiceRequest.objects.get(requester=user)
+        history = ServiceRequestHistory.objects.get(request=service_request)
+        assert history.new_status == RequestStatus.PENDING
+        assert history.reason == "Solicitud creada por el usuario."
+        events = Notification.objects.filter(service_request=service_request)
+        assert list(events.values_list("event_type", flat=True)) == [EventType.REQUEST_CREATED]
+
+    def test_space_without_approval_is_approved_at_once(self, auth_client, user, space, payload):
+        space.requires_approval = False
+        space.save()
+
+        response = auth_client.post(reservation_url(), payload, format="json")
+
+        assert response.status_code == 201
+        body = response.json()
+        assert body["status"] == RequestStatus.APPROVED
+        assert body["status_display"] == "Aprobada"
+        service_request = ServiceRequest.objects.get(requester=user)
+        assert service_request.status == RequestStatus.APPROVED
+        history = ServiceRequestHistory.objects.get(request=service_request)
+        assert history.previous_status == ""
+        assert history.new_status == RequestStatus.APPROVED
+        assert history.changed_by == user
+        assert history.reason == (
+            "Solicitud creada por el usuario. "
+            "Aprobada automáticamente: el espacio no requiere aprobación."
+        )
+        events = Notification.objects.filter(service_request=service_request)
+        assert list(events.values_list("event_type", flat=True)) == [EventType.REQUEST_APPROVED]
+
+    def test_approved_at_once_still_holds_its_time(self, auth_client, space, payload):
+        space.requires_approval = False
+        space.save()
+        assert auth_client.post(reservation_url(), payload, format="json").status_code == 201
+
+        response = auth_client.post(reservation_url(), payload, format="json")
+
+        assert response.status_code == 409
+        assert response.json()["error_code"] == "SCHEDULE_CONFLICT"
+
+    def test_conflict_saves_nothing_even_without_approval(self, auth_client, space, payload):
+        space.requires_approval = False
+        space.save()
+        payload["estimated_attendees"] = 15
+
+        response = auth_client.post(reservation_url(), payload, format="json")
+
+        assert response.status_code == 400
+        assert not ServiceRequest.objects.exists()
+        assert not Notification.objects.exists()
 
 
 class TestCA2:

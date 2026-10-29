@@ -629,6 +629,27 @@ class TestCreateForThirdParty:
         assert history.reason == "Solicitud creada por el personal en nombre del usuario."
         assert notified(reservation, EventType.REQUEST_CREATED).get().user == student
 
+    def test_space_without_approval_is_approved_at_once(
+        self, staff_client, staff, student, space, payload
+    ):
+        space.requires_approval = False
+        space.save()
+
+        response = staff_client.post(LIST_URL, payload, format="json")
+
+        assert response.status_code == 201
+        assert response.json()["status"] == RequestStatus.APPROVED
+        reservation = SpaceReservation.objects.get(pk=response.json()["id"])
+        history = last_history(reservation)
+        assert history.new_status == RequestStatus.APPROVED
+        assert history.changed_by == staff
+        assert history.reason == (
+            "Solicitud creada por el personal en nombre del usuario. "
+            "Aprobada automáticamente: el espacio no requiere aprobación."
+        )
+        assert notified(reservation, EventType.REQUEST_APPROVED).get().user == student
+        assert not notified(reservation, EventType.REQUEST_CREATED).exists()
+
     def test_unknown_email_is_400(self, staff_client, payload):
         payload["requester_email"] = "nadie@unicesar.edu.co"
 
