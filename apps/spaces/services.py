@@ -163,6 +163,22 @@ def validate_reservation(
 AUTO_APPROVED_REASON = "Aprobada automáticamente: el espacio no requiere aprobación."
 
 
+def _lock_spaces(*spaces: Space) -> dict[int, Space]:
+    """Lock the rows of `spaces` and return them read again, by pk. Call it inside
+    transaction.atomic().
+
+    Whoever books, moves a reservation into or blocks a space locks it first, so two of
+    those operations on the same space run one after the other: the second one checks
+    conflicts with what the first one already saved. Rows are locked in pk order so two
+    operations that lock the same spaces cannot deadlock.
+    """
+    ids = sorted({space.pk for space in spaces})
+    return {
+        space.pk: space
+        for space in Space.objects.select_for_update().filter(pk__in=ids).order_by("pk")
+    }
+
+
 @transaction.atomic
 def create_space_reservation(
     user,
@@ -184,7 +200,11 @@ def create_space_reservation(
     La reserva queda Pendiente si el espacio requiere aprobación; si no, queda Aprobada
     de una vez y se notifica con REQUEST_APPROVED en lugar de REQUEST_CREATED (CU-18,
     postcondición: "pendiente o confirmada según la regla del espacio").
+
+    El espacio queda bloqueado hasta el final de la transacción: dos solicitudes
+    simultáneas para la misma franja no pueden quedar ambas registradas.
     """
+    space = _lock_spaces(space)[space.pk]
     validation = validate_reservation(
         space=space,
         date=date,
@@ -498,6 +518,11 @@ def modify_space_reservation(
     reason = (reason or "").strip()
 
     with transaction.atomic():
+        # Spaces before the request, in the same order as create_space_block(), which
+        # locks the space and then the requests it cancels.
+        locked = _lock_spaces(reservation.space, changes.get("space", reservation.space))
+        if "space" in changes:
+            changes["space"] = locked[changes["space"].pk]
         service_request = _lock_request(reservation)
         if service_request.status not in MODIFIABLE_STATUSES:
             raise ValidationError(
@@ -581,6 +606,9 @@ def create_space_block(
     """
     reason = reason.strip()
     with transaction.atomic():
+        # A reservation being requested at the same time either commits first (and is
+        # cancelled below) or waits and then sees the block.
+        space = _lock_spaces(space)[space.pk]
         block = SpaceBlock.objects.create(
             space=space,
             start_date=start_date,
