@@ -5,6 +5,7 @@ from rest_framework import serializers, status
 from rest_framework.exceptions import APIException
 from rest_framework.validators import UniqueValidator
 
+from apps.core.models import RequestStatus, User
 from apps.system_config.business_days import (
     int_parameter,
     is_business_day,
@@ -174,5 +175,181 @@ class TrainingRequestSerializer(serializers.ModelSerializer):
             "objective",
             "group_or_subject",
             "estimated_participants",
+            "proposed_date",
+            "proposed_time",
             "created_at",
         ]
+
+
+# --- Management of training requests (HU-12) ---------------------------------------------
+
+DATE_ERRORS = {"invalid": "La fecha no es válida. Usa el formato AAAA-MM-DD."}
+TIME_ERRORS = {"invalid": "La hora no es válida. Usa el formato HH:MM."}
+
+
+class PersonBriefSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField(source="get_full_name")
+
+
+class ManageTrainingRequestSerializer(serializers.ModelSerializer):
+    """A row of the staff inbox. Staff see the requester's e-mail to contact them."""
+
+    id = serializers.IntegerField(source="service_request.id", read_only=True)
+    status = serializers.CharField(source="service_request.status", read_only=True)
+    status_display = serializers.CharField(
+        source="service_request.get_status_display", read_only=True
+    )
+    requester = serializers.SerializerMethodField()
+    training_line = TrainingLineBriefSerializer(read_only=True)
+    responsible = PersonBriefSerializer(read_only=True, allow_null=True)
+    created_at = serializers.DateTimeField(source="service_request.created_at", read_only=True)
+
+    class Meta:
+        model = TrainingRequest
+        fields = [
+            "id",
+            "status",
+            "status_display",
+            "requester",
+            "training_line",
+            "modality",
+            "desired_date",
+            "desired_time",
+            "proposed_date",
+            "proposed_time",
+            "estimated_participants",
+            "responsible",
+            "created_at",
+        ]
+
+    def get_requester(self, training) -> dict:
+        user = training.service_request.requester
+        return {"id": str(user.pk), "name": user.get_full_name(), "email": user.email}
+
+
+class HistoryEntrySerializer(serializers.Serializer):
+    previous_status = serializers.CharField()
+    new_status = serializers.CharField()
+    new_status_display = serializers.CharField(source="get_new_status_display")
+    reason = serializers.CharField()
+    changed_by = serializers.SerializerMethodField()
+    created_at = serializers.DateTimeField()
+
+    def get_changed_by(self, entry) -> str | None:
+        return entry.changed_by.get_full_name() if entry.changed_by else None
+
+
+class ManageTrainingRequestDetailSerializer(ManageTrainingRequestSerializer):
+    history = HistoryEntrySerializer(source="service_request.history", many=True, read_only=True)
+
+    class Meta(ManageTrainingRequestSerializer.Meta):
+        fields = [
+            *ManageTrainingRequestSerializer.Meta.fields,
+            "objective",
+            "group_or_subject",
+            "proposal_accepted",
+            "held_at",
+            "actual_participants",
+            "result",
+            "history",
+        ]
+
+
+class TrainingInboxQuerySerializer(serializers.Serializer):
+    """Query string of GET /api/v1/trainings/requests/manage/."""
+
+    status = serializers.ChoiceField(
+        choices=RequestStatus.choices,
+        required=False,
+        error_messages={
+            "invalid_choice": "Estado no válido. Usa: " + ", ".join(RequestStatus.values) + "."
+        },
+    )
+    line = serializers.IntegerField(
+        required=False,
+        min_value=1,
+        error_messages={
+            "invalid": "La línea debe ser el id numérico de la línea.",
+            "min_value": "La línea debe ser el id numérico de la línea.",
+        },
+    )
+    responsible = serializers.UUIDField(
+        required=False, error_messages={"invalid": "El responsable debe ser el id del usuario."}
+    )
+
+    def get_fields(self):
+        # "from" is a Python keyword, so these two are declared here.
+        fields = super().get_fields()
+        fields["from"] = serializers.DateField(required=False, error_messages=DATE_ERRORS)
+        fields["to"] = serializers.DateField(required=False, error_messages=DATE_ERRORS)
+        return fields
+
+    def validate(self, attrs):
+        start, end = attrs.get("from"), attrs.get("to")
+        if start and end and start > end:
+            raise serializers.ValidationError({"to": ["«to» no puede ser anterior a «from»."]})
+        return attrs
+
+
+class ReasonSerializer(serializers.Serializer):
+    reason = serializers.CharField(
+        required=False, allow_blank=True, help_text="Motivo o comentario."
+    )
+
+
+class RequiredReasonSerializer(serializers.Serializer):
+    reason = serializers.CharField(
+        help_text="Motivo; obligatorio.",
+        error_messages={
+            "required": "Indica el motivo.",
+            "blank": "Indica el motivo.",
+        },
+    )
+
+
+class ProposeDateSerializer(ReasonSerializer):
+    proposed_date = serializers.DateField(
+        error_messages={"required": "Indica la fecha propuesta.", **DATE_ERRORS}
+    )
+    proposed_time = serializers.TimeField(
+        error_messages={"required": "Indica la hora propuesta.", **TIME_ERRORS}
+    )
+
+
+class AssignSerializer(serializers.Serializer):
+    responsible = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(),
+        error_messages={
+            "required": "Indica el responsable.",
+            "does_not_exist": "El responsable no existe.",
+            "incorrect_type": "El responsable debe ser el id del usuario.",
+        },
+    )
+
+
+class CloseSerializer(serializers.Serializer):
+    result = serializers.CharField(
+        error_messages={
+            "required": "Registra el resultado de la capacitación.",
+            "blank": "Registra el resultado de la capacitación.",
+        }
+    )
+    actual_participants = serializers.IntegerField(
+        min_value=0,
+        max_value=32767,
+        error_messages={
+            "required": "Indica cuántas personas participaron.",
+            "invalid": "Indica cuántas personas participaron.",
+            "min_value": "El número de participantes no puede ser negativo.",
+        },
+    )
+    responsible = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(),
+        required=False,
+        help_text="Opcional si ya hay un responsable asignado.",
+        error_messages={"does_not_exist": "El responsable no existe."},
+    )
+    held_at = serializers.DateTimeField(
+        required=False, help_text="Cuándo se realizó; por defecto, ahora."
+    )
