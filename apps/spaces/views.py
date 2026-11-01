@@ -334,7 +334,8 @@ class SpaceScheduleDetailView(SpaceScheduleMixin, RetrieveUpdateDestroyAPIView):
     summary="Crea una reserva de espacio",
     description=(
         "Valida capacidad y disponibilidad. Debe responder 400 si se excede la "
-        "capacidad, 409 si hay conflicto de horario y 201 si se crea."
+        "capacidad, 409 si hay conflicto de horario y 201 si se crea. Queda Pendiente "
+        "si el espacio requiere aprobación; si no, queda Aprobada de una vez."
     ),
     request=SpaceReservationCreateSerializer,
     responses={
@@ -449,7 +450,8 @@ ERROR_RESPONSES = {400: ReservationErrorSerializer, 409: ReservationErrorSeriali
         summary="Crear reserva para un tercero (administración)",
         description=(
             "El personal registra una reserva en nombre de `requester_email` (un usuario "
-            "activo). Queda Pendiente, con el solicitante como dueño y el personal en "
+            "activo). Queda Pendiente (o Aprobada si el espacio no requiere aprobación), "
+            "con el solicitante como dueño y el personal en "
             "`created_by`, y se notifica al solicitante. Responde 400 si el correo no "
             "existe o se excede la capacidad, y 409 con `alternative_slots` si el horario "
             "choca con otra reserva o un bloqueo."

@@ -161,6 +161,25 @@ def validate_reservation(
     }
 
 
+AUTO_APPROVED_REASON = "Aprobada automáticamente: el espacio no requiere aprobación."
+
+
+def _lock_spaces(*spaces: Space) -> dict[int, Space]:
+    """Lock the rows of `spaces` and return them read again, by pk. Call it inside
+    transaction.atomic().
+
+    Whoever books, moves a reservation into or blocks a space locks it first, so two of
+    those operations on the same space run one after the other: the second one checks
+    conflicts with what the first one already saved. Rows are locked in pk order so two
+    operations that lock the same spaces cannot deadlock.
+    """
+    ids = sorted({space.pk for space in spaces})
+    return {
+        space.pk: space
+        for space in Space.objects.select_for_update().filter(pk__in=ids).order_by("pk")
+    }
+
+
 @transaction.atomic
 def create_space_reservation(
     user,
@@ -178,7 +197,15 @@ def create_space_reservation(
 
     `created_by` es el personal que la registra en nombre de `user` (HU-19); sin él,
     la crea el propio usuario (HU-18).
+
+    La reserva queda Pendiente si el espacio requiere aprobación; si no, queda Aprobada
+    de una vez y se notifica con REQUEST_APPROVED en lugar de REQUEST_CREATED (CU-18,
+    postcondición: "pendiente o confirmada según la regla del espacio").
+
+    El espacio queda bloqueado hasta el final de la transacción: dos solicitudes
+    simultáneas para la misma franja no pueden quedar ambas registradas.
     """
+    space = _lock_spaces(space)[space.pk]
     validation = validate_reservation(
         space=space,
         date=date,
@@ -190,11 +217,12 @@ def create_space_reservation(
     if not validation["valid"]:
         return validation
 
+    initial_status = RequestStatus.PENDING if space.requires_approval else RequestStatus.APPROVED
     service_request = ServiceRequest.objects.create(
         requester=user,
         created_by=created_by,
         request_type=RequestType.SPACE_RESERVATION,
-        status=RequestStatus.PENDING,
+        status=initial_status,
     )
     reservation = SpaceReservation.objects.create(
         space=space,
@@ -206,27 +234,28 @@ def create_space_reservation(
         estimated_attendees=estimated_attendees,
         service_request=service_request,
     )
+    reason = (
+        "Solicitud creada por el personal en nombre del usuario."
+        if created_by
+        else "Solicitud creada por el usuario."
+    )
+    if initial_status == RequestStatus.APPROVED:
+        reason += " " + AUTO_APPROVED_REASON
     ServiceRequestHistory.objects.create(
         request=service_request,
         previous_status="",
-        new_status=RequestStatus.PENDING,
+        new_status=initial_status,
         changed_by=created_by or user,
-        reason=(
-            "Solicitud creada por el personal en nombre del usuario."
-            if created_by
-            else "Solicitud creada por el usuario."
-        ),
+        reason=reason,
     )
     notify(
-        EventType.REQUEST_CREATED,
+        (
+            EventType.REQUEST_APPROVED
+            if initial_status == RequestStatus.APPROVED
+            else EventType.REQUEST_CREATED
+        ),
         user,
-        {
-            "space": space.id,
-            "date": date.isoformat(),
-            "start_time": start_time.isoformat(),
-            "end_time": end_time.isoformat(),
-            "attendees": estimated_attendees,
-        },
+        _reservation_context(reservation, attendees=estimated_attendees),
         service_request,
     )
     record_usage(service_request)
@@ -493,6 +522,11 @@ def modify_space_reservation(
     reason = (reason or "").strip()
 
     with transaction.atomic():
+        # Spaces before the request, in the same order as create_space_block(), which
+        # locks the space and then the requests it cancels.
+        locked = _lock_spaces(reservation.space, changes.get("space", reservation.space))
+        if "space" in changes:
+            changes["space"] = locked[changes["space"].pk]
         service_request = _lock_request(reservation)
         if service_request.status not in MODIFIABLE_STATUSES:
             raise ValidationError(
@@ -577,6 +611,9 @@ def create_space_block(
     """
     reason = reason.strip()
     with transaction.atomic():
+        # A reservation being requested at the same time either commits first (and is
+        # cancelled below) or waits and then sees the block.
+        space = _lock_spaces(space)[space.pk]
         block = SpaceBlock.objects.create(
             space=space,
             start_date=start_date,

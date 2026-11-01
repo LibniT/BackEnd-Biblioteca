@@ -55,8 +55,11 @@ Primera versión entregable del backend del Sistema de Gestión de Servicios de 
 ### Corregido
 
 - Las pruebas de reservas de espacios ya no fallan los fines de semana.
+- HU-18: dos reservas simultáneas ya no pueden quedarse con el mismo horario (el espacio se bloquea al reservar), y la reserva de un espacio que no requiere aprobación queda aprobada de una vez.
+- Seguridad: Pillow 13 (vulnerabilidades al leer imágenes) y djangorestframework-simplejwt 5.5.1 (una cuenta desactivada ya no puede renovar sus tokens). `pip-audit` no reporta vulnerabilidades.
 
 ### Pendiente
 
+- Observaciones menores abiertas en [`docs/informe_errores_release_1_0.md`](docs/informe_errores_release_1_0.md) (documentación de Swagger, rol «Usuario»).
 - HU-05: inicio de sesión con la cuenta institucional (depende del proveedor que defina la Universidad).
 - Texto de la guía de autoarchivo y URL del Repositorio Institucional: los define la Biblioteca (quedaron marcados `[PENDIENTE]`).

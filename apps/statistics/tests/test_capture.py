@@ -79,6 +79,25 @@ class TestSpaces:
         assert record.modality == Modality.IN_PERSON
         assert record.final_status == RequestStatus.PENDING
 
+    def test_space_without_approval_is_recorded_as_approved(self, run, student):
+        space = Space.objects.create(name="Sala libre", capacity=10, requires_approval=False)
+        for day in range(7):
+            SpaceSchedule.objects.create(
+                space=space, day_of_week=day, start_time="08:00", end_time="20:00"
+            )
+
+        result = run(
+            create_space_reservation,
+            student,
+            space,
+            a_business_day(),
+            datetime.time(10),
+            datetime.time(12),
+            2,
+        )
+
+        assert record_of(result["service_request"]).final_status == RequestStatus.APPROVED
+
     def test_approval_updates_the_status(self, run, reservation, staff):
         run(approve_reservation, reservation, staff)
 
