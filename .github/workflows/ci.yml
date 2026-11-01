@@ -50,5 +50,8 @@ jobs:
       - name: Migrations are up to date
         run: python manage.py makemigrations --check --dry-run
 
+      - name: OpenAPI schema has no warnings
+        run: python manage.py spectacular --validate --fail-on-warn --file /tmp/schema.yml
+
       - name: Tests
         run: pytest
