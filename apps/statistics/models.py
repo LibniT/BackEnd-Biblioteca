@@ -55,6 +55,10 @@ class StatisticalRecord(TimeStampedModel):
         verbose_name = "registro estadístico"
         verbose_name_plural = "registros estadísticos"
         ordering = ["-created_at"]
+        constraints = [
+            # One record per request: capturing it again updates it (HU-25).
+            models.UniqueConstraint(fields=["service_request"], name="stat_unique_service_request"),
+        ]
         indexes = [
             models.Index(fields=["request_type", "created_at"], name="stat_type_created_idx"),
             models.Index(fields=["user_type", "created_at"], name="stat_usertype_created_idx"),

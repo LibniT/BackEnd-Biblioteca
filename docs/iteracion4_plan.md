@@ -45,11 +45,11 @@ Base: `develop`. Si un paso depende de otro que no se ha integrado, la rama sale
 - Plantilla `.github/pull_request_template.md` con la lista de revisión de la sección 5.
 
 ### Paso 1 · `feat/HU-25-usage-record`
-- `StatisticalRecord`: `UniqueConstraint` sobre `service_request` (un registro por solicitud) y `semester` igualado a 20 en `User` (la migración solo amplía la columna). Revisar antes que no haya duplicados.
+- `StatisticalRecord`: `UniqueConstraint` sobre `service_request` (un registro por solicitud). El largo distinto de `semester` (10 en `User`, 20 en `StatisticalRecord`) se deja así: el perfil solo acepta un número o un periodo como "2026-1", y el registro necesita 12 caracteres para "No informado".
 - `statistics/services.py`:
-  - `record_usage(service_request, *, purpose="", modality="", start=None, end=None)`: copia el perfil del solicitante en ese momento; lo que falte queda en `NOT_INFORMED`. Si ya existe el registro, lo actualiza.
+  - `record_usage(service_request)`: copia el perfil del solicitante en ese momento (lo que falte queda en `NOT_INFORMED`) y lee la finalidad, la modalidad y las fechas de la tabla de detalle del servicio. Espacios y tablets son presenciales. Si ya existe el registro, lo actualiza.
   - `update_usage_status(service_request)`: copia el estado actual a `final_status` y la fecha de cierre.
-  - Ambas con `try/except` + `logger.exception` y llamadas con `transaction.on_commit`, para que un fallo nunca tumbe la operación principal.
+  - Ambas se registran solas en `transaction.on_commit` y usan `try/except` + `logger.exception`: quien las llama no tiene que envolverlas, y un fallo nunca tumba la operación principal.
 - Admin de solo lectura (ya existe; revisar que no permita editar).
 - Permiso `statistics.view_reports` asignado al rol Administrador (migración de datos).
 - Pruebas: perfil completo, perfil incompleto, idempotencia, fallo interno sin propagar, el registro no existe si la transacción falla.

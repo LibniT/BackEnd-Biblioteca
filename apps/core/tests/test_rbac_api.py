@@ -25,7 +25,7 @@ MY_ACCESS_URL = reverse("core:my-access")
 
 # Every permission the migrations give to the Administrador role, sorted by code.
 # Add here the permission of each new module (core.0002, portal.0003 and 0004,
-# system_config.0002, spaces.0002 and 0003, advisories.0003, tablets.0002).
+# system_config.0002, spaces.0002 and 0003, advisories.0003, tablets.0002, statistics.0003).
 ADMIN_PERMISSIONS = sorted(
     [
         MANAGE_ROLES,
@@ -36,6 +36,7 @@ ADMIN_PERMISSIONS = sorted(
         MANAGE_SPACES,
         MANAGE_ADVISORIES,
         MANAGE_LOANS,
+        "statistics.view_reports",
     ]
 )
 SPACES_STAFF_ROLE_NAME = "Personal de espacios"
