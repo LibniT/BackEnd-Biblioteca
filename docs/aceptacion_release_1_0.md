@@ -2,7 +2,7 @@
 
 Cada criterio de aceptación (CA) de la Iteración 4 con la prueba automática que lo cubre. La columna «Resultado en staging» la llena quien pruebe en el servidor de pruebas con el frontend.
 
-Todas las pruebas se corren con `docker compose exec web pytest`. Resultado en local el 1 de noviembre de 2026: **834 pruebas pasan**, también en orden aleatorio (`pytest -p randomly`).
+Todas las pruebas se corren con `docker compose exec web pytest`. Resultado en local el 1 de noviembre de 2026: **845 pruebas pasan**, también en orden aleatorio (`pytest -p randomly`).
 
 ## Iteración 4
 
@@ -104,7 +104,7 @@ Un usuario solicita una capacitación, el personal la gestiona y el usuario sigu
 | HU-02 | `apps/portal/tests/test_koha_opac_api.py` | |
 | HU-03 | `apps/portal/tests/test_resources_api.py` | |
 | HU-04 | `apps/portal/tests/test_contents_api.py` | |
-| HU-05 (parcial: login JWT) | `apps/advisories/tests/test_demo_fixtures.py`, `apps/spaces/tests/test_e2e_demo.py` (inician sesión con `/api/v1/token/`) | |
+| HU-05 (parcial: login JWT) | `apps/core/tests/test_token_api.py` | |
 | HU-06 | `apps/core/tests/test_profile_api.py` | |
 | HU-07 | `apps/core/tests/test_rbac_api.py` | |
 | HU-13 | `apps/advisories/tests/test_config_api.py`, `apps/advisories/tests/test_services.py` | |
@@ -112,7 +112,7 @@ Un usuario solicita una capacitación, el personal la gestiona y el usuario sigu
 | HU-15 | `apps/advisories/tests/test_agenda_api.py` | |
 | HU-16 | `apps/spaces/tests/test_spaces_api.py` | |
 | HU-17 | `apps/spaces/tests/test_availability.py`, `apps/spaces/tests/test_availability_api.py` | |
-| HU-18 | `apps/spaces/tests/test_reservation_api.py`, `apps/spaces/tests/test_services.py` | |
+| HU-18 | `apps/spaces/tests/test_reservation_api.py`, `apps/spaces/tests/test_services.py`, `apps/spaces/tests/test_concurrency.py` | |
 | HU-19 | `apps/spaces/tests/test_reservation_management_api.py`, `apps/spaces/tests/test_e2e_demo.py` | |
 | HU-20 | `apps/spaces/tests/test_blocks_api.py`, `apps/spaces/tests/test_cancellation.py` | |
 | HU-21, HU-22 | `apps/tablets/tests/test_inventory_and_request_api.py`, `apps/tablets/tests/test_concurrency.py` | |
