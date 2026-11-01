@@ -10,6 +10,7 @@ class EventType(models.TextChoices):
     REQUEST_REJECTED = "REQUEST_REJECTED", "Solicitud rechazada"
     REQUEST_MODIFIED = "REQUEST_MODIFIED", "Solicitud modificada"
     REQUEST_CANCELLED = "REQUEST_CANCELLED", "Solicitud cancelada"
+    REQUEST_COMPLETED = "REQUEST_COMPLETED", "Solicitud finalizada"
     RESCHEDULE_PROPOSED = "RESCHEDULE_PROPOSED", "Nueva fecha propuesta"
     REMINDER = "REMINDER", "Recordatorio previo"
     LOAN_OVERDUE_USER = "LOAN_OVERDUE_USER", "Préstamo vencido (usuario)"
