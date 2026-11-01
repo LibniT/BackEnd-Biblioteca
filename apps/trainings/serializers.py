@@ -1,7 +1,9 @@
 import datetime
 
 from django.utils import timezone
-from rest_framework import serializers
+from rest_framework import serializers, status
+from rest_framework.exceptions import APIException
+from rest_framework.validators import UniqueValidator
 
 from apps.system_config.business_days import (
     int_parameter,
@@ -11,10 +13,69 @@ from apps.system_config.business_days import (
 )
 
 from .models import TrainingLine, TrainingRequest
+from .selectors import active_requests_count
 
 # GeneralParameter (RF-28) that sets how many days in advance a training is requested.
 MIN_NOTICE_PARAMETER = "training-min-notice-days"
 DEFAULT_MIN_NOTICE_DAYS = 1
+
+LINE_IN_USE_MESSAGE = (
+    "La línea tiene {count} solicitud(es) activa(s). Para desactivarla de todas formas, "
+    "repite la petición con ?confirm=true."
+)
+
+
+class LineInUse(APIException):
+    """Deactivating a line with active requests needs confirmation (HU-09, CA3)."""
+
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "line_in_use"
+
+    def __init__(self, count: int):
+        super().__init__(LINE_IN_USE_MESSAGE.format(count=count))
+        # Set after the parent, which would turn the number into text.
+        self.detail = {"detail": self.detail, "active_requests": count}
+
+
+class PublicTrainingLineSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TrainingLine
+        fields = ["id", "name", "description"]
+
+
+class TrainingLineSerializer(serializers.ModelSerializer):
+    """Administration of training lines (HU-09)."""
+
+    class Meta:
+        model = TrainingLine
+        fields = ["id", "name", "description", "is_active", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        extra_kwargs = {
+            # A form without the checkbox would otherwise create the line inactive.
+            "is_active": {"default": True},
+            "name": {
+                "validators": [
+                    UniqueValidator(
+                        queryset=TrainingLine.objects.all(),
+                        lookup="iexact",
+                        message="Ya existe una línea con ese nombre.",
+                    )
+                ],
+                "error_messages": {
+                    "required": "El nombre de la línea es obligatorio.",
+                    "blank": "El nombre de la línea no puede estar vacío.",
+                },
+            },
+        }
+
+    def validate(self, attrs):
+        line = self.instance
+        deactivating = line is not None and line.is_active and attrs.get("is_active") is False
+        if deactivating and not self.context.get("confirm"):
+            count = active_requests_count(line)
+            if count:
+                raise LineInUse(count)
+        return attrs
 
 
 class TrainingLineBriefSerializer(serializers.ModelSerializer):

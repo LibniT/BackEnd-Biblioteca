@@ -15,7 +15,7 @@ from apps.core.models import (
 from apps.core.services import change_status
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
-from apps.statistics.services import update_usage_status
+from apps.statistics.services import record_usage, update_usage_status
 from apps.system_config.business_days import (
     is_business_day,
     is_within_attention_hours,
@@ -27,7 +27,7 @@ from .models import TrainingRequest
 
 @transaction.atomic
 def create_training_request(*, requester: User, data: dict) -> TrainingRequest:
-    """Register the request as PENDING and notify the requester (HU-10, CA1)."""
+    """Register the request as PENDING, notify the requester and record its use (HU-10, CA1)."""
     service_request = ServiceRequest.objects.create(
         requester=requester,
         request_type=RequestType.TRAINING,
@@ -51,6 +51,7 @@ def create_training_request(*, requester: User, data: dict) -> TrainingRequest:
         },
         service_request,
     )
+    record_usage(service_request)
     return training
 
 

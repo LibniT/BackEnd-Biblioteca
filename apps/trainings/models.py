@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Lower
 
 from apps.core.db import positive_constraint
 from apps.core.models import ActiveModel, Modality, TimeStampedModel
@@ -15,6 +16,10 @@ class TrainingLine(ActiveModel):
         verbose_name = "línea de formación"
         verbose_name_plural = "líneas de formación"
         ordering = ["name"]
+        constraints = [
+            # "Normas APA" and "normas apa" are the same line (HU-09, CA2).
+            models.UniqueConstraint(Lower("name"), name="training_line_name_ci_unique"),
+        ]
 
     def __str__(self):
         return self.name
