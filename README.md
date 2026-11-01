@@ -34,11 +34,14 @@ Al arrancar, el contenedor aplica las migraciones solo. Cuando termine, abre:
 | Admin de Django | http://localhost:8000/admin/ |
 | Estado del servicio | http://localhost:8000/api/v1/health/ |
 
-Para crear tu usuario del admin:
+Para crear tu usuario del admin y cargar los servicios iniciales del portal:
 
 ```bash
 docker compose exec web python manage.py createsuperuser
+docker compose exec web python manage.py loaddata portal_services
 ```
+
+Los textos marcados `[PENDIENTE: confirmar con la Biblioteca]` se corrigen desde el admin, sin tocar código.
 
 ## 3. Comandos del día a día
 
@@ -69,7 +72,95 @@ Si alguien agrega una librería a `requirements/`, reconstruye la imagen con `do
 - La contraseña de Supabase **nunca** se sube al repo. Se comparte por el canal privado del equipo.
 - Solo se migra Supabase desde `develop` o `main`, nunca desde una rama personal con migraciones a medias.
 
-## 5. Plan B: sin Docker
+## 5. Correo y recordatorios (HU-27)
+
+Los correos se envían con `notify()` usando las plantillas que el administrador edita (admin o `/api/v1/notifications/templates/`). Cada envío queda en **Notificaciones** del admin con su estado (pendiente, enviada, fallida), intentos y último error; si falla, se intenta hasta 3 veces en total.
+
+**Configuración** (en tu `.env`; ver `.env.example`):
+
+| Variable | Desarrollo (por defecto) | Producción |
+|---|---|---|
+| `EMAIL_BACKEND` | `django.core.mail.backends.console.EmailBackend`: el correo se imprime en `docker compose logs web` | `django.core.mail.backends.smtp.EmailBackend` |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS` | no se usan | servidor SMTP, p. ej. `smtp.gmail.com`, `587`, `True` |
+| `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | vacíos | cuenta y contraseña de aplicación. **Nunca** en el repo |
+| `DEFAULT_FROM_EMAIL` | `Biblioteca UPC <no-reply@localhost>` | remitente institucional |
+
+**Recordatorios**: `python manage.py send_reminders` avisa a los usuarios de sus reservas aprobadas que empiezan en las próximas 24 horas, una sola vez por reserva. Prográmalo **cada hora** desde un único programador:
+
+```bash
+# cron del servidor (crontab -e)
+0 * * * * cd /ruta/al/proyecto && docker compose exec -T web python manage.py send_reminders
+```
+
+Con Celery beat, crea una tarea que llame a `call_command("send_reminders")` y prográmala con `crontab(minute=0)`.
+
+**Préstamos vencidos (HU-24)**: `python manage.py check_overdue_loans` marca como vencidos los préstamos de tablet entregados que no se devolvieron a tiempo, registra la novedad y avisa al usuario y a los responsables de préstamos, una sola vez por préstamo. Prográmalo igual, por ejemplo **cada 15 minutos**:
+
+```bash
+*/15 * * * * cd /ruta/al/proyecto && docker compose exec -T web python manage.py check_overdue_loans
+```
+
+**Parámetros de la Iteración 3** (en `config/settings.py`): `ADVISORY_CANCEL_HOURS` (horas antes de una asesoría hasta las que se puede cancelar o reprogramar, por defecto 2) y `TABLET_LOAN_SLOTS` (franjas diarias de préstamo de tablets, por defecto bloques de 2 horas de 08:00 a 18:00).
+
+**Datos de demo (Iteración 3)**: después de `migrate`, carga los usuarios, temas y tablets de demo (contraseña `Demo1234!`, solo para uso local):
+
+```bash
+docker compose exec web python manage.py loaddata fixtures/advisories_demo.json fixtures/tablets_demo.json
+```
+
+| Usuario | Rol | Para mostrar |
+|---|---|---|
+| `admin.demo@unicesar.edu.co` | Administrador | Configurar una jornada (HU-13) |
+| `facilitador.demo@unicesar.edu.co` | Facilitador | Agenda y resultado de citas (HU-15) |
+| `estudiante.demo@unicesar.edu.co` | Usuario | Agendar y cancelar una asesoría (HU-14) y pedir una tablet (HU-22) |
+| `prestamos.demo@unicesar.edu.co` | Responsable de préstamos | Entregar y recibir la tablet (HU-23) |
+
+## 6. Despliegue (Release 1.0)
+
+Producción usa `config/settings_production.py` (HTTPS, cookies seguras, HSTS y archivos estáticos con WhiteNoise) y la imagen de `Dockerfile.prod`, que corre con Gunicorn. El contenedor aplica las migraciones al arrancar (`docker/start-prod.sh`).
+
+```bash
+docker build -f Dockerfile.prod -t backend-biblioteca:1.0.0 .
+```
+
+**Variables en el servidor** (nunca en el repo; ver el final de `.env.example`):
+
+| Variable | Valor |
+|---|---|
+| `DJANGO_SETTINGS_MODULE` | `config.settings_production` (la imagen ya la trae) |
+| `SECRET_KEY` | una nueva, de 50 caracteres o más |
+| `DEBUG` | `False` |
+| `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS` | los dominios reales del backend y del frontend |
+| `DATABASE_URL` | Supabase, Session pooler, terminada en `?sslmode=require` |
+| `EMAIL_*`, `DEFAULT_FROM_EMAIL` | la cuenta SMTP institucional |
+| `KOHA_OPAC_URL` | el OPAC de la Universidad |
+| Opcionales | `SECURE_SSL_REDIRECT` (True), `SECURE_HSTS_SECONDS` (31536000), `WEB_CONCURRENCY` (3), `PORT` (8000), `LOG_LEVEL` (INFO) |
+
+Antes de publicar, comprueba la configuración con las variables del servidor:
+
+```bash
+python manage.py check --deploy --settings=config.settings_production
+```
+
+**Una sola vez, después del primer despliegue de la Iteración 4:** crea los registros estadísticos de las solicitudes que ya existían (HU-25). Correrlo otra vez no duplica nada.
+
+```bash
+python manage.py backfill_usage
+```
+
+**Trabajos periódicos** (cron del servidor o Celery beat, desde un único programador):
+
+| Comando | Frecuencia | Para qué |
+|---|---|---|
+| `python manage.py send_reminders` | cada hora | recordatorios de reservas (HU-27) |
+| `python manage.py check_overdue_loans` | cada 15 minutos | préstamos de tablet vencidos (HU-24) |
+
+**Pendientes de la Biblioteca** (quedaron marcados `[PENDIENTE]`, se completan sin tocar código):
+
+- El texto de la guía de autoarchivo: contenido `autoarchivo` en el admin o en `/api/v1/portal/manage/contents/`; publícalo cuando esté listo (HU-11).
+- La URL del Repositorio Institucional: parámetro general `repository-url` (HU-11).
+
+## 7. Plan B: sin Docker
 
 Si tu equipo no puede correr Docker:
 
@@ -84,7 +175,7 @@ python manage.py runserver
 
 Necesitas Python 3.12.
 
-## 6. Cómo trabajamos con Git
+## 8. Cómo trabajamos con Git
 
 ### Ramas
 
@@ -128,23 +219,24 @@ docs: update README
 chore: bump django
 ```
 
-## 7. Estructura
+## 9. Estructura
 
 ```
 config/              settings, urls raíz, wsgi/asgi
 apps/
-  core/              usuario personalizado, modelo base con fechas (TimeStampedModel), health check
-  portal/            HU-01 a HU-04  · portal y servicios
-  trainings/         HU-09 a HU-12  · capacitaciones
+  core/              HU-05 a HU-08  · usuarios, roles, «Mis solicitudes» y health check
+  portal/            HU-01 a HU-04, HU-11 · portal, servicios y autoarchivo
+  trainings/         HU-09, HU-10, HU-12 · capacitaciones
   advisories/        HU-13 a HU-15  · asesorías
   spaces/            HU-16 a HU-20  · espacios y reservas
   tablets/           HU-21 a HU-24  · tablets
   statistics/        HU-25, HU-26   · estadísticas
   notifications/     HU-27          · correos y recordatorios
   system_config/     HU-28          · parámetros generales
-requirements/        base.txt (producción) y dev.txt (pruebas y lint)
-docker/              scripts del contenedor
-.github/workflows/   CI: ruff + migraciones al día + pytest
+requirements/        base.txt (producción) y dev.txt (pruebas, lint y auditoría)
+docker/              scripts del contenedor (desarrollo y producción)
+docs/                plan de la iteración, esquema OpenAPI y aceptación del Release 1.0
+.github/workflows/   CI: ruff, migraciones al día, esquema OpenAPI, pytest con cobertura y check --deploy
 ```
 
 ### Convenciones
@@ -154,9 +246,10 @@ docker/              scripts del contenedor
 - Para referirse al usuario usa `settings.AUTH_USER_MODEL` o `get_user_model()`, nunca `django.contrib.auth.models.User`.
 - Las rutas de cada módulo van en `apps/<modulo>/urls.py`. Ya están montadas bajo `/api/v1/<modulo>/`, así que **no hace falta tocar `config/urls.py`**.
 - Por defecto todo endpoint exige sesión iniciada. Un endpoint público debe declarar `permission_classes = [AllowAny]`.
-- Las pruebas van en `apps/<modulo>/tests/test_*.py`.
+- Las pruebas van en `apps/<modulo>/tests/test_*.py`. `pytest -p randomly` las corre en orden aleatorio.
+- Los cambios de estado de una solicitud pasan por la función de servicio de su módulo, que deja el historial y actualiza el registro estadístico (HU-25).
 
-## 8. Configuración del repo en GitHub (una sola vez, la hace el dueño)
+## 10. Configuración del repo en GitHub (una sola vez, la hace el dueño)
 
 En **Settings → Branches → Add branch ruleset**, para `main` y `develop`:
 

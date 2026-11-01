@@ -8,3 +8,8 @@ __pycache__
 .ruff_cache
 staticfiles
 media
+_snapshot_auditoria.tar.gz
+.claude
+.github
+docs
+.coverage

@@ -1,12 +1,12 @@
 [project]
 name = "backend-biblioteca"
-version = "0.1.0"
+version = "1.0.0"
 requires-python = ">=3.12"
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = ["**/migrations/*"]
+extend-exclude = ["**/migrations/*", ".claude"]
 
 [tool.ruff.lint]
 # E/W pycodestyle, F pyflakes, I isort, B bugbear, UP pyupgrade, DJ django
@@ -18,4 +18,5 @@ known-first-party = ["apps", "config"]
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
 python_files = ["test_*.py"]
-addopts = "-ra --reuse-db"
+# pytest-randomly stays off by default; run `pytest -p randomly` to shuffle the order.
+addopts = "-ra --reuse-db -p no:randomly"

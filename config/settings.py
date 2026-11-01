@@ -5,6 +5,7 @@ Every value that changes between machines (passwords, database, debug)
 comes from environment variables / the .env file. See .env.example.
 """
 
+from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -17,6 +18,14 @@ env = environ.Env(
     CORS_ALLOWED_ORIGINS=(list, []),
     CSRF_TRUSTED_ORIGINS=(list, []),
     DB_CONN_MAX_AGE=(int, 60),
+    KOHA_OPAC_URL=(str, ""),
+    EMAIL_BACKEND=(str, "django.core.mail.backends.console.EmailBackend"),
+    EMAIL_HOST=(str, "localhost"),
+    EMAIL_PORT=(int, 587),
+    EMAIL_HOST_USER=(str, ""),
+    EMAIL_HOST_PASSWORD=(str, ""),
+    EMAIL_USE_TLS=(bool, True),
+    DEFAULT_FROM_EMAIL=(str, "Biblioteca UPC <no-reply@localhost>"),
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
@@ -125,7 +134,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        # JWT / institutional login arrives with HU-05 (Sprint 2).
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
@@ -142,12 +151,52 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": r"/api/v1",
+    # Several models have a `status` field with different choices; name each enum.
+    "ENUM_NAME_OVERRIDES": {
+        "SpaceStatusEnum": "apps.spaces.models.SpaceStatus",
+        "DayOfWeekEnum": "apps.core.models.DayOfWeek",
+        "RequestStatusEnum": "apps.core.models.RequestStatus",
+        "RequestTypeEnum": "apps.core.models.RequestType",
+    },
 }
 
 # --- CORS (the frontend is built by another team) ----------------------------
 
 CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
 CORS_ALLOW_CREDENTIALS = True
+
+# --- Integrations -----------------------------------------------------------
+# Public catalog (OPAC) of Koha. Empty = not configured: the portal reports the
+# catalog as unavailable instead of failing (HU-02).
+
+KOHA_OPAC_URL = env("KOHA_OPAC_URL")
+
+# --- E-mail (HU-27) -----------------------------------------------------------
+# Console backend by default: in development the e-mails are printed in the log.
+
+EMAIL_BACKEND = env("EMAIL_BACKEND")
+EMAIL_HOST = env("EMAIL_HOST")
+EMAIL_PORT = env("EMAIL_PORT")
+EMAIL_HOST_USER = env("EMAIL_HOST_USER")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
+EMAIL_USE_TLS = env("EMAIL_USE_TLS")
+# Seconds per attempt: caps how long a dead SMTP server blocks the request
+# (up to 3 attempts x EMAIL_TIMEOUT, see notifications.services.MAX_ATTEMPTS).
+EMAIL_TIMEOUT = 5
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
+
+# --- Advisories and tablet loans (Iteration 3) ---------------------------------
+
+# Users can cancel or reschedule an advisory until this many hours before it (HU-14, CA3).
+ADVISORY_CANCEL_HOURS = 2
+# Daily loan blocks offered for tablets (HU-22), as ("HH:MM", "HH:MM") in local time.
+TABLET_LOAN_SLOTS = [
+    ("08:00", "10:00"),
+    ("10:00", "12:00"),
+    ("12:00", "14:00"),
+    ("14:00", "16:00"),
+    ("16:00", "18:00"),
+]
 
 # --- Logging ----------------------------------------------------------------
 
@@ -156,4 +205,13 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": "INFO"},
+}
+
+# --- JWT (djangorestframework-simplejwt) ------------------------------------
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": False,
+    "TOKEN_OBTAIN_SERIALIZER": "apps.core.serializers_token.CustomTokenObtainPairSerializer",
 }

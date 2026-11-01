@@ -1,0 +1,104 @@
+[
+  {
+    "model": "core.user",
+    "pk": "d3a00000-0000-4000-8000-000000000001",
+    "fields": {
+      "email": "admin.demo@unicesar.edu.co",
+      "institutional_id": "DEMO-001",
+      "first_name": "Carolina",
+      "last_name": "Mendoza",
+      "user_type": "ADMINISTRATIVE",
+      "program": "",
+      "password": "pbkdf2_sha256$1000000$RC9y18u1fH0ZDfY4EYpawf$qBEtE9O1f92MWjwytQZp6OQwMQmCe130It2HdZhXCvc=",
+      "is_active": true,
+      "is_staff": false,
+      "is_superuser": false,
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  },
+  {
+    "model": "core.user",
+    "pk": "d3a00000-0000-4000-8000-000000000002",
+    "fields": {
+      "email": "facilitador.demo@unicesar.edu.co",
+      "institutional_id": "DEMO-002",
+      "first_name": "Andrés",
+      "last_name": "Quintero",
+      "user_type": "TEACHER",
+      "program": "",
+      "password": "pbkdf2_sha256$1000000$RC9y18u1fH0ZDfY4EYpawf$qBEtE9O1f92MWjwytQZp6OQwMQmCe130It2HdZhXCvc=",
+      "is_active": true,
+      "is_staff": false,
+      "is_superuser": false,
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  },
+  {
+    "model": "core.user",
+    "pk": "d3a00000-0000-4000-8000-000000000003",
+    "fields": {
+      "email": "estudiante.demo@unicesar.edu.co",
+      "institutional_id": "DEMO-003",
+      "first_name": "Valentina",
+      "last_name": "Ríos",
+      "user_type": "STUDENT",
+      "program": "Ingeniería de Sistemas",
+      "password": "pbkdf2_sha256$1000000$RC9y18u1fH0ZDfY4EYpawf$qBEtE9O1f92MWjwytQZp6OQwMQmCe130It2HdZhXCvc=",
+      "is_active": true,
+      "is_staff": false,
+      "is_superuser": false,
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  },
+  {
+    "model": "core.userrole",
+    "pk": 900001,
+    "fields": {
+      "user": "d3a00000-0000-4000-8000-000000000001",
+      "role": [
+        "Administrador"
+      ],
+      "assigned_at": "2026-10-26T12:00:00Z",
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  },
+  {
+    "model": "core.userrole",
+    "pk": 900002,
+    "fields": {
+      "user": "d3a00000-0000-4000-8000-000000000002",
+      "role": [
+        "Facilitador"
+      ],
+      "assigned_at": "2026-10-26T12:00:00Z",
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  },
+  {
+    "model": "advisories.advisorytopic",
+    "pk": 900001,
+    "fields": {
+      "name": "Normas APA (demo)",
+      "description": "Citas, referencias y formato de trabajos académicos.",
+      "is_active": true,
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  },
+  {
+    "model": "advisories.advisorytopic",
+    "pk": 900002,
+    "fields": {
+      "name": "Bases de datos académicas (demo)",
+      "description": "Búsqueda en Scopus, ScienceDirect y repositorios.",
+      "is_active": true,
+      "created_at": "2026-10-26T12:00:00Z",
+      "updated_at": "2026-10-26T12:00:00Z"
+    }
+  }
+]

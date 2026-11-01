@@ -1,0 +1,435 @@
+from urllib.parse import urlsplit
+
+from django.utils import timezone
+from rest_framework import serializers
+from rest_framework.validators import UniqueValidator
+
+from .models import (
+    AcademicResource,
+    Content,
+    ContentKind,
+    ContentStatus,
+    ResourceCategory,
+    Service,
+    ServiceCategory,
+)
+
+ORDER_ERRORS = {
+    "invalid": "El orden debe ser un número entero.",
+    "min_value": "El orden no puede ser negativo.",
+    "max_value": "El orden no puede ser mayor que {max_value}.",
+}
+
+
+class ServiceSummarySerializer(serializers.ModelSerializer):
+    """Card of a service in the portal list."""
+
+    is_available = serializers.BooleanField(
+        source="is_active",
+        read_only=True,
+        help_text="False = servicio temporalmente inactivo: mostrarlo deshabilitado.",
+    )
+
+    class Meta:
+        model = Service
+        fields = [
+            "name",
+            "slug",
+            "summary",
+            "is_available",
+            "requires_authentication",
+            "access_url",
+        ]
+
+
+class ServiceCategoryWithServicesSerializer(serializers.ModelSerializer):
+    services = ServiceSummarySerializer(source="published_services", many=True, read_only=True)
+
+    class Meta:
+        model = ServiceCategory
+        fields = ["name", "slug", "description", "services"]
+
+
+class ServiceListResponseSerializer(serializers.Serializer):
+    """Shape of GET /api/v1/portal/services/ (documentation only)."""
+
+    message = serializers.CharField(
+        allow_null=True,
+        help_text="Mensaje informativo cuando no hay servicios publicados; null si los hay.",
+    )
+    categories = ServiceCategoryWithServicesSerializer(many=True)
+
+
+class ServiceCategoryBriefSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ServiceCategory
+        fields = ["name", "slug"]
+
+
+class ServiceDetailSerializer(serializers.ModelSerializer):
+    category = ServiceCategoryBriefSerializer(read_only=True)
+    is_available = serializers.BooleanField(source="is_active", read_only=True)
+
+    class Meta:
+        model = Service
+        fields = [
+            "name",
+            "slug",
+            "category",
+            "summary",
+            "description",
+            "target_audience",
+            "request_method",
+            "schedule",
+            "is_available",
+            "requires_authentication",
+            "access_url",
+        ]
+
+
+class KohaOpacStatusSerializer(serializers.Serializer):
+    """Shape of GET /api/v1/portal/koha-opac/ (documentation only)."""
+
+    url = serializers.URLField(
+        allow_null=True,
+        help_text="URL del catálogo OPAC de Koha; null si no está configurada.",
+    )
+    available = serializers.BooleanField(
+        help_text="True si el OPAC respondió a la verificación; false si no está disponible.",
+    )
+    message = serializers.CharField(
+        allow_null=True,
+        help_text="Mensaje de indisponibilidad temporal del catálogo; null si está disponible.",
+    )
+
+
+class SelfArchiveGuideSerializer(serializers.Serializer):
+    title = serializers.CharField()
+    body = serializers.CharField(help_text="Procedimiento, requisitos, formatos y metadatos.")
+    published_at = serializers.DateTimeField(allow_null=True)
+    updated_at = serializers.DateTimeField()
+
+
+class SelfArchiveSerializer(serializers.Serializer):
+    """Shape of GET /api/v1/portal/self-archive/ (documentation only)."""
+
+    guide = SelfArchiveGuideSerializer(allow_null=True, help_text="null si no está publicada.")
+    repository_url = serializers.URLField(
+        allow_null=True, help_text="URL del depósito; null si aún no está configurada."
+    )
+    message = serializers.CharField(
+        allow_null=True, help_text="Aviso cuando la guía no está publicada; null si lo está."
+    )
+
+
+class RepositoryStatusSerializer(serializers.Serializer):
+    """Shape of GET /api/v1/portal/self-archive/repository-status/ (documentation only)."""
+
+    url = serializers.URLField(allow_null=True)
+    available = serializers.BooleanField()
+    message = serializers.CharField(allow_null=True)
+
+
+# --- Portal contents (HU-04) -----------------------------------------------------------
+
+
+class ContentSerializer(serializers.ModelSerializer):
+    """Public view of a published notice, news item or informative page."""
+
+    content_type_display = serializers.CharField(source="get_content_type_display", read_only=True)
+
+    class Meta:
+        model = Content
+        fields = ["content_type", "content_type_display", "title", "slug", "body", "published_at"]
+
+
+class ContentWriteSerializer(serializers.ModelSerializer):
+    """Create and edit contents from the administration (HU-04, CA1 and CA3).
+
+    Saving with `status=PUBLISHED` and no `published_at` stamps the current date, so a
+    content created or edited as published is visible in the portal right away.
+    """
+
+    class Meta:
+        model = Content
+        fields = [
+            "id",
+            "content_type",
+            "title",
+            "slug",
+            "body",
+            "status",
+            "published_at",
+            "order",
+            "created_by",
+            "updated_by",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_by", "updated_by", "created_at", "updated_at"]
+        extra_kwargs = {
+            "content_type": {
+                "error_messages": {
+                    "required": "El tipo de contenido es obligatorio.",
+                    "null": "El tipo de contenido es obligatorio.",
+                    "invalid_choice": (
+                        "Tipo de contenido no válido. Usa: " + ", ".join(ContentKind.values) + "."
+                    ),
+                }
+            },
+            "title": {
+                "error_messages": {
+                    "required": "El título es obligatorio.",
+                    "null": "El título es obligatorio.",
+                    "blank": "El título no puede estar vacío.",
+                    "max_length": "El título no puede superar {max_length} caracteres.",
+                }
+            },
+            "slug": {
+                "validators": [
+                    UniqueValidator(
+                        queryset=Content.objects.all(),
+                        message="Ya existe un contenido con este slug.",
+                    )
+                ],
+                "error_messages": {
+                    "required": "El slug es obligatorio.",
+                    "null": "El slug es obligatorio.",
+                    "blank": "El slug no puede estar vacío.",
+                    "max_length": "El slug no puede superar {max_length} caracteres.",
+                    "invalid": (
+                        "El slug solo puede contener letras, números, guiones y guiones bajos."
+                    ),
+                },
+            },
+            "body": {
+                "error_messages": {
+                    "required": "El contenido es obligatorio.",
+                    "null": "El contenido es obligatorio.",
+                    "blank": "El contenido no puede estar vacío.",
+                }
+            },
+            "status": {
+                "error_messages": {
+                    "invalid_choice": (
+                        "Estado no válido. Usa: " + ", ".join(ContentStatus.values) + "."
+                    ),
+                }
+            },
+            "published_at": {
+                "error_messages": {"invalid": "La fecha de publicación no es válida."}
+            },
+            "order": {
+                "error_messages": {
+                    "invalid": "El orden debe ser un número entero.",
+                    "min_value": "El orden no puede ser negativo.",
+                    "max_value": "El orden no puede ser mayor que {max_value}.",
+                }
+            },
+        }
+
+    def validate(self, attrs):
+        instance = self.instance
+        status = attrs.get("status", instance.status if instance else ContentStatus.DRAFT)
+        published_at = attrs.get("published_at", instance.published_at if instance else None)
+        if status == ContentStatus.PUBLISHED and published_at is None:
+            attrs["published_at"] = timezone.now()
+        return attrs
+
+
+class ContentReorderItemSerializer(serializers.Serializer):
+    id = serializers.IntegerField(
+        min_value=1,
+        error_messages={
+            "required": "El id del contenido es obligatorio.",
+            "invalid": "El id debe ser un número entero.",
+            "min_value": "El id debe ser un número entero positivo.",
+        },
+    )
+    order = serializers.IntegerField(
+        min_value=0,
+        max_value=32767,
+        error_messages={
+            "required": "El orden es obligatorio.",
+            "invalid": "El orden debe ser un número entero.",
+            "min_value": "El orden no puede ser negativo.",
+            "max_value": "El orden no puede ser mayor que {max_value}.",
+        },
+    )
+
+
+class ContentReorderSerializer(serializers.Serializer):
+    """Body of POST /api/v1/portal/manage/contents/reorder/ (HU-04, CA4)."""
+
+    items = ContentReorderItemSerializer(
+        many=True,
+        allow_empty=False,
+        error_messages={
+            "required": "Envía la lista de contenidos a reordenar en `items`.",
+            "not_a_list": "`items` debe ser una lista de objetos {{id, order}}.",
+            "empty": "La lista de contenidos a reordenar no puede estar vacía.",
+        },
+    )
+
+    def validate_items(self, items):
+        ids = [item["id"] for item in items]
+        duplicated = sorted({pk for pk in ids if ids.count(pk) > 1})
+        if duplicated:
+            raise serializers.ValidationError(
+                f"Hay contenidos repetidos en la lista: {', '.join(map(str, duplicated))}."
+            )
+        existing = set(Content.objects.filter(pk__in=ids).values_list("pk", flat=True))
+        missing = [pk for pk in ids if pk not in existing]
+        if missing:
+            raise serializers.ValidationError(
+                f"No existen contenidos con id: {', '.join(map(str, missing))}."
+            )
+        return items
+
+
+# --- Academic resources (HU-03) --------------------------------------------------------
+
+
+class PublicResourceSerializer(serializers.ModelSerializer):
+    """A subscribed database or institutional resource as the portal shows it.
+
+    Resources that require authentication only give their `url` to a logged-in user;
+    anonymous visitors get `url: null` and the frontend sends them to log in first.
+    """
+
+    url = serializers.SerializerMethodField(
+        help_text=(
+            "Enlace externo del recurso. null si `requires_authentication` es true y la "
+            "petición no tiene sesión iniciada."
+        )
+    )
+
+    class Meta:
+        model = AcademicResource
+        fields = ["id", "name", "description", "url", "requires_authentication"]
+
+    def get_url(self, resource: AcademicResource) -> str | None:
+        request = self.context.get("request")
+        is_authenticated = bool(request and request.user and request.user.is_authenticated)
+        if resource.requires_authentication and not is_authenticated:
+            return None
+        return resource.url
+
+
+class ResourceCategoryWithResourcesSerializer(serializers.ModelSerializer):
+    resources = PublicResourceSerializer(source="active_resources", many=True, read_only=True)
+
+    class Meta:
+        model = ResourceCategory
+        fields = ["id", "name", "description", "resources"]
+
+
+class ResourceListResponseSerializer(serializers.Serializer):
+    """Shape of GET /api/v1/portal/resources/ (documentation only)."""
+
+    message = serializers.CharField(
+        allow_null=True,
+        help_text="Mensaje informativo cuando no hay recursos disponibles; null si los hay.",
+    )
+    categories = ResourceCategoryWithResourcesSerializer(many=True)
+
+
+class ResourceCategoryWriteSerializer(serializers.ModelSerializer):
+    """Create and edit resource categories from the administration (HU-03)."""
+
+    class Meta:
+        model = ResourceCategory
+        fields = ["id", "name", "description", "order", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        extra_kwargs = {
+            "name": {
+                "validators": [
+                    UniqueValidator(
+                        queryset=ResourceCategory.objects.all(),
+                        message="Ya existe una categoría con este nombre.",
+                    )
+                ],
+                "error_messages": {
+                    "required": "El nombre de la categoría es obligatorio.",
+                    "null": "El nombre de la categoría es obligatorio.",
+                    "blank": "El nombre de la categoría no puede estar vacío.",
+                    "max_length": "El nombre no puede superar {max_length} caracteres.",
+                },
+            },
+            "order": {"error_messages": ORDER_ERRORS},
+        }
+
+
+class AcademicResourceWriteSerializer(serializers.ModelSerializer):
+    """Create and edit academic resources from the administration (HU-03).
+
+    `is_active: false` hides the resource from the portal without deleting it.
+    """
+
+    category_name = serializers.CharField(source="category.name", read_only=True)
+
+    class Meta:
+        model = AcademicResource
+        fields = [
+            "id",
+            "category",
+            "category_name",
+            "name",
+            "description",
+            "url",
+            "requires_authentication",
+            "is_active",
+            "order",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        # The unique (category, name) constraint is checked in validate() in Spanish.
+        validators = []
+        extra_kwargs = {
+            "category": {
+                "error_messages": {
+                    "required": "La categoría es obligatoria.",
+                    "null": "La categoría es obligatoria.",
+                    "does_not_exist": "La categoría no existe.",
+                    "incorrect_type": "La categoría debe indicarse con su id numérico.",
+                }
+            },
+            "name": {
+                "error_messages": {
+                    "required": "El nombre del recurso es obligatorio.",
+                    "null": "El nombre del recurso es obligatorio.",
+                    "blank": "El nombre del recurso no puede estar vacío.",
+                    "max_length": "El nombre no puede superar {max_length} caracteres.",
+                }
+            },
+            "url": {
+                "error_messages": {
+                    "required": "El enlace del recurso es obligatorio.",
+                    "null": "El enlace del recurso es obligatorio.",
+                    "blank": "El enlace del recurso no puede estar vacío.",
+                    "invalid": "El enlace no es válido. Debe empezar por http:// o https://.",
+                    "max_length": "El enlace no puede superar {max_length} caracteres.",
+                }
+            },
+            "order": {"error_messages": ORDER_ERRORS},
+        }
+
+    def validate_url(self, url):
+        if urlsplit(url).scheme.lower() not in ("http", "https"):
+            raise serializers.ValidationError(
+                "El enlace no es válido. Debe empezar por http:// o https://."
+            )
+        return url
+
+    def validate(self, attrs):
+        category = attrs.get("category", getattr(self.instance, "category", None))
+        name = attrs.get("name", getattr(self.instance, "name", None))
+        duplicated = AcademicResource.objects.filter(category=category, name__iexact=name)
+        if self.instance is not None:
+            duplicated = duplicated.exclude(pk=self.instance.pk)
+        if duplicated.exists():
+            raise serializers.ValidationError(
+                {"name": ["Ya existe un recurso con este nombre en la categoría."]}
+            )
+        return attrs

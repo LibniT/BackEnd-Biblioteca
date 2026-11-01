@@ -1,0 +1,278 @@
+"""Serializers of the tablets module (RF-21 to RF-24)."""
+
+from rest_framework import serializers
+from rest_framework.validators import UniqueValidator
+
+from .models import DeviceCondition, IncidentType, LoanIncident, Tablet, TabletLoan
+
+TERMS_MESSAGE = "Debes aceptar las condiciones de uso para solicitar el préstamo."
+DAMAGE_REQUIRED_MESSAGE = "Describe el daño de la tablet."
+
+
+# --- Inventory (HU-21) -------------------------------------------------------------------
+
+
+class TabletSerializer(serializers.ModelSerializer):
+    """A tablet of the inventory. Only OPERATIONAL ones are lent (CA3)."""
+
+    operational_status_display = serializers.CharField(
+        source="get_operational_status_display", read_only=True
+    )
+
+    class Meta:
+        model = Tablet
+        fields = [
+            "id",
+            "internal_code",
+            "serial",
+            "model",
+            "accessories",
+            "operational_status",
+            "operational_status_display",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        extra_kwargs = {
+            "internal_code": {
+                "validators": [
+                    UniqueValidator(
+                        queryset=Tablet.objects.all(),
+                        lookup="iexact",
+                        message="Ya existe una tablet con este código interno.",
+                    )
+                ],
+                "error_messages": {"required": "El código interno es obligatorio."},
+            },
+            "serial": {
+                "validators": [
+                    UniqueValidator(
+                        queryset=Tablet.objects.all(),
+                        lookup="iexact",
+                        message="Ya existe una tablet con este serial.",
+                    )
+                ],
+                "error_messages": {"required": "El serial es obligatorio."},
+            },
+            "model": {"error_messages": {"required": "El modelo es obligatorio."}},
+        }
+
+
+# --- Request (HU-22) ---------------------------------------------------------------------
+
+
+class TabletAvailabilityQuerySerializer(serializers.Serializer):
+    date = serializers.DateField(
+        required=False,
+        error_messages={"invalid": "La fecha no es válida. Usa el formato AAAA-MM-DD."},
+    )
+
+
+class TabletAvailabilityBlockSerializer(serializers.Serializer):
+    start = serializers.TimeField()
+    end = serializers.TimeField()
+    available = serializers.IntegerField(help_text="Tablets libres en esa franja.")
+
+
+class TabletAvailabilityResponseSerializer(serializers.Serializer):
+    """Shape of GET /tablets/availability/ (documentation only)."""
+
+    date = serializers.DateField()
+    slots = TabletAvailabilityBlockSerializer(many=True)
+    message = serializers.CharField(allow_null=True)
+
+
+class LoanRequestSerializer(serializers.Serializer):
+    date = serializers.DateField(
+        error_messages={
+            "required": "La fecha es obligatoria.",
+            "invalid": "La fecha no es válida. Usa el formato AAAA-MM-DD.",
+        }
+    )
+    start_time = serializers.TimeField(
+        help_text="Hora de inicio de una de las franjas de GET /tablets/availability/.",
+        error_messages={
+            "required": "Elige la franja del préstamo.",
+            "invalid": "La hora no es válida. Usa el formato HH:MM.",
+        },
+    )
+    accept_terms = serializers.BooleanField(
+        help_text="Debe ser true: sin aceptar las condiciones no se registra nada (CA3).",
+    )
+
+    def validate_accept_terms(self, value):
+        if value is not True:
+            raise serializers.ValidationError(TERMS_MESSAGE)
+        return value
+
+
+class NextSlotSerializer(serializers.Serializer):
+    date = serializers.DateField()
+    start = serializers.CharField()
+    end = serializers.CharField()
+    available = serializers.IntegerField()
+
+
+class NoTabletSerializer(serializers.Serializer):
+    """Shape of the 409 answer of POST /tablets/loans/ (documentation only)."""
+
+    detail = serializers.CharField()
+    next_slots = NextSlotSerializer(many=True)
+
+
+class LoanSerializer(serializers.ModelSerializer):
+    """A loan as its requester sees it."""
+
+    request_id = serializers.IntegerField(source="service_request_id")
+    status = serializers.CharField(source="service_request.status")
+    status_display = serializers.CharField(source="service_request.get_status_display")
+    tablet = serializers.CharField(source="tablet.internal_code", allow_null=True)
+    tablet_model = serializers.CharField(source="tablet.model", allow_null=True)
+
+    class Meta:
+        model = TabletLoan
+        fields = [
+            "id",
+            "request_id",
+            "status",
+            "status_display",
+            "tablet",
+            "tablet_model",
+            "reserved_date",
+            "start_time",
+            "due_date",
+            "due_time",
+            "conditions_accepted_at",
+        ]
+
+
+# --- Delivery and return (HU-23) ---------------------------------------------------------
+
+
+class IncidentSerializer(serializers.ModelSerializer):
+    incident_type_display = serializers.CharField(source="get_incident_type_display")
+    loan_id = serializers.IntegerField()
+    request_id = serializers.IntegerField(source="loan.service_request_id")
+    tablet = serializers.CharField(source="loan.tablet.internal_code", allow_null=True)
+    requester = serializers.CharField(source="loan.service_request.requester.get_full_name")
+    reported_by = serializers.CharField(
+        source="reported_by.get_full_name", allow_null=True, help_text="null = el sistema."
+    )
+
+    class Meta:
+        model = LoanIncident
+        fields = [
+            "id",
+            "loan_id",
+            "request_id",
+            "tablet",
+            "requester",
+            "incident_type",
+            "incident_type_display",
+            "description",
+            "reported_by",
+            "created_at",
+        ]
+
+
+class StaffLoanSerializer(LoanSerializer):
+    """A loan with its requester, delivery, return and incidents, for the staff."""
+
+    requester = serializers.CharField(source="service_request.requester.get_full_name")
+    requester_email = serializers.EmailField(source="service_request.requester.email")
+    requester_institutional_id = serializers.CharField(
+        source="service_request.requester.institutional_id"
+    )
+    delivery = serializers.SerializerMethodField()
+    return_record = serializers.SerializerMethodField()
+    incidents = IncidentSerializer(many=True, read_only=True)
+
+    class Meta(LoanSerializer.Meta):
+        fields = [
+            *LoanSerializer.Meta.fields,
+            "requester",
+            "requester_email",
+            "requester_institutional_id",
+            "delivery",
+            "return_record",
+            "incidents",
+        ]
+
+    def _record(self, loan, name, fields) -> dict | None:
+        # The missing reverse one-to-one raises an AttributeError subclass: getattr gives None.
+        record = getattr(loan, name, None)
+        if record is None:
+            return None
+        return {field: getattr(record, field) for field in fields} | {
+            "responsible": record.responsible.get_full_name()
+        }
+
+    def get_delivery(self, loan) -> dict | None:
+        return self._record(
+            loan, "delivery", ["delivered_at", "device_condition", "accessories", "observations"]
+        )
+
+    def get_return_record(self, loan) -> dict | None:
+        return self._record(
+            loan,
+            "return_record",
+            [
+                "returned_at",
+                "device_condition",
+                "accessories",
+                "observations",
+                "is_late",
+                "late_minutes",
+            ],
+        )
+
+
+class StaffLoanQuerySerializer(serializers.Serializer):
+    tablet = serializers.CharField(required=False, help_text="Código interno de la tablet.")
+    user = serializers.CharField(
+        required=False, help_text="Correo, nombres o identificación del usuario."
+    )
+    date = serializers.DateField(required=False)
+    status = serializers.CharField(required=False)
+
+
+class DeliverSerializer(serializers.Serializer):
+    device_condition = serializers.ChoiceField(
+        choices=DeviceCondition.choices,
+        error_messages={"required": "Indica el estado del equipo."},
+    )
+    accessories = serializers.CharField(required=False, allow_blank=True)
+    observations = serializers.CharField(required=False, allow_blank=True)
+
+
+class ReturnSerializer(DeliverSerializer):
+    damage_description = serializers.CharField(
+        required=False, allow_blank=True, help_text="Obligatoria si el equipo vuelve dañado."
+    )
+    missing_accessories = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        help_text="Accesorios que no se devolvieron; crea una novedad.",
+    )
+
+    def validate(self, attrs):
+        if (
+            attrs["device_condition"] == DeviceCondition.DAMAGED
+            and not attrs.get("damage_description", "").strip()
+        ):
+            raise serializers.ValidationError({"damage_description": [DAMAGE_REQUIRED_MESSAGE]})
+        return attrs
+
+
+# --- Incidents (HU-24) -------------------------------------------------------------------
+
+
+class IncidentQuerySerializer(serializers.Serializer):
+    type = serializers.ChoiceField(
+        choices=IncidentType.choices,
+        required=False,
+        error_messages={"invalid_choice": "Tipo de novedad no válido."},
+    )
+    # "from" is a Python keyword: declared through the class namespace.
+    locals()["from"] = serializers.DateField(required=False)
+    to = serializers.DateField(required=False)
