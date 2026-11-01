@@ -1,10 +1,12 @@
-"""Integrations of the portal module with external systems (Koha OPAC)."""
+"""Integrations of the portal module with external systems (Koha OPAC, repository)."""
 
 import logging
 from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+
+from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
 
@@ -41,3 +43,21 @@ def is_url_available(url: str | None, timeout: float = OPAC_TIMEOUT_SECONDS) -> 
             logger.warning("Koha OPAC is not reachable (%s): %s", exc, url)
             return False
     return False
+
+
+REPOSITORY_CHECK_SECONDS = 5 * 60
+
+
+def is_repository_available(url: str | None) -> bool:
+    """is_url_available() for the Institutional Repository, cached for 5 minutes (HU-11, CA3).
+
+    Students open the page often; the cache keeps them from waiting on a slow repository
+    and from flooding it with checks.
+    """
+    if not url:
+        return False
+    return cache.get_or_set(
+        f"portal:repository-available:{url}",
+        lambda: is_url_available(url),
+        REPOSITORY_CHECK_SECONDS,
+    )

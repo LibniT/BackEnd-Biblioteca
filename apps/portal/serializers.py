@@ -103,6 +103,33 @@ class KohaOpacStatusSerializer(serializers.Serializer):
     )
 
 
+class SelfArchiveGuideSerializer(serializers.Serializer):
+    title = serializers.CharField()
+    body = serializers.CharField(help_text="Procedimiento, requisitos, formatos y metadatos.")
+    published_at = serializers.DateTimeField(allow_null=True)
+    updated_at = serializers.DateTimeField()
+
+
+class SelfArchiveSerializer(serializers.Serializer):
+    """Shape of GET /api/v1/portal/self-archive/ (documentation only)."""
+
+    guide = SelfArchiveGuideSerializer(allow_null=True, help_text="null si no está publicada.")
+    repository_url = serializers.URLField(
+        allow_null=True, help_text="URL del depósito; null si aún no está configurada."
+    )
+    message = serializers.CharField(
+        allow_null=True, help_text="Aviso cuando la guía no está publicada; null si lo está."
+    )
+
+
+class RepositoryStatusSerializer(serializers.Serializer):
+    """Shape of GET /api/v1/portal/self-archive/repository-status/ (documentation only)."""
+
+    url = serializers.URLField(allow_null=True)
+    available = serializers.BooleanField()
+    message = serializers.CharField(allow_null=True)
+
+
 # --- Portal contents (HU-04) -----------------------------------------------------------
 
 

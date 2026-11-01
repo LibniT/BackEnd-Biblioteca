@@ -476,7 +476,8 @@ class TestGeneralParameters:
         GeneralParameter.objects.create(code="a", value="1")
 
         codes = [p["code"] for p in admin_client.get(PARAMETERS_URL).json()["results"]]
-        assert codes == ["a", "b", MIN_NOTICE_PARAMETER]
+        # Besides the two above, the ones the migrations seed (repository-url: portal.0005).
+        assert codes == ["a", "b", "repository-url", MIN_NOTICE_PARAMETER]
         assert admin_client.delete(parameter_url("a")).status_code == 204
         assert admin_client.get(parameter_url("a")).status_code == 404
 

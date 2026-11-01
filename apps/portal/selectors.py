@@ -2,6 +2,8 @@
 
 from django.db.models import Prefetch, QuerySet
 
+from apps.system_config.models import GeneralParameter
+
 from .models import (
     AcademicResource,
     Content,
@@ -66,3 +68,20 @@ def all_resources() -> QuerySet[AcademicResource]:
     return AcademicResource.objects.select_related("category").order_by(
         "category__order", "category__name", "order", "name", "pk"
     )
+
+
+# --- Self-archiving (HU-11) ------------------------------------------------------------
+
+SELF_ARCHIVE_SLUG = "autoarchivo"
+REPOSITORY_URL_PARAMETER = "repository-url"
+
+
+def self_archive_guide() -> Content | None:
+    """The self-archiving page, only once the Library publishes it (CA1)."""
+    return published_contents().filter(slug=SELF_ARCHIVE_SLUG).first()
+
+
+def repository_url() -> str | None:
+    """Deposit URL of the Institutional Repository, set in the general parameters (CA2)."""
+    parameter = GeneralParameter.objects.filter(code=REPOSITORY_URL_PARAMETER).first()
+    return (parameter.value.strip() or None) if parameter else None

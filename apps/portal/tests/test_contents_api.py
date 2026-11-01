@@ -18,6 +18,12 @@ MANAGE_LIST_URL = reverse("portal:manage-content-list")
 REORDER_URL = reverse("portal:manage-content-reorder")
 
 
+@pytest.fixture(autouse=True)
+def _no_seeded_contents():
+    # portal.0005 seeds the self-archiving guide (HU-11); these tests count every content.
+    Content.objects.all().delete()
+
+
 def detail_url(slug):
     return reverse("portal:content-detail", kwargs={"slug": slug})
 
