@@ -17,6 +17,9 @@ from apps.spaces.services import (
     modify_space_reservation,
 )
 from apps.statistics.models import StatisticalRecord
+from apps.tablets.models import DeviceCondition
+from apps.tablets.services import deliver_loan, request_loan, return_loan
+from apps.tablets.tests.conftest import EIGHT, NEXT_MONDAY, make_tablet
 from apps.trainings.tests.conftest import a_business_day, make_user
 
 pytestmark = pytest.mark.django_db
@@ -119,3 +122,23 @@ class TestAdvisories:
         run(cancel_appointment, appointment, student)
 
         assert record_of(appointment.service_request).final_status == RequestStatus.CANCELLED
+
+
+class TestTablets:
+    @pytest.fixture
+    def loan(self, run, student):
+        make_tablet("T-01")
+        return run(request_loan, student, NEXT_MONDAY, EIGHT)
+
+    def test_request_is_recorded(self, loan):
+        record = record_of(loan.service_request)
+        assert record.request_type == RequestType.TABLET_LOAN
+        assert record.semester == "4"
+        assert record.final_status == RequestStatus.APPROVED
+
+    def test_delivery_and_return_update_the_status(self, run, loan, staff):
+        run(deliver_loan, loan, staff, condition=DeviceCondition.GOOD)
+        assert record_of(loan.service_request).final_status == RequestStatus.IN_PROGRESS
+
+        run(return_loan, loan, staff, condition=DeviceCondition.GOOD)
+        assert record_of(loan.service_request).final_status == RequestStatus.COMPLETED
