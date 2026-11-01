@@ -12,6 +12,21 @@ No hay hallazgos **S1** (fuga o pérdida de datos, o error 500 en un flujo princ
 | S2 mayor | 2 | Resolver antes de desplegar |
 | S3 menor | 10 | Planear |
 
+### Actualización: integración en develop (1 de noviembre de 2026)
+
+Corregidos en el PR de integración, con las pruebas completas en verde (845) y `pip-audit` sin vulnerabilidades:
+
+| Hallazgo | Estado | Cómo |
+|---|---|---|
+| 1. Reservas simultáneas de espacios (S2) | **Corregido** | Commits de Abraham `2473510` y `195b9df` integrados, con su prueba de concurrencia |
+| 2. Pillow 12.3.0 (S2) | **Corregido** | `pillow>=13.0,<14` |
+| 3. simplejwt renueva tokens de cuentas desactivadas (S3) | **Corregido** | `djangorestframework-simplejwt>=5.5.1,<5.6`; prueba de regresión en `apps/core/tests/test_token_api.py` |
+| 4. Claves de ejemplo de 31 bytes (S3) | **Corregido** | En `.env.example` y el CI. Cada integrante debe alargar la de su `.env` local |
+| 7. Claims del token sin prueba (S3) | **Corregido** | `apps/core/tests/test_token_api.py` |
+| 8. Archivos de más en la imagen de producción (S3) | **Corregido** | `.dockerignore` |
+
+Siguen abiertos los S3 5, 6, 9, 10 y 12 (11 son falsos positivos).
+
 ## Verificaciones automáticas
 
 | Verificación | Resultado |
