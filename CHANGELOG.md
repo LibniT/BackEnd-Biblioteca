@@ -1,0 +1,62 @@
+# Changelog
+
+Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones con [SemVer](https://semver.org/lang/es/).
+
+## [1.0.0] - 2026-11-01
+
+Primera versión entregable del backend del Sistema de Gestión de Servicios de la Biblioteca (Universidad Popular del Cesar). API REST bajo `/api/v1/`, documentada en `/api/docs/` y en [`docs/schema.yml`](docs/schema.yml) (160 operaciones).
+
+### Historias de usuario por módulo
+
+| Módulo | HU | Qué ofrece | Iteración |
+|---|---|---|---|
+| portal | HU-01 | Servicios del portal agrupados por categoría | 1 |
+| portal | HU-02 | Acceso al catálogo Koha (OPAC) con aviso si no responde | 1 |
+| portal | HU-03 | Recursos académicos externos | 2 |
+| portal | HU-04 | Avisos, noticias y páginas informativas: publicar, ocultar y ordenar | 1 |
+| portal | HU-11 | Guía de autoarchivo y estado del Repositorio Institucional | 4 |
+| core | HU-05 | **Parcial**: login con correo y contraseña (JWT). Falta el inicio de sesión con la cuenta institucional | 2 |
+| core | HU-06 | Ver y actualizar mi perfil | 1 |
+| core | HU-07 | Roles y permisos: asignar, retirar y consultar | 1 |
+| core | HU-08 | «Mis solicitudes»: estado e historial de las solicitudes de todos los servicios | 4 |
+| trainings | HU-09 | Líneas de formación: crear, editar, activar y desactivar | 4 |
+| trainings | HU-10 | Solicitar una capacitación en día hábil | 1 y 4 |
+| trainings | HU-12 | Gestión de solicitudes de capacitación: aprobar, rechazar, proponer fecha, asignar y cerrar | 4 |
+| advisories | HU-13 | Temas, jornadas y excepciones de asesoría | 3 |
+| advisories | HU-14 | Agendar, cancelar y reprogramar una asesoría | 3 |
+| advisories | HU-15 | Agenda del facilitador y resultado de la cita | 3 |
+| spaces | HU-16 | Catálogo de espacios | 2 |
+| spaces | HU-17 | Disponibilidad de un espacio por semana o mes | 2 |
+| spaces | HU-18 | Reservar un espacio con control de aforo y cruces | 3 |
+| spaces | HU-19 | Bandeja del personal para reservas | 3 |
+| spaces | HU-20 | Bloqueos institucionales con aviso de reservas afectadas | 3 |
+| tablets | HU-21 | Inventario de tablets | 3 |
+| tablets | HU-22 | Solicitar una tablet por franja | 3 |
+| tablets | HU-23 | Entrega y devolución de la tablet | 3 |
+| tablets | HU-24 | Novedades y préstamos vencidos | 3 |
+| statistics | HU-25 | Registro estadístico automático de cada servicio | 4 |
+| statistics | HU-26 | Indicadores con filtros y exportación a Excel y CSV | 4 |
+| notifications | HU-27 | Correos automáticos con reintentos y recordatorios | 2 |
+| system_config | HU-28 | Parámetros, festivos, horario de atención y periodos | 2 |
+
+### Agregado en la Iteración 4
+
+- `GET /api/v1/me/requests/` y `GET /api/v1/me/requests/{id}/` (HU-08).
+- `/api/v1/trainings/lines/` y `/api/v1/trainings/lines/manage/` (HU-09). El nombre de la línea es único sin importar mayúsculas.
+- `/api/v1/trainings/requests/manage/` con las acciones `approve`, `reject`, `propose-date`, `assign`, `close` y `cancel`; `accept-date`, `decline-date` y `cancel` para el solicitante (HU-12).
+- `/api/v1/portal/self-archive/` y `/api/v1/portal/self-archive/repository-status/` (HU-11).
+- `/api/v1/statistics/summary/` y `/api/v1/statistics/export/?format=xlsx|csv` (HU-26).
+- Registro estadístico al crear y al cambiar de estado cualquier solicitud, y el comando `backfill_usage` para las solicitudes anteriores (HU-25).
+- Permisos nuevos: `trainings.manage_lines`, `trainings.manage_requests` y `statistics.view_reports`.
+- Evento de correo «Solicitud finalizada» y plantillas de capacitación.
+- `config/settings_production.py`, `Dockerfile.prod` y `docker/start-prod.sh` (HTTPS, WhiteNoise y Gunicorn).
+- CI: validación del esquema OpenAPI, cobertura mínima del 80 % en `core`, `trainings` y `statistics`, y `check --deploy` con la configuración de producción.
+
+### Corregido
+
+- Las pruebas de reservas de espacios ya no fallan los fines de semana.
+
+### Pendiente
+
+- HU-05: inicio de sesión con la cuenta institucional (depende del proveedor que defina la Universidad).
+- Texto de la guía de autoarchivo y URL del Repositorio Institucional: los define la Biblioteca (quedaron marcados `[PENDIENTE]`).

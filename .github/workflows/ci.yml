@@ -53,5 +53,17 @@ jobs:
       - name: OpenAPI schema has no warnings
         run: python manage.py spectacular --validate --fail-on-warn --file /tmp/schema.yml
 
-      - name: Tests
-        run: pytest
+      - name: Tests with coverage
+        run: pytest --cov=apps --cov-report=
+
+      - name: Coverage of at least 80 % in the Iteration 4 apps
+        run: |
+          coverage report --include="apps/trainings/*" --fail-under=80
+          coverage report --include="apps/statistics/*" --fail-under=80
+          coverage report --include="apps/core/*" --fail-under=80
+
+      - name: Production settings pass the deploy checks
+        run: |
+          SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')" \
+          DJANGO_SETTINGS_MODULE=config.settings_production \
+          python manage.py check --deploy --fail-level WARNING
