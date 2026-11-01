@@ -49,7 +49,7 @@ def request_detail(user, pk) -> ServiceRequest | None:
     """One of the user's requests with its history; None if it is not theirs."""
     return (
         user_requests(user)
-        .select_related("service")
+        .select_related("service", "advisory__slot__schedule__facilitator")
         .prefetch_related(
             Prefetch("history", ServiceRequestHistory.objects.select_related("changed_by"))
         )
@@ -101,3 +101,55 @@ def _title_and_date(service_request: ServiceRequest):
 
 def _at(day: datetime.date, time: datetime.time) -> datetime.datetime:
     return timezone.make_aware(datetime.datetime.combine(day, time))
+
+
+def service_details(service_request: ServiceRequest) -> dict:
+    """What the user asked for, as shown in the detail of «Mis solicitudes» (HU-08, CA2)."""
+    try:
+        if service_request.request_type == RequestType.TRAINING:
+            training = service_request.training
+            return {
+                "training_line": training.training_line.name,
+                "modality": training.get_modality_display(),
+                "desired_date": training.desired_date,
+                "desired_time": training.desired_time,
+                "proposed_date": training.proposed_date,
+                "proposed_time": training.proposed_time,
+                "objective": training.objective,
+                "group_or_subject": training.group_or_subject,
+                "estimated_participants": training.estimated_participants,
+            }
+        if service_request.request_type == RequestType.ADVISORY:
+            appointment = service_request.advisory
+            slot = appointment.slot
+            return {
+                "topic": slot.schedule.topic.name,
+                "facilitator": slot.schedule.facilitator.get_full_name(),
+                "modality": slot.schedule.get_modality_display(),
+                "date": slot.date,
+                "start_time": slot.start_time,
+                "end_time": slot.end_time,
+                "need_description": appointment.need_description,
+            }
+        if service_request.request_type == RequestType.SPACE_RESERVATION:
+            reservation = service_request.space_reservation
+            return {
+                "space": reservation.space.name,
+                "date": reservation.date,
+                "start_time": reservation.start_time,
+                "end_time": reservation.end_time,
+                "purpose": reservation.purpose,
+                "estimated_attendees": reservation.estimated_attendees,
+            }
+        if service_request.request_type == RequestType.TABLET_LOAN:
+            loan = service_request.tablet_loan
+            return {
+                "tablet": loan.tablet.internal_code if loan.tablet_id else None,
+                "date": loan.reserved_date,
+                "start_time": loan.start_time,
+                "due_date": loan.due_date,
+                "due_time": loan.due_time,
+            }
+    except ObjectDoesNotExist:
+        pass
+    return {}

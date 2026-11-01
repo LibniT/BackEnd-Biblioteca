@@ -2,7 +2,7 @@ import re
 
 from rest_framework import serializers
 
-from .models import Permission, Role, User, UserRole
+from .models import Permission, RequestStatus, RequestType, Role, User, UserRole
 
 
 class PermissionSerializer(serializers.ModelSerializer):
@@ -170,3 +170,58 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
                 "El semestre debe ser un número (p. ej. 5) o un periodo académico (p. ej. 2026-1)."
             )
         return value
+
+
+# --- «Mis solicitudes» (HU-08) -----------------------------------------------------------
+
+
+class HistoryEntrySerializer(serializers.Serializer):
+    previous_status = serializers.CharField()
+    new_status = serializers.CharField()
+    new_status_display = serializers.CharField(source="get_new_status_display")
+    reason = serializers.CharField()
+    changed_by = serializers.SerializerMethodField()
+    created_at = serializers.DateTimeField()
+
+    def get_changed_by(self, entry) -> str | None:
+        return entry.changed_by.get_full_name() if entry.changed_by else None
+
+
+class MyRequestQuerySerializer(serializers.Serializer):
+    """Query string of GET /api/v1/me/requests/."""
+
+    status = serializers.ChoiceField(
+        choices=RequestStatus.choices,
+        required=False,
+        error_messages={
+            "invalid_choice": "Estado no válido. Usa: " + ", ".join(RequestStatus.values) + "."
+        },
+    )
+    service = serializers.ChoiceField(
+        choices=RequestType.choices,
+        required=False,
+        error_messages={
+            "invalid_choice": "Servicio no válido. Usa: " + ", ".join(RequestType.values) + "."
+        },
+    )
+
+
+class RequestSummarySerializer(serializers.Serializer):
+    """One request in «Mis solicitudes», whatever its service (RequestSummary)."""
+
+    id = serializers.IntegerField()
+    service = serializers.ChoiceField(choices=RequestType.choices)
+    service_label = serializers.CharField()
+    title = serializers.CharField()
+    status = serializers.ChoiceField(choices=RequestStatus.choices)
+    status_label = serializers.CharField(help_text="Estado en español, p. ej. «Pendiente».")
+    created_at = serializers.DateTimeField()
+    scheduled_for = serializers.DateTimeField(
+        allow_null=True, help_text="Cuándo es el servicio; null si no aplica."
+    )
+
+
+class MyRequestDetailSerializer(RequestSummarySerializer):
+    details = serializers.DictField(help_text="Datos propios del servicio solicitado.")
+    closed_at = serializers.DateTimeField(allow_null=True)
+    history = HistoryEntrySerializer(many=True)

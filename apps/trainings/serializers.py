@@ -6,6 +6,7 @@ from rest_framework.exceptions import APIException
 from rest_framework.validators import UniqueValidator
 
 from apps.core.models import RequestStatus, User
+from apps.core.serializers import HistoryEntrySerializer
 from apps.system_config.business_days import (
     int_parameter,
     is_business_day,
@@ -226,18 +227,6 @@ class ManageTrainingRequestSerializer(serializers.ModelSerializer):
     def get_requester(self, training) -> dict:
         user = training.service_request.requester
         return {"id": str(user.pk), "name": user.get_full_name(), "email": user.email}
-
-
-class HistoryEntrySerializer(serializers.Serializer):
-    previous_status = serializers.CharField()
-    new_status = serializers.CharField()
-    new_status_display = serializers.CharField(source="get_new_status_display")
-    reason = serializers.CharField()
-    changed_by = serializers.SerializerMethodField()
-    created_at = serializers.DateTimeField()
-
-    def get_changed_by(self, entry) -> str | None:
-        return entry.changed_by.get_full_name() if entry.changed_by else None
 
 
 class ManageTrainingRequestDetailSerializer(ManageTrainingRequestSerializer):
