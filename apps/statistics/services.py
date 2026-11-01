@@ -39,7 +39,27 @@ def update_usage_status(service_request: ServiceRequest) -> None:
     transaction.on_commit(lambda: _save(pk, copy_profile=False))
 
 
-def _save(service_request_id: int, *, copy_profile: bool) -> None:
+def backfill_usage() -> tuple[int, int]:
+    """Create the missing records of requests made before HU-25 (CA3).
+
+    Only requests without a record are touched, so running it again creates nothing.
+    The profile copied is the requester's current one: the old one was not kept.
+    Returns (created, failed).
+    """
+    missing = ServiceRequest.objects.filter(statistical_records__isnull=True).values_list(
+        "pk", flat=True
+    )
+    created = failed = 0
+    for pk in missing.iterator():
+        if _save(pk, copy_profile=True):
+            created += 1
+        else:
+            failed += 1
+    return created, failed
+
+
+def _save(service_request_id: int, *, copy_profile: bool) -> bool:
+    """Write the record; True if it was saved. Never raises."""
     try:
         service_request = (
             ServiceRequest.objects.select_related("requester", *DETAIL_RELATIONS)
@@ -48,7 +68,7 @@ def _save(service_request_id: int, *, copy_profile: bool) -> None:
         )
         if service_request is None:
             logger.warning("Usage record skipped: request %s does not exist.", service_request_id)
-            return
+            return False
         values = {
             "service_id": service_request.service_id,
             "request_type": service_request.request_type,
@@ -59,8 +79,10 @@ def _save(service_request_id: int, *, copy_profile: bool) -> None:
         if record is None or copy_profile:
             values |= profile_snapshot(service_request.requester)
         StatisticalRecord.objects.update_or_create(service_request=service_request, defaults=values)
+        return True
     except Exception:
         logger.exception("Could not save the usage record of request %s.", service_request_id)
+        return False
 
 
 def profile_snapshot(user) -> dict:
