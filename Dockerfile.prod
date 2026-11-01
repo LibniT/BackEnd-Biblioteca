@@ -1,0 +1,28 @@
+# Production image (Release 1.0): only the runtime dependencies, static files
+# collected at build time and Gunicorn. Development keeps using Dockerfile.
+#   docker build -f Dockerfile.prod -t backend-biblioteca:1.0.0 .
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    DJANGO_SETTINGS_MODULE=config.settings_production
+
+WORKDIR /app
+
+COPY requirements/base.txt requirements/base.txt
+RUN pip install -r requirements/base.txt
+
+COPY . .
+
+# collectstatic needs settings to load; these throwaway values exist only in this step.
+RUN SECRET_KEY=build-only DATABASE_URL=sqlite:////tmp/build.db \
+    python manage.py collectstatic --noinput
+
+RUN useradd --create-home app && chown -R app /app
+USER app
+
+EXPOSE 8000
+
+CMD ["sh", "docker/start-prod.sh"]

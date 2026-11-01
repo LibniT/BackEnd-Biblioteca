@@ -5,6 +5,8 @@ from .views import (
     HealthCheckView,
     MyAccessView,
     MyProfileView,
+    MyRequestDetailView,
+    MyRequestListView,
     PermissionListView,
     RoleListView,
     UserRoleDetailView,
@@ -27,6 +29,9 @@ urlpatterns = [
         name="user-role-detail",
     ),
     path("me/access/", MyAccessView.as_view(), name="my-access"),
+    # «Mis solicitudes» (HU-08)
+    path("me/requests/", MyRequestListView.as_view(), name="my-request-list"),
+    path("me/requests/<int:pk>/", MyRequestDetailView.as_view(), name="my-request-detail"),
     # User profile (HU-06)
     path("me/", MyProfileView.as_view(), name="my-profile"),
     # JWT (HU-05 / Sprint 2)

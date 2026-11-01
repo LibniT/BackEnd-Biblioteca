@@ -26,9 +26,11 @@ from .serializers import (
     ContentSerializer,
     ContentWriteSerializer,
     KohaOpacStatusSerializer,
+    RepositoryStatusSerializer,
     ResourceCategoryWithResourcesSerializer,
     ResourceCategoryWriteSerializer,
     ResourceListResponseSerializer,
+    SelfArchiveSerializer,
     ServiceCategoryWithServicesSerializer,
     ServiceDetailSerializer,
     ServiceListResponseSerializer,
@@ -37,6 +39,13 @@ from .serializers import (
 NO_SERVICES_MESSAGE = "En este momento no hay servicios publicados. Vuelve a consultar más tarde."
 KOHA_OPAC_UNAVAILABLE_MESSAGE = (
     "El catálogo en línea (OPAC) no está disponible temporalmente. Intenta de nuevo más tarde."
+)
+SELF_ARCHIVE_NOT_PUBLISHED_MESSAGE = (
+    "La guía de autoarchivo aún no está publicada. Consulta más tarde o comunícate con la "
+    "Biblioteca."
+)
+REPOSITORY_UNAVAILABLE_MESSAGE = (
+    "El Repositorio Institucional no está disponible en este momento. Intenta de nuevo más tarde."
 )
 INVALID_CONTENT_TYPE_MESSAGE = (
     "Tipo de contenido no válido. Usa: " + ", ".join(ContentKind.values) + "."
@@ -120,6 +129,69 @@ class KohaOpacView(APIView):
                 "url": url,
                 "available": available,
                 "message": None if available else KOHA_OPAC_UNAVAILABLE_MESSAGE,
+            }
+        )
+
+
+# --- Self-archiving (HU-11) ------------------------------------------------------------
+
+
+class SelfArchiveView(APIView):
+    """Self-archiving guide and the deposit link of the Institutional Repository (HU-11)."""
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        summary="Guía de autoarchivo",
+        description=(
+            "Procedimiento, requisitos, formatos y metadatos del autoarchivo (CA1) y la URL "
+            "del depósito del Repositorio Institucional (CA2). Si la guía no está publicada, "
+            "`guide` es null y `message` lo informa. Siempre responde 200."
+        ),
+        tags=["portal"],
+        responses=SelfArchiveSerializer,
+    )
+    def get(self, request):
+        guide = selectors.self_archive_guide()
+        return Response(
+            {
+                "guide": (
+                    {
+                        "title": guide.title,
+                        "body": guide.body,
+                        "published_at": guide.published_at,
+                        "updated_at": guide.updated_at,
+                    }
+                    if guide
+                    else None
+                ),
+                "repository_url": selectors.repository_url(),
+                "message": None if guide else SELF_ARCHIVE_NOT_PUBLISHED_MESSAGE,
+            }
+        )
+
+
+class RepositoryStatusView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        summary="Disponibilidad del Repositorio Institucional",
+        description=(
+            "Verifica si el depósito responde (resultado guardado 5 minutos). Si `available` "
+            "es true, el frontend redirige a `url` (CA2); si es false, muestra `message` (CA3). "
+            "Siempre responde 200."
+        ),
+        tags=["portal"],
+        responses=RepositoryStatusSerializer,
+    )
+    def get(self, request):
+        url = selectors.repository_url()
+        available = services.is_repository_available(url)
+        return Response(
+            {
+                "url": url,
+                "available": available,
+                "message": None if available else REPOSITORY_UNAVAILABLE_MESSAGE,
             }
         )
 

@@ -24,6 +24,7 @@ from apps.core.models import (
 )
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
+from apps.statistics.services import record_usage, update_usage_status
 from apps.system_config.business_days import is_business_day
 
 from . import selectors
@@ -86,6 +87,7 @@ def _set_status(service_request, actor, new_status, reason, *, close=False) -> N
         changed_by=actor,
         reason=reason,
     )
+    update_usage_status(service_request)
 
 
 def _loan_context(loan: TabletLoan) -> dict:
@@ -172,6 +174,7 @@ def _reserve_tablet(user, day, start_time, end_time) -> TabletLoan | None:
         conditions_accepted_at=timezone.now(),
     )
     notify(EventType.REQUEST_CREATED, user, _loan_context(loan), service_request)
+    record_usage(service_request)
     return loan
 
 

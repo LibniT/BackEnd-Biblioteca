@@ -1,6 +1,12 @@
 from django.db import connection
 from django.db.models import Prefetch, Q
-from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
+from drf_spectacular.utils import (
+    OpenApiExample,
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+    inline_serializer,
+)
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound
 from rest_framework.generics import ListAPIView
@@ -8,19 +14,24 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import rbac
+from . import rbac, requests
 from .models import Permission, Role, RolePermission, User, UserRole
 from .permissions import HasPermissionCode
 from .serializers import (
     AssignRoleSerializer,
     MyAccessSerializer,
+    MyRequestDetailSerializer,
+    MyRequestQuerySerializer,
     PermissionSerializer,
     ProfileSerializer,
     ProfileUpdateSerializer,
+    RequestSummarySerializer,
     RoleSerializer,
     UserRoleSerializer,
     UserWithRolesSerializer,
 )
+
+NO_REQUESTS_MESSAGE = "Aún no tienes solicitudes."
 
 
 class HealthCheckView(APIView):
@@ -243,3 +254,77 @@ class MyProfileView(APIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
         return Response(ProfileSerializer(user).data)
+
+
+# --- «Mis solicitudes» (HU-08) -----------------------------------------------------------
+
+
+@extend_schema(
+    summary="Mis solicitudes",
+    description=(
+        "Todas las solicitudes del usuario (capacitaciones, asesorías, reservas de espacio y "
+        "préstamos de tablet), la más reciente primero, con su estado (CA1). Filtros: "
+        "`status` y `service`. Sin solicitudes responde 200 con `results` vacío y `message` "
+        "(CA3)."
+    ),
+    parameters=[MyRequestQuerySerializer],
+    examples=[
+        OpenApiExample(
+            "Sin solicitudes",
+            value={
+                "count": 0,
+                "next": None,
+                "previous": None,
+                "results": [],
+                "message": NO_REQUESTS_MESSAGE,
+            },
+            response_only=True,
+        )
+    ],
+    tags=["requests"],
+)
+class MyRequestListView(ListAPIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = RequestSummarySerializer
+
+    def get_queryset(self):
+        query = MyRequestQuerySerializer(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        return requests.user_requests(self.request.user, **query.validated_data)
+
+    def list(self, request, *args, **kwargs):
+        page = self.paginate_queryset(self.get_queryset())
+        summaries = [requests.summarize(service_request) for service_request in page]
+        response = self.get_paginated_response(RequestSummarySerializer(summaries, many=True).data)
+        if response.data["count"] == 0:
+            response.data["message"] = NO_REQUESTS_MESSAGE
+        return response
+
+
+class MyRequestDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Detalle de una de mis solicitudes",
+        description=(
+            "Datos de la solicitud y su historial de estados (CA2). Una solicitud de otra "
+            "persona o inexistente responde 404."
+        ),
+        responses={
+            200: MyRequestDetailSerializer,
+            404: OpenApiResponse(description="No existe o no es del usuario."),
+        },
+        tags=["requests"],
+    )
+    def get(self, request, pk):
+        service_request = requests.request_detail(request.user, pk)
+        if service_request is None:
+            raise NotFound()
+        summary = requests.summarize(service_request)
+        data = {
+            **summary.__dict__,
+            "details": requests.service_details(service_request),
+            "closed_at": service_request.closed_at,
+            "history": service_request.history.all(),
+        }
+        return Response(MyRequestDetailSerializer(data).data)

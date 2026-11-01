@@ -12,6 +12,7 @@ from apps.notifications.services import notify
 from apps.spaces.availability import ACTIVE_REQUEST_STATUSES, _merge, get_availability
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation, SpaceStatus
 from apps.spaces.selectors import affected_reservations
+from apps.statistics.services import record_usage, update_usage_status
 
 
 def find_conflicts(space, start_dt, end_dt, exclude_id=None):
@@ -228,6 +229,7 @@ def create_space_reservation(
         },
         service_request,
     )
+    record_usage(service_request)
 
     return {
         "valid": True,
@@ -287,6 +289,7 @@ def cancel_reservation(reservation: SpaceReservation, actor, reason: str) -> Spa
             changed_by=actor,
             reason=reason,
         )
+        update_usage_status(service_request)
         notify(
             EventType.REQUEST_CANCELLED,
             service_request.requester,
@@ -371,6 +374,7 @@ def _change_status(
         changed_by=actor,
         reason=reason,
     )
+    update_usage_status(service_request)
 
 
 def approve_reservation(reservation: SpaceReservation, actor, reason: str = "") -> dict:
@@ -533,6 +537,7 @@ def modify_space_reservation(
             changed_by=actor,
             reason=f"{description} Motivo: {reason}" if reason else description,
         )
+        update_usage_status(service_request)
         notify(
             EventType.REQUEST_MODIFIED,
             service_request.requester,

@@ -155,6 +155,8 @@ SPECTACULAR_SETTINGS = {
     "ENUM_NAME_OVERRIDES": {
         "SpaceStatusEnum": "apps.spaces.models.SpaceStatus",
         "DayOfWeekEnum": "apps.core.models.DayOfWeek",
+        "RequestStatusEnum": "apps.core.models.RequestStatus",
+        "RequestTypeEnum": "apps.core.models.RequestType",
     },
 }
 
