@@ -13,6 +13,7 @@ from apps.core.models import (
 )
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation, SpaceSchedule
 from apps.spaces.services import find_conflicts, validate_reservation
+from apps.system_config.business_days import next_business_day
 
 
 @pytest.fixture
@@ -37,7 +38,8 @@ def space():
 
 @pytest.fixture
 def next_week():
-    return timezone.localdate() + timedelta(days=7)
+    # A week ahead on a weekend is not a business day, so move to the next one.
+    return next_business_day(timezone.localdate() + timedelta(days=7))
 
 
 @pytest.fixture

@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 
 from apps.core.models import RequestStatus, RequestType, ServiceRequest, User, UserType
 from apps.spaces.models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
+from apps.system_config.business_days import next_business_day
 
 pytestmark = pytest.mark.django_db
 
@@ -53,7 +54,8 @@ def space():
 
 @pytest.fixture
 def payload(space):
-    future_date = timezone.localdate() + datetime.timedelta(days=7)
+    # A week ahead on a weekend is not a business day, so move to the next one.
+    future_date = next_business_day(timezone.localdate() + datetime.timedelta(days=7))
     return {
         "space": space.id,
         "date": future_date.isoformat(),
