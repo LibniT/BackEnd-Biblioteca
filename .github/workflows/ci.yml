@@ -26,7 +26,7 @@ jobs:
           --health-retries 10
 
     env:
-      SECRET_KEY: ci-insecure-key
+      SECRET_KEY: ci-only-insecure-key-never-use-in-production-0123456789
       DEBUG: "False"
       DATABASE_URL: postgres://biblioteca:biblioteca@localhost:5432/biblioteca
 
