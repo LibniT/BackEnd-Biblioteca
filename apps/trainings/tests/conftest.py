@@ -47,7 +47,7 @@ def client_for(user):
 
 
 def make_line(name="Bases de datos académicas", **fields):
-    return TrainingLine.objects.create(name=name, **fields)
+    return TrainingLine.objects.get_or_create(name=name, defaults=fields)[0]
 
 
 def make_training(user, status=RequestStatus.PENDING, line=None, **fields):

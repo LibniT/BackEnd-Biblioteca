@@ -1,0 +1,103 @@
+"""«Mis solicitudes» (HU-08): one list for the requests of every service.
+
+The status of every request already lives in ServiceRequest with the same values
+for all services, so the list is a single query. Each service only adds a title
+and the date the service is scheduled for, read from its detail table.
+"""
+
+import datetime
+from dataclasses import dataclass
+
+from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Prefetch, QuerySet
+from django.utils import timezone
+
+from .models import RequestType, ServiceRequest, ServiceRequestHistory
+
+# Detail tables and what their titles need, joined in the same query.
+DETAIL_RELATIONS = (
+    "training__training_line",
+    "advisory__slot__schedule__topic",
+    "space_reservation__space",
+    "tablet_loan__tablet",
+)
+
+
+@dataclass(frozen=True)
+class RequestSummary:
+    id: int
+    service: str
+    service_label: str
+    title: str
+    status: str
+    status_label: str
+    created_at: datetime.datetime
+    scheduled_for: datetime.datetime | None
+
+
+def user_requests(user, *, status=None, service=None) -> QuerySet[ServiceRequest]:
+    """The user's requests, newest first, with their details joined (no N+1)."""
+    requests = ServiceRequest.objects.filter(requester=user).select_related(*DETAIL_RELATIONS)
+    if status:
+        requests = requests.filter(status=status)
+    if service:
+        requests = requests.filter(request_type=service)
+    return requests.order_by("-created_at", "-pk")
+
+
+def request_detail(user, pk) -> ServiceRequest | None:
+    """One of the user's requests with its history; None if it is not theirs."""
+    return (
+        user_requests(user)
+        .select_related("service")
+        .prefetch_related(
+            Prefetch("history", ServiceRequestHistory.objects.select_related("changed_by"))
+        )
+        .filter(pk=pk)
+        .first()
+    )
+
+
+def summarize(service_request: ServiceRequest) -> RequestSummary:
+    title, scheduled_for = _title_and_date(service_request)
+    return RequestSummary(
+        id=service_request.pk,
+        service=service_request.request_type,
+        service_label=service_request.get_request_type_display(),
+        title=title,
+        status=service_request.status,
+        status_label=service_request.get_status_display(),
+        created_at=service_request.created_at,
+        scheduled_for=scheduled_for,
+    )
+
+
+def _title_and_date(service_request: ServiceRequest):
+    label = service_request.get_request_type_display()
+    try:
+        if service_request.request_type == RequestType.TRAINING:
+            training = service_request.training
+            return (
+                f"{label}: {training.training_line.name}",
+                _at(training.desired_date, training.desired_time),
+            )
+        if service_request.request_type == RequestType.ADVISORY:
+            slot = service_request.advisory.slot
+            return f"{label}: {slot.schedule.topic.name}", _at(slot.date, slot.start_time)
+        if service_request.request_type == RequestType.SPACE_RESERVATION:
+            reservation = service_request.space_reservation
+            return (
+                f"{label}: {reservation.space.name}",
+                _at(reservation.date, reservation.start_time),
+            )
+        if service_request.request_type == RequestType.TABLET_LOAN:
+            loan = service_request.tablet_loan
+            tablet = f" {loan.tablet.internal_code}" if loan.tablet_id else ""
+            return f"{label}{tablet}", _at(loan.reserved_date, loan.start_time)
+    except ObjectDoesNotExist:
+        pass
+    return label, None
+
+
+def _at(day: datetime.date, time: datetime.time) -> datetime.datetime:
+    return timezone.make_aware(datetime.datetime.combine(day, time))
