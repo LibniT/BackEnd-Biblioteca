@@ -5,7 +5,10 @@ import datetime
 import pytest
 from django.utils import timezone
 
-from apps.core.models import Modality, RequestStatus, RequestType
+from apps.advisories.models import AdvisoryTopic
+from apps.advisories.services import book_appointment, cancel_appointment, generate_slots
+from apps.advisories.tests.conftest import make_schedule
+from apps.core.models import Modality, RequestStatus, RequestType, UserType
 from apps.spaces.models import Space, SpaceSchedule
 from apps.spaces.services import (
     approve_reservation,
@@ -93,3 +96,26 @@ class TestSpaces:
 
         start = timezone.localtime(record_of(reservation.service_request).start_datetime)
         assert start.hour == 14
+
+
+class TestAdvisories:
+    @pytest.fixture
+    def appointment(self, run, student):
+        facilitator = make_user("facilitador@unicesar.edu.co", user_type=UserType.TEACHER)
+        schedule = make_schedule(
+            AdvisoryTopic.objects.create(name="Normas APA"), facilitator, modality=Modality.VIRTUAL
+        )
+        generate_slots(schedule)
+        return run(book_appointment, schedule.slots.first(), student, "Citar mi tesis")
+
+    def test_booking_is_recorded(self, appointment):
+        record = record_of(appointment.service_request)
+        assert record.request_type == RequestType.ADVISORY
+        assert record.purpose == "Citar mi tesis"
+        assert record.modality == Modality.VIRTUAL
+        assert record.final_status == RequestStatus.APPROVED
+
+    def test_cancellation_updates_the_status(self, run, appointment, student):
+        run(cancel_appointment, appointment, student)
+
+        assert record_of(appointment.service_request).final_status == RequestStatus.CANCELLED

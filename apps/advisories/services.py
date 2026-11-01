@@ -17,6 +17,7 @@ from rest_framework.exceptions import APIException, ValidationError
 from apps.core.models import RequestStatus, RequestType, ServiceRequest, ServiceRequestHistory
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
+from apps.statistics.services import record_usage, update_usage_status
 from apps.system_config.models import Holiday
 
 from .models import (
@@ -209,6 +210,7 @@ def _set_status(service_request, actor, new_status, reason, *, close=False) -> N
         changed_by=actor,
         reason=reason,
     )
+    update_usage_status(service_request)
 
 
 @transaction.atomic
@@ -259,6 +261,7 @@ def book_slot(slot: AdvisorySlot, user, need: str, *, rescheduled_from=None):
         need_description=need,
         rescheduled_from=rescheduled_from,
     )
+    record_usage(service_request)
     if taken + 1 >= slot.capacity:
         slot.status = SlotStatus.FULL
         slot.save(update_fields=["status", "updated_at"])
