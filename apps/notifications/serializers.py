@@ -7,7 +7,7 @@ from rest_framework.validators import UniqueValidator
 
 from apps.core.models import RequestType
 
-from .models import EventType, NotificationTemplate
+from .models import EventType, Notification, NotificationTemplate
 
 BROKEN_PLACEHOLDER_MESSAGE = (
     "Las variables se escriben entre llaves, p. ej. {first_name}. Revisa que cada «{» "
@@ -129,3 +129,34 @@ class NotificationTemplateSerializer(serializers.ModelSerializer):
                 }
             )
         return attrs
+
+
+class MyNotificationSerializer(serializers.ModelSerializer):
+    """One notification in the user's bell: what was e-mailed to them, and when."""
+
+    event_label = serializers.CharField(source="get_event_type_display")
+    request_id = serializers.IntegerField(source="service_request_id", allow_null=True)
+    is_read = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Notification
+        fields = [
+            "id",
+            "event_type",
+            "event_label",
+            "subject",
+            "body",
+            "request_id",
+            "created_at",
+            "read_at",
+            "is_read",
+        ]
+
+    def get_is_read(self, notification) -> bool:
+        return notification.read_at is not None
+
+
+class MyNotificationQuerySerializer(serializers.Serializer):
+    unread = serializers.BooleanField(
+        required=False, default=False, help_text="true: solo las no leídas."
+    )

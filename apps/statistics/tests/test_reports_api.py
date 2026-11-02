@@ -19,6 +19,14 @@ SUMMARY_URL = reverse("statistics:summary")
 EXPORT_URL = reverse("statistics:export")
 DAY = datetime.date(2026, 10, 15)
 PERIOD = {"from": "2026-10-01", "to": "2026-11-30"}
+TODAY = datetime.date(2026, 11, 30)
+
+
+@pytest.fixture(autouse=True)
+def today(monkeypatch):
+    """`to` is capped at today, so the fixed dates above need a fixed today."""
+    monkeypatch.setattr(timezone, "localdate", lambda *args, **kwargs: TODAY)
+    return TODAY
 
 
 def at(day, hour, minute=0):
@@ -112,14 +120,40 @@ class TestCA1IndicatorsWithFilters:
 
         assert body["total"] == 1
 
-    def test_without_dates_uses_the_last_twelve_months(self, admin_client):
-        make_record(start_datetime=timezone.now())
-        make_record(start_datetime=timezone.now() - datetime.timedelta(days=400))
+    def test_without_dates_uses_the_twelve_calendar_months_up_to_today(self, admin_client):
+        make_record(start_datetime=at(TODAY, 8))
+        make_record(start_datetime=at(datetime.date(2025, 12, 1), 0, 0))
+        make_record(start_datetime=at(datetime.date(2025, 11, 30), 23, 59))
 
         body = admin_client.get(SUMMARY_URL).json()
 
+        assert (body["from"], body["to"]) == ("2025-12-01", "2026-11-30")
+        assert body["total"] == 2
+        assert body["by_month"]["labels"] == ["2025-12", "2026-11"]
+
+    def test_a_service_that_has_not_happened_is_not_a_use_yet(self, admin_client, today):
+        make_record(start_datetime=at(today, 9))
+        make_record(start_datetime=at(today + datetime.timedelta(days=1), 9))
+
+        body = admin_client.get(SUMMARY_URL, {"from": "2026-11-01", "to": "2026-12-31"}).json()
+
+        assert body["to"] == "2026-11-30"
         assert body["total"] == 1
-        assert body["to"] == timezone.localdate().isoformat()
+
+    def test_a_future_from_is_400(self, admin_client):
+        response = admin_client.get(SUMMARY_URL, {"from": "2026-12-01", "to": "2026-12-31"})
+
+        assert response.status_code == 400
+        assert "from" in response.json()
+
+    def test_months_across_the_new_year(self, admin_client, monkeypatch):
+        monkeypatch.setattr(timezone, "localdate", lambda *a, **k: datetime.date(2027, 1, 10))
+        make_record(start_datetime=at(datetime.date(2026, 12, 31), 23, 0))
+        make_record(start_datetime=at(datetime.date(2027, 1, 1), 0, 30))
+
+        body = admin_client.get(SUMMARY_URL, {"from": "2026-12-01"}).json()
+
+        assert body["by_month"] == {"labels": ["2026-12", "2027-01"], "values": [1, 1]}
 
     @pytest.mark.parametrize(
         ("params", "field"),

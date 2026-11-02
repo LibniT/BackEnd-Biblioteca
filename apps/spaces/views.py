@@ -35,7 +35,7 @@ from apps.core.models import RequestStatus
 from apps.core.permissions import HasPermissionCode
 
 from . import availability, selectors, services
-from .models import Space, SpaceSchedule, SpaceStatus
+from .models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
 from .serializers import (
     AffectedReservationSerializer,
     AvailabilityDaySerializer,
@@ -330,6 +330,26 @@ class SpaceScheduleDetailView(SpaceScheduleMixin, RetrieveUpdateDestroyAPIView):
     pass
 
 
+def _reservation_error_response(result: dict) -> Response:
+    """400 for capacity, schedule, past or inactive space; 409 with alternatives on a conflict.
+
+    Shared by the request (HU-18) and the staff actions (HU-19)."""
+    error_code = result.get("error_code")
+    if error_code == "SCHEDULE_CONFLICT":
+        return Response(
+            {
+                "detail": result["message"],
+                "alternative_slots": result.get("alternative_slots", []),
+                "error_code": error_code,
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
+    return Response(
+        {"detail": result.get("message", "Error desconocido"), "error_code": error_code},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
 @extend_schema(
     summary="Crea una reserva de espacio",
     description=(
@@ -358,34 +378,43 @@ class SpaceReservationCreateView(APIView):
             purpose=serializer.validated_data.get("purpose", ""),
             additional_requirements=serializer.validated_data.get("additional_requirements", ""),
         )
-        if not result.get("valid"):
-            error_code = result.get("error_code")
-            if error_code in (
-                "CAPACITY_EXCEEDED",
-                "SPACE_INACTIVE",
-                "PAST_DATE",
-                "OUT_OF_SCHEDULE",
-            ):
-                return Response(
-                    {"detail": result["message"], "error_code": error_code},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            elif error_code == "SCHEDULE_CONFLICT":
-                return Response(
-                    {
-                        "detail": result["message"],
-                        "alternative_slots": result.get("alternative_slots", []),
-                        "error_code": error_code,
-                    },
-                    status=status.HTTP_409_CONFLICT,
-                )
-            return Response(
-                {"detail": result.get("message", "Error desconocido"), "error_code": error_code},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        reservation = result.get("reservation")
-        output_serializer = SpaceReservationSerializer(reservation)
-        return Response(output_serializer.data, status=status.HTTP_201_CREATED)
+        if not result["valid"]:
+            return _reservation_error_response(result)
+        return Response(
+            SpaceReservationSerializer(result["reservation"]).data, status=status.HTTP_201_CREATED
+        )
+
+
+class SpaceReservationCancelView(APIView):
+    """The requester cancels their own reservation (HU-18)."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Cancelar mi reserva de espacio",
+        description=(
+            "`request_id` es el id de la solicitud, el mismo de «Mis solicitudes» "
+            "(`/api/v1/me/requests/`) y el `request_id` de la respuesta al reservar. Solo "
+            "reservas Pendientes o Aprobadas y antes de la hora de inicio; si no, 400. El "
+            "motivo es opcional. Queda en el historial, se libera el horario y se notifica "
+            "por correo. Una reserva de otra persona o inexistente responde 404."
+        ),
+        request=ReservationActionSerializer,
+        responses={200: SpaceReservationSerializer, 400: ReservationErrorSerializer},
+        tags=TAGS,
+    )
+    def post(self, request, request_id):
+        reservation = get_object_or_404(
+            SpaceReservation.objects.select_related("space", "service_request"),
+            service_request_id=request_id,
+            service_request__requester=request.user,
+        )
+        serializer = ReservationActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reservation = services.cancel_own_reservation(
+            reservation, request.user, serializer.validated_data["reason"]
+        )
+        return Response(SpaceReservationSerializer(reservation).data)
 
 
 # --- Reservation management (HU-19) ----------------------------------------------------
@@ -394,24 +423,6 @@ class SpaceReservationCreateView(APIView):
 class ManageReservationsMixin:
     permission_classes = [HasPermissionCode]
     required_permission = MANAGE_RESERVATIONS
-
-
-def _reservation_error_response(result: dict) -> Response:
-    """Same mapping as HU-18: 400 when the capacity is exceeded, 409 on a conflict."""
-    error_code = result.get("error_code")
-    if error_code == "SCHEDULE_CONFLICT":
-        return Response(
-            {
-                "detail": result["message"],
-                "alternative_slots": result.get("alternative_slots", []),
-                "error_code": error_code,
-            },
-            status=status.HTTP_409_CONFLICT,
-        )
-    return Response(
-        {"detail": result.get("message", "Error desconocido"), "error_code": error_code},
-        status=status.HTTP_400_BAD_REQUEST,
-    )
 
 
 def _detail_response(request, pk, status_code=status.HTTP_200_OK) -> Response:
@@ -584,7 +595,7 @@ class ReservationRejectView(ReservationActionView):
     description=(
         "Pendiente, Aprobada, En curso o con nueva fecha propuesta → Cancelada, con motivo "
         "obligatorio. Cierra la solicitud, queda en el historial y se notifica al "
-        "solicitante. Sin motivo u otro estado responde 400."
+        "solicitante. Sin motivo, otro estado o una reserva que ya terminó responde 400."
     ),
     request=ReservationActionSerializer,
     responses={200: ReservationDetailSerializer},

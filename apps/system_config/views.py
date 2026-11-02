@@ -35,6 +35,11 @@ TAGS = ["config"]
 WRITE_NOTE = " Crear, editar o eliminar requiere el permiso `system_config.manage_parameters`."
 
 
+# Reading these catalogs needs no session (PublicReadOrHasPermissionCode); without this
+# the schema would ask for a token on the GETs.
+PUBLIC_READ: list = []
+
+
 class PublicCatalogMixin:
     """Anyone reads; only users with `system_config.manage_parameters` write."""
 
@@ -82,6 +87,7 @@ IS_ACTIVE_PARAMETER = OpenApiParameter(
 
 @extend_schema_view(
     get=extend_schema(
+        auth=PUBLIC_READ,
         summary="Periodos académicos",
         description="Lista los periodos académicos, el más reciente primero." + WRITE_NOTE,
         parameters=[IS_ACTIVE_PARAMETER],
@@ -108,7 +114,7 @@ class AcademicPeriodListView(PublicCatalogMixin, ListCreateAPIView):
 
 
 @extend_schema_view(
-    get=extend_schema(summary="Detalle de un periodo académico", tags=TAGS),
+    get=extend_schema(auth=PUBLIC_READ, summary="Detalle de un periodo académico", tags=TAGS),
     put=extend_schema(summary="Editar periodo académico", tags=TAGS),
     patch=extend_schema(summary="Editar parcialmente un periodo académico", tags=TAGS),
     delete=extend_schema(summary="Eliminar periodo académico", tags=TAGS),
@@ -123,6 +129,7 @@ class AcademicPeriodDetailView(PublicCatalogMixin, RetrieveUpdateDestroyAPIView)
 
 @extend_schema_view(
     get=extend_schema(
+        auth=PUBLIC_READ,
         summary="Días festivos",
         description=(
             "Lista los festivos en orden de fecha. `?year=` filtra por año; `?from=` y `?to=` "
@@ -160,7 +167,7 @@ class HolidayListView(PublicCatalogMixin, ListCreateAPIView):
 
 
 @extend_schema_view(
-    get=extend_schema(summary="Detalle de un día festivo", tags=TAGS),
+    get=extend_schema(auth=PUBLIC_READ, summary="Detalle de un día festivo", tags=TAGS),
     put=extend_schema(summary="Editar día festivo", tags=TAGS),
     patch=extend_schema(summary="Editar parcialmente un día festivo", tags=TAGS),
     delete=extend_schema(summary="Eliminar día festivo", tags=TAGS),
@@ -175,6 +182,7 @@ class HolidayDetailView(PublicCatalogMixin, RetrieveUpdateDestroyAPIView):
 
 @extend_schema_view(
     get=extend_schema(
+        auth=PUBLIC_READ,
         summary="Horario de atención de la Biblioteca",
         description=(
             "Rangos de atención por día de la semana (0 = lunes … 6 = domingo). Mientras no "
@@ -213,7 +221,7 @@ class AttentionScheduleListView(PublicCatalogMixin, ListCreateAPIView):
 
 
 @extend_schema_view(
-    get=extend_schema(summary="Detalle de un rango de atención", tags=TAGS),
+    get=extend_schema(auth=PUBLIC_READ, summary="Detalle de un rango de atención", tags=TAGS),
     put=extend_schema(summary="Editar rango de atención", tags=TAGS),
     patch=extend_schema(summary="Editar parcialmente un rango de atención", tags=TAGS),
     delete=extend_schema(summary="Eliminar rango de atención", tags=TAGS),
