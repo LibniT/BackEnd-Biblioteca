@@ -51,6 +51,7 @@ Todo se corre **dentro del contenedor** `web`, así todos usamos las mismas vers
 docker compose up                                   # levantar (agrega -d para dejarlo en segundo plano)
 docker compose down                                 # apagar (los datos se conservan)
 docker compose down -v                              # apagar y BORRAR la base local
+docker compose logs -f jobs                         # ver los trabajos periódicos
 
 docker compose exec web python manage.py makemigrations
 docker compose exec web python manage.py migrate
@@ -60,6 +61,8 @@ docker compose exec web ruff format .               # formato
 ```
 
 Si alguien agrega una librería a `requirements/`, reconstruye la imagen con `docker compose up --build`.
+
+**Trabajos periódicos en local:** `docker compose up` también levanta el servicio `jobs`, que cada 15 minutos corre `check_overdue_loans`, `send_reminders` y `close_past_requests` (ver la sección 5). No hay que programar nada mientras el proyecto sea local; solo corren mientras los contenedores estén arriba. Para otro intervalo, agrega `JOBS_INTERVAL=<segundos>` a tu `.env`. Si tu `.env` apunta a Supabase, no lo dejes corriendo en más de un computador a la vez: usa un solo programador por base.
 
 ## 4. Base de datos: local vs. Supabase
 
@@ -100,6 +103,21 @@ Con Celery beat, crea una tarea que llame a `call_command("send_reminders")` y p
 */15 * * * * cd /ruta/al/proyecto && docker compose exec -T web python manage.py check_overdue_loans
 ```
 
+**Cierre automático de solicitudes pasadas**: `python manage.py close_past_requests` cierra lo que ya pasó, para que el personal no tenga que hacerlo a mano:
+
+| Solicitud | Cuándo | Queda | Correo |
+|---|---|---|---|
+| Reserva de espacio aprobada | al terminar | Finalizada | No |
+| Reserva de espacio pendiente | al llegar su hora de inicio (ya no se puede aprobar) | Cancelada | Sí |
+| Préstamo de tablet reservado y no recogido | al terminar su franja | Cancelado | Sí |
+| Asesoría sin resultado registrado | al terminar la cita | Finalizada; «asistió» queda vacío y el facilitador aún puede registrar el resultado real | No |
+
+El sistema queda como autor en el historial y correrlo otra vez no cambia nada. Prográmalo **cada hora**:
+
+```bash
+5 * * * * cd /ruta/al/proyecto && docker compose exec -T web python manage.py close_past_requests
+```
+
 **Parámetros de la Iteración 3** (en `config/settings.py`): `ADVISORY_CANCEL_HOURS` (horas antes de una asesoría hasta las que se puede cancelar o reprogramar, por defecto 2) y `TABLET_LOAN_SLOTS` (franjas diarias de préstamo de tablets, por defecto bloques de 2 horas de 08:00 a 18:00).
 
 **Datos de demo (Iteración 3)**: después de `migrate`, carga los usuarios, temas y tablets de demo (contraseña `Demo1234!`, solo para uso local):
@@ -120,7 +138,7 @@ docker compose exec web python manage.py loaddata fixtures/advisories_demo.json 
 Producción usa `config/settings_production.py` (HTTPS, cookies seguras, HSTS y archivos estáticos con WhiteNoise) y la imagen de `Dockerfile.prod`, que corre con Gunicorn. El contenedor aplica las migraciones al arrancar (`docker/start-prod.sh`).
 
 ```bash
-docker build -f Dockerfile.prod -t backend-biblioteca:1.0.0 .
+docker build -f Dockerfile.prod -t backend-biblioteca:1.1.0 .
 ```
 
 **Variables en el servidor** (nunca en el repo; ver el final de `.env.example`):
@@ -154,6 +172,11 @@ python manage.py backfill_usage
 |---|---|---|
 | `python manage.py send_reminders` | cada hora | recordatorios de reservas (HU-27) |
 | `python manage.py check_overdue_loans` | cada 15 minutos | préstamos de tablet vencidos (HU-24) |
+| `python manage.py close_past_requests` | cada hora | cerrar reservas, préstamos y asesorías cuyo tiempo ya pasó |
+
+**Fotos de los espacios (archivos subidos):** en desarrollo se sirven desde `/media/`. En producción no: el contenedor no guarda archivos de forma permanente y WhiteNoise solo sirve los estáticos. Antes de publicar hay que elegir dónde guardarlos (Supabase Storage o un volumen persistente servido por el proxy).
+
+**Límite de intentos de login:** 10 por minuto por IP en `/api/v1/token/` y `/api/v1/token/refresh/`. Se cuenta en la caché de cada proceso, así que con varios workers de Gunicorn el límite real se multiplica; si importa, configura `CACHES` con Redis.
 
 **Pendientes de la Biblioteca** (quedaron marcados `[PENDIENTE]`, se completan sin tocar código):
 
