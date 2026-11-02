@@ -12,6 +12,7 @@ from .views import (
     SpaceListView,
     SpaceManageDetailView,
     SpaceManageListView,
+    SpaceReservationCancelView,
     SpaceReservationCreateView,
     SpaceScheduleDetailView,
     SpaceScheduleListView,
@@ -39,6 +40,11 @@ urlpatterns = [
         name="manage-schedule-detail",
     ),
     path("reservations/", SpaceReservationCreateView.as_view(), name="reservation-create"),
+    path(
+        "reservations/<int:request_id>/cancel/",
+        SpaceReservationCancelView.as_view(),
+        name="reservation-cancel",
+    ),
     # Reservation management (HU-19)
     path("manage/reservations/", ReservationInboxView.as_view(), name="manage-reservation-list"),
     path(

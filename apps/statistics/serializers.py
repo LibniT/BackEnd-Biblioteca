@@ -6,7 +6,7 @@ from rest_framework import serializers
 from apps.core.models import Modality, RequestStatus, RequestType, UserType
 
 MAX_RANGE_DAYS = 731  # two years
-DEFAULT_RANGE_DAYS = 365
+DEFAULT_MONTHS = 12
 DATE_ERRORS = {"invalid": "La fecha no es válida. Usa el formato AAAA-MM-DD."}
 
 
@@ -22,7 +22,9 @@ def _choice(choices, label):
 class StatisticsQuerySerializer(serializers.Serializer):
     """Filters of the indicators (HU-26). The dates refer to when the service happens.
 
-    Without dates, the last 12 months. `to` includes its whole day.
+    A use is a service that already happened or started, so `to` is capped at today: a
+    reservation for later this month is not counted yet. Without `from`, the 12 calendar
+    months up to `to` (the current one included). `to` includes its whole day.
     """
 
     service = _choice(RequestType.choices, "Servicio")
@@ -39,8 +41,13 @@ class StatisticsQuerySerializer(serializers.Serializer):
         return fields
 
     def validate(self, attrs):
-        end = attrs.get("to") or timezone.localdate()
-        start = attrs.get("from") or end - datetime.timedelta(days=DEFAULT_RANGE_DAYS)
+        today = timezone.localdate()
+        end = min(attrs.get("to") or today, today)
+        start = attrs.get("from") or _months_back(end, DEFAULT_MONTHS - 1)
+        if start > today:
+            raise serializers.ValidationError(
+                {"from": ["«from» no puede ser futura: aún no hay usos que contar."]}
+            )
         if start > end:
             raise serializers.ValidationError({"to": ["«to» no puede ser anterior a «from»."]})
         if (end - start).days > MAX_RANGE_DAYS:
@@ -48,6 +55,12 @@ class StatisticsQuerySerializer(serializers.Serializer):
                 {"to": ["El rango de fechas no puede superar dos años."]}
             )
         return {**attrs, "from": start, "to": end}
+
+
+def _months_back(day: datetime.date, months: int) -> datetime.date:
+    """The first day of the month `months` months before the month of `day`."""
+    index = day.year * 12 + day.month - 1 - months
+    return datetime.date(index // 12, index % 12 + 1, 1)
 
 
 class ExportQuerySerializer(StatisticsQuerySerializer):

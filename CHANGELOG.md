@@ -2,6 +2,32 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones con [SemVer](https://semver.org/lang/es/).
 
+## [1.1.0] - 2026-11-01
+
+Auditoría del backend: lo que el frontend necesitaba para dejar los datos de demostración, cierre automático de solicitudes pasadas y mantenimiento. Detalle, decisiones y cambios para el frontend en [`docs/auditoria_backend_2026_11.md`](docs/auditoria_backend_2026_11.md).
+
+### Agregado
+
+- `POST /api/v1/spaces/reservations/{request_id}/cancel/`: el solicitante cancela su reserva de espacio (pendiente o aprobada, antes de la hora de inicio).
+- `POST /api/v1/tablets/loans/{id}/cancel/` (solicitante, antes de la franja) y `POST /api/v1/tablets/manage/loans/{id}/cancel/` (personal de préstamos, con motivo): cancelar un préstamo reservado.
+- `GET /api/v1/trainings/requests/manage/responsibles/`: responsables elegibles para una capacitación, sin exponer el listado de usuarios.
+- Campana: `GET /api/v1/notifications/me/`, `POST /api/v1/notifications/me/{id}/read/` y `POST /api/v1/notifications/me/read-all/`. Migración `notifications.0006` (columna `read_at`).
+- `GET /api/v1/me/activity/`: cambios de estado de las solicitudes del usuario.
+- Límite de 10 intentos por minuto en `/api/v1/token/` y `/api/v1/token/refresh/` (429).
+- Servicio `jobs` en `docker-compose.yml`: en local corre `check_overdue_loans`, `send_reminders` y `close_past_requests` cada 15 minutos mientras los contenedores están arriba.
+- Comando `close_past_requests` (cada hora), que cierra lo que ya pasó: la reserva de espacio aprobada que terminó → Finalizada; la reserva pendiente al llegar su hora de inicio → Cancelada (con correo); el préstamo de tablet que no se recogió en su franja → Cancelado (con correo); la asesoría sin resultado al terminar → Finalizada, con «asistió» vacío para que el facilitador aún pueda registrarla.
+
+### Cambiado
+
+- Estadísticas: un `to` posterior a hoy se recorta a hoy (un servicio que aún no ocurre no es un uso) y un `from` futuro responde 400. Sin `from`, se usan los 12 meses calendario hasta `to`, el mes en curso incluido (antes: 365 días hacia atrás, 13 meses incompletos).
+- El personal ya no puede cancelar una reserva de espacio que ya terminó (400).
+- Mantenimiento: abrir una solicitud, cambiar su estado y anotar un cambio pasan por `apps/core/services.py` (`open_request`, `change_status`, `note_change`), que dejan el historial y actualizan el registro estadístico. Se eliminaron las copias de espacios, tablets y asesorías. La vista de reservas reutiliza el mismo manejo de errores que la bandeja del personal. No cambia ninguna respuesta de la API.
+
+### Corregido
+
+- Swagger documenta `access` y `refresh` como respuesta de `/api/v1/token/`, y los GET públicos de `/api/v1/config/` ya no piden token.
+- En desarrollo se sirven los archivos subidos (`/media/`): las fotos de los espacios ya no responden 404.
+
 ## [1.0.0] - 2026-11-01
 
 Primera versión entregable del backend del Sistema de Gestión de Servicios de la Biblioteca (Universidad Popular del Cesar). API REST bajo `/api/v1/`, documentada en `/api/docs/` y en [`docs/schema.yml`](docs/schema.yml) (160 operaciones).
@@ -60,6 +86,6 @@ Primera versión entregable del backend del Sistema de Gestión de Servicios de 
 
 ### Pendiente
 
-- Observaciones menores abiertas en [`docs/informe_errores_release_1_0.md`](docs/informe_errores_release_1_0.md) (documentación de Swagger, rol «Usuario»).
+- Observaciones menores abiertas en [`docs/informe_errores_release_1_0.md`](docs/informe_errores_release_1_0.md) (rol «Usuario»).
 - HU-05: inicio de sesión con la cuenta institucional (depende del proveedor que defina la Universidad).
 - Texto de la guía de autoarchivo y URL del Repositorio Institucional: los define la Biblioteca (quedaron marcados `[PENDIENTE]`).

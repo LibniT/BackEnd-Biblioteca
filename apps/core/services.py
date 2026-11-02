@@ -1,17 +1,52 @@
-"""Shared write operations on service requests (RF-08)."""
+"""Shared write operations on service requests (RF-08).
+
+Every module opens, moves and annotates its requests through these three functions,
+so the history row and the usage record (HU-25) are never forgotten. The caller holds
+the transaction and, for an existing request, the row lock (select_for_update).
+"""
+
+import logging
+from collections import Counter
+from collections.abc import Callable, Iterable
 
 from django.utils import timezone
 
+from apps.statistics.services import record_usage, update_usage_status
+
 from .models import ServiceRequest, ServiceRequestHistory
+
+logger = logging.getLogger(__name__)
+
+
+def open_request(
+    *, requester, request_type: str, status: str, actor, reason: str, created_by=None
+) -> ServiceRequest:
+    """Create the request with its first history row and queue its usage record.
+
+    The record is written after the commit, so the module's detail row created right
+    after this call is already there. `created_by` is the staff member who registers
+    it on behalf of `requester` (RF-19).
+    """
+    service_request = ServiceRequest.objects.create(
+        requester=requester, created_by=created_by, request_type=request_type, status=status
+    )
+    ServiceRequestHistory.objects.create(
+        request=service_request,
+        previous_status="",
+        new_status=status,
+        changed_by=actor,
+        reason=reason,
+    )
+    record_usage(service_request)
+    return service_request
 
 
 def change_status(
     service_request: ServiceRequest, actor, new_status: str, reason: str = "", *, close=False
 ) -> None:
-    """Set the request's status and leave a history row with who did it and why.
-
-    `close` stamps closed_at, for final states. The caller holds the row lock
-    (select_for_update) and the transaction.
+    """Set the request's status, leave a history row with who did it and why, and
+    refresh its usage record. `close` stamps closed_at, for final states.
+    `actor` None means the system did it.
     """
     previous = service_request.status
     service_request.status = new_status
@@ -27,3 +62,38 @@ def change_status(
         changed_by=actor,
         reason=reason,
     )
+    update_usage_status(service_request)
+
+
+def note_change(service_request: ServiceRequest, actor, reason: str) -> None:
+    """A change that keeps the status (a modified reservation, a corrected record):
+    a history row with previous = new status, and the usage record refreshed."""
+    service_request.save(update_fields=["updated_at"])
+    ServiceRequestHistory.objects.create(
+        request=service_request,
+        previous_status=service_request.status,
+        new_status=service_request.status,
+        changed_by=actor,
+        reason=reason,
+    )
+    update_usage_status(service_request)
+
+
+def close_each(items: Iterable, close_one: Callable) -> tuple[Counter, int]:
+    """Run `close_one(item)` for each item of a periodic closing job.
+
+    `close_one` runs in its own transaction, re-reads the status under lock and returns
+    the new status, or None when someone changed the item meanwhile. A failure is logged
+    and the others go on. Returns (how many reached each status, failures).
+    """
+    closed, failed = Counter(), 0
+    for item in items:
+        try:
+            new_status = close_one(item)
+        except Exception:
+            logger.exception("Could not close %s %s", type(item).__name__, item.pk)
+            failed += 1
+            continue
+        if new_status:
+            closed[new_status] += 1
+    return closed, failed

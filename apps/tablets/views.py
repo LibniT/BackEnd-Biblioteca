@@ -21,6 +21,7 @@ from apps.core.permissions import HasPermissionCode
 from . import selectors, services
 from .models import IncidentType, LoanIncident, OperationalStatus, Tablet, TabletLoan
 from .serializers import (
+    CancelLoanSerializer,
     DeliverSerializer,
     IncidentQuerySerializer,
     IncidentSerializer,
@@ -158,6 +159,26 @@ class LoanListView(ListAPIView):
         return Response(LoanSerializer(loan).data, status=status.HTTP_201_CREATED)
 
 
+class LoanCancelView(APIView):
+    @extend_schema(
+        summary="Cancelar mi préstamo de tablet",
+        description=(
+            "Solo un préstamo reservado (aún no entregado) y antes de que empiece su franja; "
+            "si no, 400. El motivo es opcional. La tablet vuelve a quedar libre, queda en el "
+            "historial y se notifica por correo. Un préstamo de otra persona responde 404."
+        ),
+        request=CancelLoanSerializer,
+        responses=LoanSerializer,
+        tags=TAGS,
+    )
+    def post(self, request, pk):
+        loan = get_object_or_404(_my_loans(request.user), pk=pk)
+        data = CancelLoanSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        services.cancel_loan(loan, request.user, data.validated_data["reason"], by_requester=True)
+        return Response(LoanSerializer(_my_loans(request.user).get(pk=pk)).data)
+
+
 # --- Delivery and return (HU-23) ---------------------------------------------------------
 
 
@@ -254,6 +275,26 @@ class ReturnView(ManageLoansMixin, APIView):
             damage_description=data.validated_data.get("damage_description", ""),
             missing_accessories=data.validated_data.get("missing_accessories", ""),
         )
+        return Response(StaffLoanSerializer(_staff_loans().get(pk=pk)).data)
+
+
+class StaffLoanCancelView(ManageLoansMixin, APIView):
+    @extend_schema(
+        summary="Cancelar préstamo (personal)",
+        description=(
+            "Solo un préstamo reservado (aún no entregado), en cualquier momento: sirve "
+            "también para cerrar los que nadie recogió. Motivo obligatorio. La tablet queda "
+            "libre, queda en el historial y se notifica al usuario. Otro estado: 400."
+        ),
+        request=CancelLoanSerializer,
+        responses=StaffLoanSerializer,
+        tags=TAGS,
+    )
+    def post(self, request, pk):
+        loan = get_object_or_404(_staff_loans(), pk=pk)
+        data = CancelLoanSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        services.cancel_loan(loan, request.user, data.validated_data["reason"], by_requester=False)
         return Response(StaffLoanSerializer(_staff_loans().get(pk=pk)).data)
 
 

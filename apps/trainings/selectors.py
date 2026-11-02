@@ -1,8 +1,8 @@
 """Read queries of trainings."""
 
-from django.db.models import Prefetch, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
 
-from apps.core.models import RequestStatus, ServiceRequestHistory
+from apps.core.models import RequestStatus, ServiceRequestHistory, User
 
 from .models import TrainingLine, TrainingRequest
 
@@ -54,4 +54,21 @@ def training_with_history(queryset: QuerySet[TrainingRequest], service_request_i
         )
         .filter(service_request_id=service_request_id)
         .first()
+    )
+
+
+def eligible_responsibles(permission_code: str) -> QuerySet[User]:
+    """Active users who can be a training's responsible (HU-12, CA3).
+
+    Same rule as services._check_responsible(): user.has_perm(code), that is, an active
+    role that grants it, or an active superuser.
+    """
+    granted = Q(
+        user_roles__role__is_active=True,
+        user_roles__role__role_permissions__permission__code=permission_code,
+    )
+    return (
+        User.objects.filter(granted | Q(is_superuser=True), is_active=True)
+        .distinct()
+        .order_by("last_name", "first_name", "pk")
     )

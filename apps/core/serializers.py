@@ -187,6 +187,14 @@ class HistoryEntrySerializer(serializers.Serializer):
         return entry.changed_by.get_full_name() if entry.changed_by else None
 
 
+class ActivitySerializer(HistoryEntrySerializer):
+    """A status change of one of the user's requests («Mi actividad»)."""
+
+    request_id = serializers.IntegerField()
+    service = serializers.CharField(source="request.request_type")
+    service_label = serializers.CharField(source="request.get_request_type_display")
+
+
 class MyRequestQuerySerializer(serializers.Serializer):
     """Query string of GET /api/v1/me/requests/."""
 

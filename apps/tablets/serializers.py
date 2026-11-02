@@ -146,6 +146,15 @@ class LoanSerializer(serializers.ModelSerializer):
         ]
 
 
+class CancelLoanSerializer(serializers.Serializer):
+    reason = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        help_text="Motivo. Opcional para el usuario, obligatorio para el personal.",
+    )
+
+
 # --- Delivery and return (HU-23) ---------------------------------------------------------
 
 

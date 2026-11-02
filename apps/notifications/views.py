@@ -4,14 +4,24 @@ They are part of the general parameters, so they use the same permission:
 `system_config.manage_parameters`. Sending the e-mails is HU-27.
 """
 
-from drf_spectacular.utils import extend_schema, extend_schema_view
-from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from drf_spectacular.utils import extend_schema, extend_schema_view, inline_serializer
+from rest_framework import serializers
+from rest_framework.generics import ListAPIView, ListCreateAPIView, RetrieveUpdateDestroyAPIView
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.core.permissions import HasPermissionCode
 from apps.system_config.views import MANAGE_PARAMETERS
 
-from .models import NotificationTemplate
-from .serializers import NotificationTemplateSerializer
+from .models import Notification, NotificationTemplate
+from .serializers import (
+    MyNotificationQuerySerializer,
+    MyNotificationSerializer,
+    NotificationTemplateSerializer,
+)
 
 TAGS = ["notifications"]
 PLACEHOLDERS_NOTE = (
@@ -69,3 +79,78 @@ class NotificationTemplateListView(ManageTemplatesMixin, ListCreateAPIView):
 class NotificationTemplateDetailView(ManageTemplatesMixin, RetrieveUpdateDestroyAPIView):
     serializer_class = NotificationTemplateSerializer
     queryset = NotificationTemplate.objects.all()
+
+
+# --- The user's bell ---------------------------------------------------------------------
+# Every path works on request.user's notifications only: someone else's id answers 404.
+
+
+def _my_notifications(user):
+    return Notification.objects.filter(user=user).order_by("-created_at", "-pk")
+
+
+@extend_schema(
+    summary="Mis notificaciones (campana)",
+    description=(
+        "Los avisos que el sistema le envió al usuario (solicitud creada, aprobada, "
+        "cancelada, recordatorios, préstamos vencidos…), el más reciente primero. Paginado; "
+        "`unread_count` trae cuántas siguen sin leer. `?unread=true` lista solo esas. Solo "
+        "aparecen los eventos que tienen plantilla de correo activa."
+    ),
+    parameters=[MyNotificationQuerySerializer],
+    tags=TAGS,
+)
+class MyNotificationListView(ListAPIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = MyNotificationSerializer
+
+    def get_queryset(self):
+        query = MyNotificationQuerySerializer(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        notifications = _my_notifications(self.request.user)
+        if query.validated_data["unread"]:
+            notifications = notifications.filter(read_at=None)
+        return notifications
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        response.data["unread_count"] = _my_notifications(request.user).filter(read_at=None).count()
+        return response
+
+
+class MyNotificationReadView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Marcar una notificación como leída",
+        description="Si ya estaba leída, conserva la fecha original. Ajena o inexistente: 404.",
+        request=None,
+        responses=MyNotificationSerializer,
+        tags=TAGS,
+    )
+    def post(self, request, pk):
+        notification = get_object_or_404(_my_notifications(request.user), pk=pk)
+        if notification.read_at is None:
+            notification.read_at = timezone.now()
+            notification.save(update_fields=["read_at", "updated_at"])
+        return Response(MyNotificationSerializer(notification).data)
+
+
+class MyNotificationReadAllView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Marcar todas mis notificaciones como leídas",
+        request=None,
+        responses=inline_serializer(
+            name="ReadAllResult", fields={"updated": serializers.IntegerField()}
+        ),
+        tags=TAGS,
+    )
+    def post(self, request):
+        updated = (
+            _my_notifications(request.user)
+            .filter(read_at=None)
+            .update(read_at=timezone.now(), updated_at=timezone.now())
+        )
+        return Response({"updated": updated})

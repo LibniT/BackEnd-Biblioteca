@@ -23,6 +23,7 @@ from .serializers import (
     CloseSerializer,
     ManageTrainingRequestDetailSerializer,
     ManageTrainingRequestSerializer,
+    PersonBriefSerializer,
     ProposeDateSerializer,
     PublicTrainingLineSerializer,
     ReasonSerializer,
@@ -206,6 +207,23 @@ class TrainingInboxView(ManageRequestsMixin, ListAPIView):
         query = TrainingInboxQuerySerializer(data=self.request.query_params)
         query.is_valid(raise_exception=True)
         return selectors.training_inbox(query.validated_data)
+
+
+@extend_schema(
+    summary="Responsables elegibles para una capacitación",
+    description=(
+        "Personas que pueden ser responsables de una solicitud: usuarios activos con el "
+        "permiso de gestionar solicitudes de capacitación (CA3). Para llenar el selector "
+        "de «Asignar responsable» y «Cerrar». Solo `id` y `name`; sin paginar."
+    ),
+    tags=TAGS,
+)
+class TrainingResponsibleListView(ManageRequestsMixin, ListAPIView):
+    serializer_class = PersonBriefSerializer
+    pagination_class = None  # the staff of one area: a short list
+
+    def get_queryset(self):
+        return selectors.eligible_responsibles(services.MANAGE_REQUESTS)
 
 
 @extend_schema(

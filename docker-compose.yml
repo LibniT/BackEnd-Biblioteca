@@ -26,5 +26,16 @@ services:
       db:
         condition: service_healthy
 
+  # Periodic jobs for local use (reminders, overdue loans, closing past requests).
+  jobs:
+    build: .
+    env_file: .env
+    command: sh docker/run-jobs.sh
+    volumes:
+      - .:/app
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   postgres_data:

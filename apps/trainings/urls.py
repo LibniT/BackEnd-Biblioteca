@@ -16,6 +16,7 @@ from .views import (
     TrainingProposeDateView,
     TrainingRejectView,
     TrainingRequestListCreateView,
+    TrainingResponsibleListView,
 )
 
 MANAGE_ACTIONS = [
@@ -39,6 +40,11 @@ urlpatterns = [
     path("requests/", TrainingRequestListCreateView.as_view(), name="request-list"),
     # Management by staff (HU-12)
     path("requests/manage/", TrainingInboxView.as_view(), name="request-inbox"),
+    path(
+        "requests/manage/responsibles/",
+        TrainingResponsibleListView.as_view(),
+        name="request-responsibles",
+    ),
     path(
         "requests/manage/<int:pk>/",
         TrainingManageDetailView.as_view(),

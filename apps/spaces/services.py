@@ -3,16 +3,17 @@
 import datetime
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from apps.core.models import RequestStatus, RequestType, ServiceRequest, ServiceRequestHistory
+from apps.core.models import RequestStatus, RequestType, ServiceRequest
+from apps.core.services import change_status, close_each, note_change, open_request
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
 from apps.spaces.availability import ACTIVE_REQUEST_STATUSES, _merge, get_availability
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation, SpaceStatus
 from apps.spaces.selectors import affected_reservations
-from apps.statistics.services import record_usage, update_usage_status
 
 
 def find_conflicts(space, start_dt, end_dt, exclude_id=None):
@@ -218,11 +219,20 @@ def create_space_reservation(
         return validation
 
     initial_status = RequestStatus.PENDING if space.requires_approval else RequestStatus.APPROVED
-    service_request = ServiceRequest.objects.create(
+    reason = (
+        "Solicitud creada por el personal en nombre del usuario."
+        if created_by
+        else "Solicitud creada por el usuario."
+    )
+    if initial_status == RequestStatus.APPROVED:
+        reason += " " + AUTO_APPROVED_REASON
+    service_request = open_request(
         requester=user,
-        created_by=created_by,
         request_type=RequestType.SPACE_RESERVATION,
         status=initial_status,
+        actor=created_by or user,
+        reason=reason,
+        created_by=created_by,
     )
     reservation = SpaceReservation.objects.create(
         space=space,
@@ -234,20 +244,6 @@ def create_space_reservation(
         estimated_attendees=estimated_attendees,
         service_request=service_request,
     )
-    reason = (
-        "Solicitud creada por el personal en nombre del usuario."
-        if created_by
-        else "Solicitud creada por el usuario."
-    )
-    if initial_status == RequestStatus.APPROVED:
-        reason += " " + AUTO_APPROVED_REASON
-    ServiceRequestHistory.objects.create(
-        request=service_request,
-        previous_status="",
-        new_status=initial_status,
-        changed_by=created_by or user,
-        reason=reason,
-    )
     notify(
         (
             EventType.REQUEST_APPROVED
@@ -258,7 +254,6 @@ def create_space_reservation(
         _reservation_context(reservation, attendees=estimated_attendees),
         service_request,
     )
-    record_usage(service_request)
 
     return {
         "valid": True,
@@ -277,9 +272,25 @@ CANCELLABLE_STATUSES = (
 REASON_REQUIRED_MESSAGE = "El motivo de la cancelación es obligatorio."
 ALREADY_CANCELLED_MESSAGE = "La reserva ya está cancelada."
 NOT_CANCELLABLE_MESSAGE = "La reserva no se puede cancelar en su estado actual."
+ALREADY_ENDED_MESSAGE = "La reserva ya terminó y no se puede cancelar."
+# The requester cancels a reservation that is still waiting or confirmed, before it starts.
+OWN_CANCELLABLE_STATUSES = (RequestStatus.PENDING, RequestStatus.APPROVED)
+ALREADY_STARTED_MESSAGE = "Solo puedes cancelar la reserva antes de la hora de inicio."
+OWN_CANCEL_REASON = "Cancelada por el usuario."
 
 
-def cancel_reservation(reservation: SpaceReservation, actor, reason: str) -> SpaceReservation:
+def _local_now() -> datetime.datetime:
+    # Reservation dates and times are local and naive, like in validate_reservation().
+    return timezone.localtime().replace(tzinfo=None)
+
+
+def cancel_reservation(
+    reservation: SpaceReservation,
+    actor,
+    reason: str,
+    *,
+    statuses: tuple = CANCELLABLE_STATUSES,
+) -> SpaceReservation:
     """Cancel one space reservation (HU-19 inbox and HU-20 blocks reuse it).
 
     Moves its ServiceRequest to CANCELLED with closed_at, records the change in
@@ -288,12 +299,15 @@ def cancel_reservation(reservation: SpaceReservation, actor, reason: str) -> Spa
     changes: blocks and other reservations are left untouched.
 
     Returns the same reservation with `service_request` already updated.
-    Raises rest_framework's ValidationError (400 in a view) when `reason` is empty
-    or the current status cannot be cancelled; nothing is saved in that case.
+    Raises rest_framework's ValidationError (400 in a view) when `reason` is empty,
+    the current status is not in `statuses` or the reservation already ended (it
+    happened: cancelling it would rewrite the history); nothing is saved in that case.
     """
     reason = (reason or "").strip()
     if not reason:
         raise ValidationError({"reason": [REASON_REQUIRED_MESSAGE]})
+    if datetime.datetime.combine(reservation.date, reservation.end_time) <= _local_now():
+        raise ValidationError({"detail": [ALREADY_ENDED_MESSAGE]})
 
     with transaction.atomic():
         # Lock the request so two simultaneous cancellations cannot both pass the check.
@@ -305,20 +319,10 @@ def cancel_reservation(reservation: SpaceReservation, actor, reason: str) -> Spa
         previous_status = service_request.status
         if previous_status == RequestStatus.CANCELLED:
             raise ValidationError({"detail": [ALREADY_CANCELLED_MESSAGE]})
-        if previous_status not in CANCELLABLE_STATUSES:
+        if previous_status not in statuses:
             raise ValidationError({"detail": [NOT_CANCELLABLE_MESSAGE]})
 
-        service_request.status = RequestStatus.CANCELLED
-        service_request.closed_at = timezone.now()
-        service_request.save(update_fields=["status", "closed_at", "updated_at"])
-        ServiceRequestHistory.objects.create(
-            request=service_request,
-            previous_status=previous_status,
-            new_status=RequestStatus.CANCELLED,
-            changed_by=actor,
-            reason=reason,
-        )
-        update_usage_status(service_request)
+        change_status(service_request, actor, RequestStatus.CANCELLED, reason, close=True)
         notify(
             EventType.REQUEST_CANCELLED,
             service_request.requester,
@@ -334,6 +338,22 @@ def cancel_reservation(reservation: SpaceReservation, actor, reason: str) -> Spa
 
     reservation.service_request = service_request
     return reservation
+
+
+def cancel_own_reservation(reservation: SpaceReservation, user, reason: str = ""):
+    """The requester cancels their own pending or approved reservation before it starts.
+
+    The caller already checked that `user` is the requester (404 otherwise). The reason
+    is optional; the rest (lock, history, statistics, e-mail) is cancel_reservation().
+    """
+    if datetime.datetime.combine(reservation.date, reservation.start_time) <= _local_now():
+        raise ValidationError({"detail": [ALREADY_STARTED_MESSAGE]})
+    return cancel_reservation(
+        reservation,
+        user,
+        (reason or "").strip() or OWN_CANCEL_REASON,
+        statuses=OWN_CANCELLABLE_STATUSES,
+    )
 
 
 # --- Reservation management (HU-19) ----------------------------------------------------
@@ -386,26 +406,6 @@ def _reservation_context(reservation: SpaceReservation, **extra) -> dict:
     }
 
 
-def _change_status(
-    service_request: ServiceRequest, actor, new_status: str, reason: str, *, close: bool
-) -> None:
-    previous_status = service_request.status
-    service_request.status = new_status
-    fields = ["status", "updated_at"]
-    if close:
-        service_request.closed_at = timezone.now()
-        fields.append("closed_at")
-    service_request.save(update_fields=fields)
-    ServiceRequestHistory.objects.create(
-        request=service_request,
-        previous_status=previous_status,
-        new_status=new_status,
-        changed_by=actor,
-        reason=reason,
-    )
-    update_usage_status(service_request)
-
-
 def approve_reservation(reservation: SpaceReservation, actor, reason: str = "") -> dict:
     """Approve a pending (or rescheduled) reservation (HU-19).
 
@@ -434,7 +434,7 @@ def approve_reservation(reservation: SpaceReservation, actor, reason: str = "") 
         if not validation["valid"]:
             return validation
 
-        _change_status(service_request, actor, RequestStatus.APPROVED, reason, close=False)
+        change_status(service_request, actor, RequestStatus.APPROVED, reason)
         notify(
             EventType.REQUEST_APPROVED,
             service_request.requester,
@@ -464,7 +464,7 @@ def reject_reservation(reservation: SpaceReservation, actor, reason: str) -> Spa
         if service_request.status not in REJECTABLE_STATUSES:
             raise ValidationError({"detail": [NOT_REJECTABLE_MESSAGE]})
 
-        _change_status(service_request, actor, RequestStatus.REJECTED, reason, close=True)
+        change_status(service_request, actor, RequestStatus.REJECTED, reason, close=True)
         notify(
             EventType.REQUEST_REJECTED,
             service_request.requester,
@@ -563,15 +563,9 @@ def modify_space_reservation(
         for field, value in changes.items():
             setattr(reservation, field, value)
         reservation.save(update_fields=[*changes, "updated_at"])
-        service_request.save(update_fields=["updated_at"])
-        ServiceRequestHistory.objects.create(
-            request=service_request,
-            previous_status=service_request.status,
-            new_status=service_request.status,
-            changed_by=actor,
-            reason=f"{description} Motivo: {reason}" if reason else description,
+        note_change(
+            service_request, actor, f"{description} Motivo: {reason}" if reason else description
         )
-        update_usage_status(service_request)
         notify(
             EventType.REQUEST_MODIFIED,
             service_request.requester,
@@ -634,3 +628,60 @@ def create_space_block(
                 # cancel_reservation() runs in its own savepoint, so the block stays.
                 continue
     return block, cancelled
+
+
+# --- Automatic closing of past reservations --------------------------------------------
+
+# Approved (or in progress) and already over: the reservation happened.
+HAPPENED_STATUSES = (RequestStatus.APPROVED, RequestStatus.IN_PROGRESS)
+# Still waiting for a decision when it starts: it can no longer be approved.
+UNDECIDED_STATUSES = (RequestStatus.PENDING, RequestStatus.RESCHEDULE_PROPOSED)
+COMPLETED_REASON = "Finalizada automáticamente: la reserva ya terminó."
+EXPIRED_REASON = "Cancelada automáticamente: no se aprobó antes de la hora de inicio."
+
+
+def close_past_reservations() -> tuple[int, int, int]:
+    """Close the reservations whose time already passed.
+
+    An approved reservation that ended becomes COMPLETED (no e-mail: nothing changes
+    for the user). A pending one whose start passed can no longer be approved
+    (validate_reservation rejects past times), so it becomes CANCELLED and the user is
+    told. Each one runs in its own transaction: a failure is logged and the others go on.
+    Running it again changes nothing. Returns (completed, expired, failed).
+    """
+    now = _local_now()
+    ended = Q(date__lt=now.date()) | Q(date=now.date(), end_time__lte=now.time())
+    started = Q(date__lt=now.date()) | Q(date=now.date(), start_time__lte=now.time())
+    candidates = (
+        SpaceReservation.objects.filter(
+            Q(ended, service_request__status__in=HAPPENED_STATUSES)
+            | Q(started, service_request__status__in=UNDECIDED_STATUSES)
+        )
+        .select_related("space")
+        .order_by("pk")
+    )
+    closed, failed = close_each(
+        candidates, lambda reservation: _close_past_reservation(reservation, now)
+    )
+    return closed[RequestStatus.COMPLETED], closed[RequestStatus.CANCELLED], failed
+
+
+@transaction.atomic
+def _close_past_reservation(reservation: SpaceReservation, now: datetime.datetime) -> str | None:
+    """Close one reservation with its status read again under lock; the new status or None."""
+    service_request = _lock_request(reservation)
+    start = datetime.datetime.combine(reservation.date, reservation.start_time)
+    end = datetime.datetime.combine(reservation.date, reservation.end_time)
+    if service_request.status in HAPPENED_STATUSES and end <= now:
+        change_status(service_request, None, RequestStatus.COMPLETED, COMPLETED_REASON, close=True)
+        return RequestStatus.COMPLETED
+    if service_request.status in UNDECIDED_STATUSES and start <= now:
+        change_status(service_request, None, RequestStatus.CANCELLED, EXPIRED_REASON, close=True)
+        notify(
+            EventType.REQUEST_CANCELLED,
+            service_request.requester,
+            _reservation_context(reservation, reason=EXPIRED_REASON),
+            service_request,
+        )
+        return RequestStatus.CANCELLED
+    return None  # changed by someone else since the lookup
