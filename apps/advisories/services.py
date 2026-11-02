@@ -9,15 +9,15 @@ import datetime
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException, ValidationError
 
-from apps.core.models import RequestStatus, RequestType, ServiceRequest, ServiceRequestHistory
+from apps.core.models import RequestStatus, RequestType, ServiceRequest
+from apps.core.services import change_status, close_each, note_change, open_request
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
-from apps.statistics.services import record_usage, update_usage_status
 from apps.system_config.models import Holiday
 
 from .models import (
@@ -195,24 +195,6 @@ def _appointment_context(appointment: AdvisoryAppointment) -> dict:
     }
 
 
-def _set_status(service_request, actor, new_status, reason, *, close=False) -> None:
-    previous = service_request.status
-    service_request.status = new_status
-    fields = ["status", "updated_at"]
-    if close:
-        service_request.closed_at = timezone.now()
-        fields.append("closed_at")
-    service_request.save(update_fields=fields)
-    ServiceRequestHistory.objects.create(
-        request=service_request,
-        previous_status=previous,
-        new_status=new_status,
-        changed_by=actor,
-        reason=reason,
-    )
-    update_usage_status(service_request)
-
-
 @transaction.atomic
 def book_slot(slot: AdvisorySlot, user, need: str, *, rescheduled_from=None):
     """Book one place of `slot` for `user` (HU-14, CA1).
@@ -241,14 +223,11 @@ def book_slot(slot: AdvisorySlot, user, need: str, *, rescheduled_from=None):
     if taken >= slot.capacity:
         raise SlotTaken()
 
-    service_request = ServiceRequest.objects.create(
-        requester=user, request_type=RequestType.ADVISORY, status=BOOKED
-    )
-    ServiceRequestHistory.objects.create(
-        request=service_request,
-        previous_status="",
-        new_status=BOOKED,
-        changed_by=user,
+    service_request = open_request(
+        requester=user,
+        request_type=RequestType.ADVISORY,
+        status=BOOKED,
+        actor=user,
         reason=(
             f"Cita reprogramada desde la #{rescheduled_from.service_request_id}."
             if rescheduled_from
@@ -261,7 +240,6 @@ def book_slot(slot: AdvisorySlot, user, need: str, *, rescheduled_from=None):
         need_description=need,
         rescheduled_from=rescheduled_from,
     )
-    record_usage(service_request)
     if taken + 1 >= slot.capacity:
         slot.status = SlotStatus.FULL
         slot.save(update_fields=["status", "updated_at"])
@@ -297,7 +275,7 @@ def cancel_appointment(appointment: AdvisoryAppointment, actor, *, notify_user=T
     if slot_start(slot) - timezone.now() < datetime.timedelta(hours=hours):
         raise ValidationError({"detail": [CANCEL_TOO_LATE_MESSAGE.format(hours=hours)]})
 
-    _set_status(
+    change_status(
         service_request,
         actor,
         RequestStatus.CANCELLED,
@@ -357,16 +335,50 @@ def record_appointment(appointment: AdvisoryAppointment, actor, *, attended: boo
 
     reason = "Asistió." if attended else "No asistió."
     if service_request.status == BOOKED:
-        _set_status(service_request, actor, RequestStatus.COMPLETED, reason, close=True)
+        change_status(service_request, actor, RequestStatus.COMPLETED, reason, close=True)
     else:
-        ServiceRequestHistory.objects.create(
-            request=service_request,
-            previous_status=service_request.status,
-            new_status=service_request.status,
-            changed_by=actor,
-            reason=f"Registro corregido: {reason}",
-        )
+        note_change(service_request, actor, f"Registro corregido: {reason}")
     appointment.attended = attended
     appointment.result = result
     appointment.save(update_fields=["attended", "result", "updated_at"])
     return appointment
+
+
+# --- Automatic closing of appointments nobody recorded ---------------------------------
+
+UNRECORDED_REASON = (
+    "Finalizada automáticamente: la cita terminó y el facilitador no registró el resultado."
+)
+
+
+def close_unrecorded_appointments() -> tuple[int, int]:
+    """Close the booked appointments whose slot ended without a record.
+
+    They become COMPLETED with `attended` still empty (unknown), not CANCELLED, so the
+    facilitator can still record what really happened: record_appointment() accepts a
+    completed appointment as a correction. No e-mail: nothing changes for the user.
+    Running it again changes nothing. Returns (completed, failed).
+    """
+    now = timezone.localtime()
+    ended = Q(slot__date__lt=now.date()) | Q(slot__date=now.date(), slot__end_time__lte=now.time())
+    appointments = (
+        AdvisoryAppointment.objects.filter(ended, service_request__status=BOOKED)
+        .select_related("slot")
+        .order_by("pk")
+    )
+    closed, failed = close_each(appointments, _close_unrecorded_appointment)
+    return closed[RequestStatus.COMPLETED], failed
+
+
+@transaction.atomic
+def _close_unrecorded_appointment(appointment: AdvisoryAppointment) -> str | None:
+    service_request = ServiceRequest.objects.select_for_update().get(
+        pk=appointment.service_request_id
+    )
+    if service_request.status != BOOKED:
+        return None  # recorded or cancelled while the job was running
+    slot = appointment.slot
+    if timezone.make_aware(datetime.datetime.combine(slot.date, slot.end_time)) > timezone.now():
+        return None
+    change_status(service_request, None, RequestStatus.COMPLETED, UNRECORDED_REASON, close=True)
+    return RequestStatus.COMPLETED

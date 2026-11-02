@@ -1,6 +1,13 @@
 import pytest
+from django.core.cache import cache
 from django.db import connection
 from rest_framework.test import APIClient
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache():
+    """The login throttle counts requests in the cache; each test starts from zero."""
+    cache.clear()
 
 
 @pytest.fixture

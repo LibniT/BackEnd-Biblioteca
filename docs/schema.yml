@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: API Biblioteca CRAI UPC
-  version: 1.0.0
+  version: 1.1.0
   description: Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).
 paths:
   /api/v1/advisories/agenda/:
@@ -838,9 +838,6 @@ paths:
         description: Año, p. ej. 2026.
       tags:
       - config
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
       responses:
         '200':
           content:
@@ -890,9 +887,6 @@ paths:
         required: true
       tags:
       - config
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
       responses:
         '200':
           content:
@@ -1168,9 +1162,6 @@ paths:
           type: integer
       tags:
       - config
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
       responses:
         '200':
           content:
@@ -1221,9 +1212,6 @@ paths:
         required: true
       tags:
       - config
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
       responses:
         '200':
           content:
@@ -1339,9 +1327,6 @@ paths:
         description: 'Filtra por estado: true (activos) o false.'
       tags:
       - config
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
       responses:
         '200':
           content:
@@ -1394,9 +1379,6 @@ paths:
         required: true
       tags:
       - config
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
       responses:
         '200':
           content:
@@ -1574,6 +1556,33 @@ paths:
               schema:
                 $ref: '#/components/schemas/MyAccess'
           description: ''
+  /api/v1/me/activity/:
+    get:
+      operationId: me_activity_list
+      description: 'Cambios de estado de mis solicitudes de todos los servicios, el
+        más reciente primero: creación, aprobación, cancelación, etc., con quién lo
+        hizo y el motivo. Sale del mismo historial que el detalle de «Mis solicitudes».
+        Paginado.'
+      summary: Mi actividad
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      tags:
+      - requests
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedActivityList'
+          description: ''
   /api/v1/me/requests/:
     get:
       operationId: me_requests_list
@@ -1678,6 +1687,80 @@ paths:
           description: ''
         '404':
           description: No existe o no es del usuario.
+  /api/v1/notifications/me/:
+    get:
+      operationId: notifications_me_list
+      description: Los avisos que el sistema le envió al usuario (solicitud creada,
+        aprobada, cancelada, recordatorios, préstamos vencidos…), el más reciente
+        primero. Paginado; `unread_count` trae cuántas siguen sin leer. `?unread=true`
+        lista solo esas. Solo aparecen los eventos que tienen plantilla de correo
+        activa.
+      summary: Mis notificaciones (campana)
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - in: query
+        name: unread
+        schema:
+          type: boolean
+          default: false
+        description: 'true: solo las no leídas.'
+      tags:
+      - notifications
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedMyNotificationList'
+          description: ''
+  /api/v1/notifications/me/{id}/read/:
+    post:
+      operationId: notifications_me_read_create
+      description: 'Si ya estaba leída, conserva la fecha original. Ajena o inexistente:
+        404.'
+      summary: Marcar una notificación como leída
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - notifications
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyNotification'
+          description: ''
+  /api/v1/notifications/me/read-all/:
+    post:
+      operationId: notifications_me_read_all_create
+      summary: Marcar todas mis notificaciones como leídas
+      tags:
+      - notifications
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadAllResult'
+          description: ''
   /api/v1/notifications/templates/:
     get:
       operationId: notifications_templates_list
@@ -3432,7 +3515,8 @@ paths:
       operationId: spaces_manage_reservations_cancel_create
       description: Pendiente, Aprobada, En curso o con nueva fecha propuesta → Cancelada,
         con motivo obligatorio. Cierra la solicitud, queda en el historial y se notifica
-        al solicitante. Sin motivo u otro estado responde 400.
+        al solicitante. Sin motivo, otro estado o una reserva que ya terminó responde
+        400.
       summary: Cancelar reserva (administración)
       parameters:
       - in: path
@@ -3529,6 +3613,50 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SpaceReservation'
+          description: ''
+  /api/v1/spaces/reservations/{request_id}/cancel/:
+    post:
+      operationId: spaces_reservations_cancel_create
+      description: '`request_id` es el id de la solicitud, el mismo de «Mis solicitudes»
+        (`/api/v1/me/requests/`) y el `request_id` de la respuesta al reservar. Solo
+        reservas Pendientes o Aprobadas y antes de la hora de inicio; si no, 400.
+        El motivo es opcional. Queda en el historial, se libera el horario y se notifica
+        por correo. Una reserva de otra persona o inexistente responde 404.'
+      summary: Cancelar mi reserva de espacio
+      parameters:
+      - in: path
+        name: request_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - spaces
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservationAction'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ReservationAction'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ReservationAction'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceReservation'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationError'
           description: ''
   /api/v1/statistics/export/:
     get:
@@ -3653,11 +3781,13 @@ paths:
   /api/v1/statistics/summary/:
     get:
       operationId: statistics_summary_retrieve
-      description: Total de usos y series para graficar (`labels` y `values`) por
+      description: 'Total de usos y series para graficar (`labels` y `values`) por
         servicio, mes, tipo de usuario, programa, estado y modalidad (CA1). Las fechas
-        `from` y `to` son las del servicio, ambas incluidas; sin ellas, los últimos
-        12 meses; máximo dos años. Sin datos responde 200 con `total` 0 y `message`
-        (CA3).
+        `from` y `to` son las del servicio, ambas incluidas. Un uso es un servicio
+        que ya ocurrió o empezó: un `to` posterior a hoy se recorta a hoy (la respuesta
+        trae el `to` aplicado) y un `from` futuro responde 400. Sin `from`, los 12
+        meses calendario hasta `to`, el mes en curso incluido; máximo dos años. Sin
+        datos responde 200 con `total` 0 y `message` (CA3).'
       summary: Indicadores de uso
       parameters:
       - in: query
@@ -3880,6 +4010,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NoTablet'
+          description: ''
+  /api/v1/tablets/loans/{id}/cancel/:
+    post:
+      operationId: tablets_loans_cancel_create
+      description: Solo un préstamo reservado (aún no entregado) y antes de que empiece
+        su franja; si no, 400. El motivo es opcional. La tablet vuelve a quedar libre,
+        queda en el historial y se notifica por correo. Un préstamo de otra persona
+        responde 404.
+      summary: Cancelar mi préstamo de tablet
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - tablets
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelLoan'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CancelLoan'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CancelLoan'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
           description: ''
   /api/v1/tablets/manage/:
     get:
@@ -4104,6 +4271,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/StaffLoan'
           description: ''
+  /api/v1/tablets/manage/loans/{id}/cancel/:
+    post:
+      operationId: tablets_manage_loans_cancel_create
+      description: 'Solo un préstamo reservado (aún no entregado), en cualquier momento:
+        sirve también para cerrar los que nadie recogió. Motivo obligatorio. La tablet
+        queda libre, queda en el historial y se notifica al usuario. Otro estado:
+        400.'
+      summary: Cancelar préstamo (personal)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - tablets
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelLoan'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CancelLoan'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CancelLoan'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffLoan'
+          description: ''
   /api/v1/tablets/manage/loans/{id}/deliver/:
     post:
       operationId: tablets_manage_loans_deliver_create
@@ -4181,38 +4385,42 @@ paths:
   /api/v1/token/:
     post:
       operationId: token_create
-      description: |-
-        Takes a set of user credentials and returns an access and refresh JSON web
-        token pair to prove the authentication of those credentials.
+      description: 'Devuelve el par de tokens. Credenciales inválidas: 401; más de
+        10 intentos por minuto desde la misma IP: 429.'
+      summary: Iniciar sesión
       tags:
-      - token
+      - auth
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CustomTokenObtainPair'
+              $ref: '#/components/schemas/TokenObtainRequest'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/CustomTokenObtainPair'
+              $ref: '#/components/schemas/TokenObtainRequest'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/CustomTokenObtainPair'
+              $ref: '#/components/schemas/TokenObtainRequest'
         required: true
       responses:
         '200':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CustomTokenObtainPair'
+                $ref: '#/components/schemas/TokenPair'
           description: ''
+        '401':
+          description: Credenciales inválidas.
+        '429':
+          description: 'Demasiados intentos: espera un minuto.'
   /api/v1/token/refresh/:
     post:
       operationId: token_refresh_create
-      description: |-
-        Takes a refresh type JSON web token and returns an access type JSON web
-        token if the refresh token is valid.
+      description: Con ROTATE_REFRESH_TOKENS también devuelve un `refresh` nuevo.
+        Una cuenta desactivada recibe 401.
+      summary: Renovar el token
       tags:
-      - token
+      - auth
       requestBody:
         content:
           application/json:
@@ -4230,8 +4438,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TokenRefresh'
+                $ref: '#/components/schemas/TokenPair'
           description: ''
+        '401':
+          description: Token inválido.
+        '429':
+          description: 'Demasiados intentos: espera un minuto.'
   /api/v1/trainings/lines/:
     get:
       operationId: trainings_lines_list
@@ -4904,6 +5116,28 @@ paths:
           description: ''
         '409':
           description: La acción no es válida en el estado actual de la solicitud.
+  /api/v1/trainings/requests/manage/responsibles/:
+    get:
+      operationId: trainings_requests_manage_responsibles_list
+      description: 'Personas que pueden ser responsables de una solicitud: usuarios
+        activos con el permiso de gestionar solicitudes de capacitación (CA3). Para
+        llenar el selector de «Asignar responsable» y «Cerrar». Solo `id` y `name`;
+        sin paginar.'
+      summary: Responsables elegibles para una capacitación
+      tags:
+      - trainings
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PersonBrief'
+          description: ''
   /api/v1/users/:
     get:
       operationId: users_list
@@ -5124,6 +5358,41 @@ components:
       - name
       - updated_at
       - url
+    Activity:
+      type: object
+      description: A status change of one of the user's requests («Mi actividad»).
+      properties:
+        previous_status:
+          type: string
+        new_status:
+          type: string
+        new_status_display:
+          type: string
+        reason:
+          type: string
+        changed_by:
+          type: string
+          nullable: true
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+        request_id:
+          type: integer
+        service:
+          type: string
+        service_label:
+          type: string
+      required:
+      - changed_by
+      - created_at
+      - new_status
+      - new_status_display
+      - previous_status
+      - reason
+      - request_id
+      - service
+      - service_label
     AdvisoryException:
       type: object
       description: |-
@@ -5737,6 +6006,13 @@ components:
       - message
       - next_business_day
       - time
+    CancelLoan:
+      type: object
+      properties:
+        reason:
+          type: string
+          default: ''
+          description: Motivo. Opcional para el usuario, obligatorio para el personal.
     Close:
       type: object
       properties:
@@ -5905,18 +6181,6 @@ components:
         * `DRAFT` - Borrador
         * `PUBLISHED` - Publicado
         * `HIDDEN` - Oculto
-    CustomTokenObtainPair:
-      type: object
-      properties:
-        email:
-          type: string
-          writeOnly: true
-        password:
-          type: string
-          writeOnly: true
-      required:
-      - email
-      - password
     DataTypeEnum:
       enum:
       - STRING
@@ -6498,6 +6762,53 @@ components:
       - is_superuser
       - permissions
       - roles
+    MyNotification:
+      type: object
+      description: 'One notification in the user''s bell: what was e-mailed to them,
+        and when.'
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        event_type:
+          title: Evento
+          oneOf:
+          - $ref: '#/components/schemas/EventTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        event_label:
+          type: string
+        subject:
+          type: string
+          title: Asunto
+          maxLength: 255
+        body:
+          type: string
+          title: Cuerpo del mensaje
+        request_id:
+          type: integer
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Creado
+        read_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Leída
+          description: Cuándo la vio el usuario en la campana.
+        is_read:
+          type: boolean
+          readOnly: true
+      required:
+      - body
+      - created_at
+      - event_label
+      - id
+      - is_read
+      - request_id
+      - subject
     MyRequestDetail:
       type: object
       description: One request in «Mis solicitudes», whatever its service (RequestSummary).
@@ -6696,6 +7007,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AcademicResourceWrite'
+    PaginatedActivityList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Activity'
     PaginatedAdvisoryScheduleList:
       type: object
       required:
@@ -6926,6 +7260,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ManageTrainingRequest'
+    PaginatedMyNotificationList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/MyNotification'
     PaginatedNotificationTemplateList:
       type: object
       required:
@@ -8136,6 +8493,13 @@ components:
       required:
       - id
       - name
+    ReadAllResult:
+      type: object
+      properties:
+        updated:
+          type: integer
+      required:
+      - updated
     Reason:
       type: object
       properties:
@@ -9507,6 +9871,27 @@ components:
       - date
       - message
       - slots
+    TokenObtainRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+      required:
+      - email
+      - password
+    TokenPair:
+      type: object
+      properties:
+        access:
+          type: string
+        refresh:
+          type: string
+      required:
+      - access
+      - refresh
     TokenRefresh:
       type: object
       properties:

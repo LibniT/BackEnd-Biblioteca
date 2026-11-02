@@ -12,12 +12,15 @@ from rest_framework.exceptions import NotFound
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from . import rbac, requests
-from .models import Permission, Role, RolePermission, User, UserRole
+from .models import Permission, Role, RolePermission, ServiceRequestHistory, User, UserRole
 from .permissions import HasPermissionCode
 from .serializers import (
+    ActivitySerializer,
     AssignRoleSerializer,
     MyAccessSerializer,
     MyRequestDetailSerializer,
@@ -32,6 +35,56 @@ from .serializers import (
 )
 
 NO_REQUESTS_MESSAGE = "Aún no tienes solicitudes."
+
+
+# --- JWT (HU-05) -----------------------------------------------------------------------
+
+TOKEN_PAIR = inline_serializer(
+    name="TokenPair", fields={"access": serializers.CharField(), "refresh": serializers.CharField()}
+)
+THROTTLED_RESPONSE = OpenApiResponse(description="Demasiados intentos: espera un minuto.")
+
+
+class AuthThrottleMixin:
+    """At most DEFAULT_THROTTLE_RATES["auth"] attempts per IP, so passwords cannot be
+    guessed by brute force."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth"
+
+
+@extend_schema(
+    summary="Iniciar sesión",
+    description="Devuelve el par de tokens. Credenciales inválidas: 401; más de 10 intentos "
+    "por minuto desde la misma IP: 429.",
+    request=inline_serializer(
+        name="TokenObtainRequest",
+        fields={"email": serializers.EmailField(), "password": serializers.CharField()},
+    ),
+    responses={
+        200: TOKEN_PAIR,
+        401: OpenApiResponse(description="Credenciales inválidas."),
+        429: THROTTLED_RESPONSE,
+    },
+    tags=["auth"],
+)
+class TokenObtainView(AuthThrottleMixin, TokenObtainPairView):
+    pass
+
+
+@extend_schema(
+    summary="Renovar el token",
+    description="Con ROTATE_REFRESH_TOKENS también devuelve un `refresh` nuevo. Una cuenta "
+    "desactivada recibe 401.",
+    responses={
+        200: TOKEN_PAIR,
+        401: OpenApiResponse(description="Token inválido."),
+        429: THROTTLED_RESPONSE,
+    },
+    tags=["auth"],
+)
+class TokenRefreshThrottledView(AuthThrottleMixin, TokenRefreshView):
+    pass
 
 
 class HealthCheckView(APIView):
@@ -328,3 +381,24 @@ class MyRequestDetailView(APIView):
             "history": service_request.history.all(),
         }
         return Response(MyRequestDetailSerializer(data).data)
+
+
+@extend_schema(
+    summary="Mi actividad",
+    description=(
+        "Cambios de estado de mis solicitudes de todos los servicios, el más reciente primero: "
+        "creación, aprobación, cancelación, etc., con quién lo hizo y el motivo. Sale del "
+        "mismo historial que el detalle de «Mis solicitudes». Paginado."
+    ),
+    tags=["requests"],
+)
+class MyActivityView(ListAPIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = ActivitySerializer
+
+    def get_queryset(self):
+        return (
+            ServiceRequestHistory.objects.filter(request__requester=self.request.user)
+            .select_related("request", "changed_by")
+            .order_by("-created_at", "-pk")
+        )

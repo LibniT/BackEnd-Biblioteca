@@ -15,16 +15,10 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException, ValidationError
 
-from apps.core.models import (
-    RequestStatus,
-    RequestType,
-    ServiceRequest,
-    ServiceRequestHistory,
-    User,
-)
+from apps.core.models import RequestStatus, RequestType, ServiceRequest, User
+from apps.core.services import change_status, close_each, open_request
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
-from apps.statistics.services import record_usage, update_usage_status
 from apps.system_config.business_days import is_business_day
 
 from . import selectors
@@ -55,6 +49,10 @@ NO_REPLACEMENT_MESSAGE = (
 NOT_DELIVERED_MESSAGE = "Solo se puede recibir un préstamo entregado."
 NO_TABLET_ASSIGNED_MESSAGE = "El préstamo no tiene una tablet asignada."
 ALREADY_HAS_LOAN_MESSAGE = "Ya tienes un préstamo de tablet en esa franja."
+NOT_CANCELLABLE_MESSAGE = "Solo se puede cancelar un préstamo reservado que aún no se entregó."
+TOO_LATE_TO_CANCEL_MESSAGE = "Solo puedes cancelar el préstamo antes de que empiece la franja."
+CANCEL_REASON_REQUIRED_MESSAGE = "Indica el motivo de la cancelación."
+OWN_CANCEL_REASON = "Cancelado por el usuario."
 
 
 class NoTabletAvailable(APIException):
@@ -70,24 +68,6 @@ class NoTabletAvailable(APIException):
 
 def _aware(day: datetime.date, time: datetime.time) -> datetime.datetime:
     return timezone.make_aware(datetime.datetime.combine(day, time))
-
-
-def _set_status(service_request, actor, new_status, reason, *, close=False) -> None:
-    previous = service_request.status
-    service_request.status = new_status
-    fields = ["status", "updated_at"]
-    if close:
-        service_request.closed_at = timezone.now()
-        fields.append("closed_at")
-    service_request.save(update_fields=fields)
-    ServiceRequestHistory.objects.create(
-        request=service_request,
-        previous_status=previous,
-        new_status=new_status,
-        changed_by=actor,
-        reason=reason,
-    )
-    update_usage_status(service_request)
 
 
 def _loan_context(loan: TabletLoan) -> dict:
@@ -153,14 +133,11 @@ def _reserve_tablet(user, day, start_time, end_time) -> TabletLoan | None:
     if tablet is None:
         return None
 
-    service_request = ServiceRequest.objects.create(
-        requester=user, request_type=RequestType.TABLET_LOAN, status=RequestStatus.APPROVED
-    )
-    ServiceRequestHistory.objects.create(
-        request=service_request,
-        previous_status="",
-        new_status=RequestStatus.APPROVED,
-        changed_by=user,
+    service_request = open_request(
+        requester=user,
+        request_type=RequestType.TABLET_LOAN,
+        status=RequestStatus.APPROVED,
+        actor=user,
         reason=f"Tablet {tablet.internal_code} reservada por el usuario.",
     )
     loan = TabletLoan.objects.create(
@@ -174,7 +151,6 @@ def _reserve_tablet(user, day, start_time, end_time) -> TabletLoan | None:
         conditions_accepted_at=timezone.now(),
     )
     notify(EventType.REQUEST_CREATED, user, _loan_context(loan), service_request)
-    record_usage(service_request)
     return loan
 
 
@@ -222,7 +198,7 @@ def deliver_loan(loan: TabletLoan, actor, *, condition: str, accessories="", obs
         observations=observations,
         responsible=actor,
     )
-    _set_status(service_request, actor, RequestStatus.IN_PROGRESS, "Tablet entregada.")
+    change_status(service_request, actor, RequestStatus.IN_PROGRESS, "Tablet entregada.")
     return loan
 
 
@@ -276,7 +252,40 @@ def return_loan(
         LoanIncident(loan=loan, incident_type=kind, description=text.strip(), reported_by=actor)
         for kind, text in incidents
     )
-    _set_status(service_request, actor, RequestStatus.COMPLETED, "Tablet devuelta.", close=True)
+    change_status(service_request, actor, RequestStatus.COMPLETED, "Tablet devuelta.", close=True)
+    return loan
+
+
+@transaction.atomic
+def cancel_loan(loan: TabletLoan, actor, reason: str = "", *, by_requester: bool) -> TabletLoan:
+    """Cancel a reserved loan (APPROVED, not delivered); its tablet is free again.
+
+    The requester (`by_requester`) cancels before the block starts, with an optional
+    reason. The loans staff cancel at any time with a mandatory reason, which also
+    closes loans nobody picked up. The caller checked who may act on `loan`.
+    """
+    reason = (reason or "").strip()
+    if not by_requester and not reason:
+        raise ValidationError({"reason": [CANCEL_REASON_REQUIRED_MESSAGE]})
+    service_request = (
+        ServiceRequest.objects.select_for_update()
+        .select_related("requester")
+        .get(pk=loan.service_request_id)
+    )
+    if service_request.status != RequestStatus.APPROVED:
+        raise ValidationError({"detail": [NOT_CANCELLABLE_MESSAGE]})
+    if by_requester and _aware(loan.reserved_date, loan.start_time) <= timezone.now():
+        raise ValidationError({"detail": [TOO_LATE_TO_CANCEL_MESSAGE]})
+
+    reason = reason or OWN_CANCEL_REASON
+    change_status(service_request, actor, RequestStatus.CANCELLED, reason, close=True)
+    notify(
+        EventType.REQUEST_CANCELLED,
+        service_request.requester,
+        {**_loan_context(loan), "reason": reason},
+        service_request,
+    )
+    loan.service_request = service_request
     return loan
 
 
@@ -324,7 +333,7 @@ def _mark_overdue(loan: TabletLoan, staff: list[User]) -> bool:
     service_request = ServiceRequest.objects.select_for_update().get(pk=loan.service_request_id)
     if service_request.status != RequestStatus.IN_PROGRESS:
         return False  # returned while the command was running
-    _set_status(service_request, None, RequestStatus.OVERDUE, "Préstamo vencido.")
+    change_status(service_request, None, RequestStatus.OVERDUE, "Préstamo vencido.")
     LoanIncident.objects.create(
         loan=loan,
         incident_type=IncidentType.OVERDUE,
@@ -345,3 +354,47 @@ def _mark_overdue(loan: TabletLoan, staff: list[User]) -> bool:
     for member in staff:
         notify(EventType.LOAN_OVERDUE_STAFF, member, staff_context, service_request)
     return True
+
+
+# --- Automatic closing of loans nobody picked up ---------------------------------------
+
+NOT_PICKED_UP_REASON = "Cancelado automáticamente: la tablet no se recogió en su franja."
+
+
+def close_unclaimed_loans() -> tuple[int, int]:
+    """Cancel the reserved loans whose block ended without a delivery, and tell the user.
+
+    The tablet was already free for others after its block (overlapping_loans only
+    counts a reserved loan inside its range); this closes the request so it stops
+    showing as reserved. Running it again changes nothing. Returns (cancelled, failed).
+    """
+    now = timezone.localtime()
+    ended = Q(due_date__lt=now.date()) | Q(due_date=now.date(), due_time__lte=now.time())
+    loans = (
+        TabletLoan.objects.filter(ended, service_request__status=RequestStatus.APPROVED)
+        .select_related("tablet")
+        .order_by("pk")
+    )
+    closed, failed = close_each(loans, _close_unclaimed_loan)
+    return closed[RequestStatus.CANCELLED], failed
+
+
+@transaction.atomic
+def _close_unclaimed_loan(loan: TabletLoan) -> str | None:
+    service_request = (
+        ServiceRequest.objects.select_for_update()
+        .select_related("requester")
+        .get(pk=loan.service_request_id)
+    )
+    if service_request.status != RequestStatus.APPROVED:
+        return None  # delivered or cancelled while the job was running
+    if _aware(loan.due_date, loan.due_time) > timezone.now():
+        return None
+    change_status(service_request, None, RequestStatus.CANCELLED, NOT_PICKED_UP_REASON, close=True)
+    notify(
+        EventType.REQUEST_CANCELLED,
+        service_request.requester,
+        {**_loan_context(loan), "reason": NOT_PICKED_UP_REASON},
+        service_request,
+    )
+    return RequestStatus.CANCELLED

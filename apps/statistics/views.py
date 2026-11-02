@@ -31,8 +31,11 @@ class SummaryView(ReportsMixin, APIView):
         description=(
             "Total de usos y series para graficar (`labels` y `values`) por servicio, mes, tipo "
             "de usuario, programa, estado y modalidad (CA1). Las fechas `from` y `to` son las "
-            "del servicio, ambas incluidas; sin ellas, los últimos 12 meses; máximo dos años. "
-            "Sin datos responde 200 con `total` 0 y `message` (CA3)."
+            "del servicio, ambas incluidas. Un uso es un servicio que ya ocurrió o empezó: un "
+            "`to` posterior a hoy se recorta a hoy (la respuesta trae el `to` aplicado) y un "
+            "`from` futuro responde 400. Sin `from`, los 12 meses calendario hasta `to`, el "
+            "mes en curso incluido; máximo dos años. Sin datos responde 200 con `total` 0 y "
+            "`message` (CA3)."
         ),
         parameters=[StatisticsQuerySerializer],
         responses={200: SummarySerializer},

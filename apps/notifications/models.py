@@ -98,6 +98,9 @@ class Notification(TimeStampedModel):
     )
     sent_at = models.DateTimeField("fecha de envío", null=True, blank=True)
     error_message = models.TextField("último error", blank=True)
+    read_at = models.DateTimeField(
+        "leída", null=True, blank=True, help_text="Cuándo la vio el usuario en la campana."
+    )
 
     class Meta:
         verbose_name = "notificación"
@@ -105,6 +108,7 @@ class Notification(TimeStampedModel):
         ordering = ["-created_at"]
         indexes = [
             models.Index(fields=["status", "scheduled_for"], name="notification_queue_idx"),
+            models.Index(fields=["user", "read_at"], name="notification_user_read_idx"),
         ]
 
     def __str__(self):
