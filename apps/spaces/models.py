@@ -10,6 +10,19 @@ class SpaceStatus(models.TextChoices):
     INACTIVE = "INACTIVE", "Inactivo"
 
 
+class SpaceKind(models.TextChoices):
+    STUDY_ROOM = "STUDY_ROOM", "Sala de estudio"
+    MEETING_ROOM = "MEETING_ROOM", "Sala de reuniones"
+    MULTIMEDIA_ROOM = "MULTIMEDIA_ROOM", "Sala multimedia"
+    CUBICLE = "CUBICLE", "Cubículo"
+    LABORATORY = "LABORATORY", "Laboratorio"
+
+
+class SpaceLocation(models.TextChoices):
+    LIBRARY_FLOOR_1 = "LIBRARY_FLOOR_1", "Biblioteca piso 1"
+    LIBRARY_FLOOR_2 = "LIBRARY_FLOOR_2", "Biblioteca piso 2"
+
+
 class Space(TimeStampedModel):
     """Espacio reservable de la Biblioteca (RF-16).
 
@@ -18,6 +31,10 @@ class Space(TimeStampedModel):
 
     name = models.CharField("nombre", max_length=150, unique=True)
     description = models.TextField("descripción", blank=True)
+    kind = models.CharField("tipo", max_length=20, choices=SpaceKind.choices, blank=True)
+    location = models.CharField(
+        "ubicación", max_length=20, choices=SpaceLocation.choices, blank=True
+    )
     capacity = models.PositiveSmallIntegerField("capacidad")
     photo = models.ImageField("fotografía", upload_to="spaces/", blank=True)
     status = models.CharField(

@@ -6721,6 +6721,20 @@ components:
         * `OVERDUE` - Préstamo vencido
         * `LOSS` - Pérdida
         * `OTHER` - Otra
+    KindEnum:
+      enum:
+      - STUDY_ROOM
+      - MEETING_ROOM
+      - MULTIMEDIA_ROOM
+      - CUBICLE
+      - LABORATORY
+      type: string
+      description: |-
+        * `STUDY_ROOM` - Sala de estudio
+        * `MEETING_ROOM` - Sala de reuniones
+        * `MULTIMEDIA_ROOM` - Sala multimedia
+        * `CUBICLE` - Cubículo
+        * `LABORATORY` - Laboratorio
     KohaOpacStatus:
       type: object
       description: Shape of GET /api/v1/portal/koha-opac/ (documentation only).
@@ -6812,6 +6826,14 @@ components:
       - accept_terms
       - date
       - start_time
+    LocationEnum:
+      enum:
+      - LIBRARY_FLOOR_1
+      - LIBRARY_FLOOR_2
+      type: string
+      description: |-
+        * `LIBRARY_FLOOR_1` - Biblioteca piso 1
+        * `LIBRARY_FLOOR_2` - Biblioteca piso 2
     ManageTrainingRequest:
       type: object
       description: A row of the staff inbox. Staff see the requester's e-mail to contact
@@ -8432,6 +8454,35 @@ components:
         description:
           type: string
           title: Descripción
+        kind:
+          title: Tipo
+          description: |-
+            Tipo de espacio; vacío si no se ha definido.
+
+            * `STUDY_ROOM` - Sala de estudio
+            * `MEETING_ROOM` - Sala de reuniones
+            * `MULTIMEDIA_ROOM` - Sala multimedia
+            * `CUBICLE` - Cubículo
+            * `LABORATORY` - Laboratorio
+          oneOf:
+          - $ref: '#/components/schemas/KindEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        kind_display:
+          type: string
+          readOnly: true
+        location:
+          title: Ubicación
+          description: |-
+            Ubicación del espacio; vacío si no se ha definido.
+
+            * `LIBRARY_FLOOR_1` - Biblioteca piso 1
+            * `LIBRARY_FLOOR_2` - Biblioteca piso 2
+          oneOf:
+          - $ref: '#/components/schemas/LocationEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        location_display:
+          type: string
+          readOnly: true
         capacity:
           type: integer
           maximum: 32767
@@ -8696,6 +8747,22 @@ components:
         description:
           type: string
           title: Descripción
+        kind:
+          title: Tipo
+          oneOf:
+          - $ref: '#/components/schemas/KindEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        kind_display:
+          type: string
+          readOnly: true
+        location:
+          title: Ubicación
+          oneOf:
+          - $ref: '#/components/schemas/LocationEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        location_display:
+          type: string
+          readOnly: true
         capacity:
           type: integer
           maximum: 32767
@@ -8719,6 +8786,8 @@ components:
       required:
       - capacity
       - id
+      - kind_display
+      - location_display
       - name
       - schedules
     PublicSpaceListResponse:
@@ -9907,6 +9976,35 @@ components:
         description:
           type: string
           title: Descripción
+        kind:
+          title: Tipo
+          description: |-
+            Tipo de espacio; vacío si no se ha definido.
+
+            * `STUDY_ROOM` - Sala de estudio
+            * `MEETING_ROOM` - Sala de reuniones
+            * `MULTIMEDIA_ROOM` - Sala multimedia
+            * `CUBICLE` - Cubículo
+            * `LABORATORY` - Laboratorio
+          oneOf:
+          - $ref: '#/components/schemas/KindEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        kind_display:
+          type: string
+          readOnly: true
+        location:
+          title: Ubicación
+          description: |-
+            Ubicación del espacio; vacío si no se ha definido.
+
+            * `LIBRARY_FLOOR_1` - Biblioteca piso 1
+            * `LIBRARY_FLOOR_2` - Biblioteca piso 2
+          oneOf:
+          - $ref: '#/components/schemas/LocationEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        location_display:
+          type: string
+          readOnly: true
         capacity:
           type: integer
           maximum: 32767
@@ -9949,6 +10047,8 @@ components:
       - capacity
       - created_at
       - id
+      - kind_display
+      - location_display
       - name
       - schedules
       - status

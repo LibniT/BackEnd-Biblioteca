@@ -7,7 +7,15 @@ from rest_framework.validators import UniqueValidator
 
 from apps.core.models import RequestStatus, ServiceRequestHistory, User
 
-from .models import Space, SpaceBlock, SpaceReservation, SpaceSchedule, SpaceStatus
+from .models import (
+    Space,
+    SpaceBlock,
+    SpaceKind,
+    SpaceLocation,
+    SpaceReservation,
+    SpaceSchedule,
+    SpaceStatus,
+)
 
 ALLOWED_PHOTO_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
@@ -113,6 +121,8 @@ class SpaceScheduleBriefSerializer(serializers.ModelSerializer):
 class PublicSpaceSerializer(serializers.ModelSerializer):
     """A space as the public catalog shows it: only active opening hours, no admin data."""
 
+    kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    location_display = serializers.CharField(source="get_location_display", read_only=True)
     schedules = SpaceScheduleBriefSerializer(source="active_schedules", many=True, read_only=True)
 
     class Meta:
@@ -121,6 +131,10 @@ class PublicSpaceSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "description",
+            "kind",
+            "kind_display",
+            "location",
+            "location_display",
             "capacity",
             "photo",
             "requires_approval",
@@ -147,6 +161,8 @@ class SpaceWriteSerializer(serializers.ModelSerializer):
     """
 
     status_display = serializers.CharField(source="get_status_display", read_only=True)
+    kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    location_display = serializers.CharField(source="get_location_display", read_only=True)
     schedules = SpaceScheduleSerializer(many=True, read_only=True)
 
     class Meta:
@@ -155,6 +171,10 @@ class SpaceWriteSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "description",
+            "kind",
+            "kind_display",
+            "location",
+            "location_display",
             "capacity",
             "photo",
             "status",
@@ -189,6 +209,20 @@ class SpaceWriteSerializer(serializers.ModelSerializer):
                     "invalid": "La capacidad debe ser un número entero.",
                     "min_value": "La capacidad debe ser de al menos 1 persona.",
                     "max_value": "La capacidad no puede ser mayor que {max_value}.",
+                },
+            },
+            "kind": {
+                "help_text": "Tipo de espacio; vacío si no se ha definido.",
+                "error_messages": {
+                    "invalid_choice": "Tipo no válido. Usa: " + ", ".join(SpaceKind.values) + "."
+                },
+            },
+            "location": {
+                "help_text": "Ubicación del espacio; vacío si no se ha definido.",
+                "error_messages": {
+                    "invalid_choice": "Ubicación no válida. Usa: "
+                    + ", ".join(SpaceLocation.values)
+                    + "."
                 },
             },
             "photo": {

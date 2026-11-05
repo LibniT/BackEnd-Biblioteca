@@ -12,6 +12,7 @@ Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_p
 - `search` en `GET /api/v1/notifications/templates/` (nombre, asunto, cuerpo y nombre del evento o del servicio) y en `GET /api/v1/advisories/manage/topics/` (nombre), para que el buscador de esas pantallas pagine en el servidor.
 - HU-20 · `GET /api/v1/spaces/blocks/`: bloqueos vigentes, paginados, filtrables por `space`, `date_from` y `date_to` (aparece todo bloqueo con algún día en el rango). Mismo permiso que crear bloqueos (`spaces.manage_reservations`).
 - HU-20 · `POST /api/v1/spaces/blocks/{id}/cancel/` con `reason` obligatorio: quita el bloqueo sin borrarlo (queda con `cancelled_at`, `cancel_reason` y `cancelled_by` para la auditoría) y sus franjas vuelven a estar disponibles. Las reservas que canceló al crearse no se restauran. 400 si ya estaba cancelado o ya terminó. Migración `spaces.0004`.
+- HU-16 · Tipo (`kind`: `STUDY_ROOM`, `MEETING_ROOM`, `MULTIMEDIA_ROOM`, `CUBICLE`, `LABORATORY`) y ubicación (`location`: `LIBRARY_FLOOR_1`, `LIBRARY_FLOOR_2`) del espacio, opcionales, con `kind_display` y `location_display`. Se editan en `/api/v1/spaces/manage/` y los ve el público en `/api/v1/spaces/`. Migración `spaces.0005`; `spaces.0006` copia los valores que el portal guardaba en el parámetro `space-catalog` (acepta códigos o nombres en español), que ya se puede borrar.
 
 ### Corregido
 

@@ -10,8 +10,8 @@ class SpaceScheduleInline(admin.TabularInline):
 
 @admin.register(Space)
 class SpaceAdmin(admin.ModelAdmin):
-    list_display = ["name", "capacity", "status", "requires_approval"]
-    list_filter = ["status", "requires_approval"]
+    list_display = ["name", "kind", "location", "capacity", "status", "requires_approval"]
+    list_filter = ["status", "kind", "location", "requires_approval"]
     search_fields = ["name"]
     inlines = [SpaceScheduleInline]
 
