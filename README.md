@@ -271,6 +271,7 @@ docs/                plan de la iteración, esquema OpenAPI y aceptación del Re
 - Por defecto todo endpoint exige sesión iniciada. Un endpoint público debe declarar `permission_classes = [AllowAny]`.
 - Las pruebas van en `apps/<modulo>/tests/test_*.py`. `pytest -p randomly` las corre en orden aleatorio.
 - Los cambios de estado de una solicitud pasan por la función de servicio de su módulo, que deja el historial y actualiza el registro estadístico (HU-25).
+- **Paginación** (`config/pagination.py`): las listas responden `{count, next, previous, results}` con 20 por página. El cliente elige el tamaño con `?page_size=` (máximo 100) y la página con `?page=`. La web pide `?page=N&page_size=10` y calcula las páginas con `count`; el móvil hace scroll infinito siguiendo `next` hasta que sea `null`. Los filtros y `search` van en la misma query, para que el buscador vea todos los registros y no solo la página cargada. Las listas cortas (horarios, catálogos, servicios, recursos y espacios públicos) devuelven un arreglo sin paginar. Una lista paginada debe ordenar con desempate por `pk`, para que ningún registro se repita o se salte entre páginas.
 
 ## 10. Configuración del repo en GitHub (una sola vez, la hace el dueño)
 

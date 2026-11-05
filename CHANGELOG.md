@@ -2,6 +2,19 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones con [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_plan.md).
+
+### Agregado
+
+- Paginación para la web y el móvil: todas las listas paginadas aceptan `?page_size=` (por defecto 20, máximo 100). Ver la convención en el README.
+- `search` en `GET /api/v1/notifications/templates/` (nombre, asunto, cuerpo y nombre del evento o del servicio) y en `GET /api/v1/advisories/manage/topics/` (nombre), para que el buscador de esas pantallas pagine en el servidor.
+
+### Corregido
+
+- Orden con desempate por `pk` en usuarios, mis asesorías, mis capacitaciones y periodos académicos: con nombres o fechas repetidas, un registro ya no puede repetirse o saltarse al cambiar de página.
+
 ## [1.1.0] - 2026-11-01
 
 Auditoría del backend: lo que el frontend necesitaba para dejar los datos de demostración, cierre automático de solicitudes pasadas y mantenimiento. Detalle, decisiones y cambios para el frontend en [`docs/auditoria_backend_2026_11.md`](docs/auditoria_backend_2026_11.md).

@@ -141,8 +141,7 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
-    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
-    "PAGE_SIZE": 20,
+    "DEFAULT_PAGINATION_CLASS": "config.pagination.StandardPagination",
     # Only the views that set throttle_scope are limited (login and token refresh).
     # shortcut: the default cache lives in each process, so with N Gunicorn workers the
     # real limit is N times this; point CACHES at Redis if that matters.

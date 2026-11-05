@@ -178,7 +178,7 @@ class UserSearchView(ListAPIView):
     serializer_class = UserWithRolesSerializer
 
     def get_queryset(self):
-        queryset = _users_with_roles().order_by("last_name", "first_name")
+        queryset = _users_with_roles().order_by("last_name", "first_name", "pk")
         term = self.request.query_params.get("search", "").strip()
         if term:
             queryset = queryset.filter(

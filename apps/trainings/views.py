@@ -68,7 +68,7 @@ class TrainingRequestListCreateView(ListCreateAPIView):
         return (
             TrainingRequest.objects.filter(service_request__requester=self.request.user)
             .select_related("service_request", "training_line")
-            .order_by("-service_request__created_at")
+            .order_by("-service_request__created_at", "-pk")
         )
 
     def get_serializer_class(self):

@@ -105,6 +105,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - advisories
       security:
@@ -217,6 +223,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -568,6 +580,17 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Texto a buscar en el nombre.
       tags:
       - advisories
       security:
@@ -825,6 +848,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       - in: query
         name: to
         schema:
@@ -994,6 +1023,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - config
       security:
@@ -1158,6 +1193,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       tags:
@@ -1571,6 +1612,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - requests
       security:
@@ -1596,6 +1643,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -1703,6 +1756,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       - in: query
         name: unread
         schema:
@@ -1765,6 +1824,7 @@ paths:
     get:
       operationId: notifications_templates_list
       description: Textos de las comunicaciones automáticas, por evento y servicio.
+        `search` busca en nombre, asunto, cuerpo y en el nombre del evento o del servicio.
       summary: Plantillas de correo automático (administración)
       parameters:
       - name: page
@@ -1773,6 +1833,17 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Texto a buscar.
       tags:
       - notifications
       security:
@@ -1941,6 +2012,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - rbac
       security:
@@ -1974,6 +2051,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       tags:
@@ -2046,6 +2129,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       tags:
@@ -2293,6 +2382,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - portal
       security:
@@ -2462,6 +2557,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       tags:
@@ -2735,6 +2836,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - rbac
       security:
@@ -2889,6 +2996,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -3305,6 +3418,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -3923,6 +4042,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       - in: query
         name: to
         schema:
@@ -3960,6 +4085,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       tags:
@@ -4057,6 +4188,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -4214,6 +4351,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -4476,6 +4619,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - trainings
       security:
@@ -4643,6 +4792,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       tags:
@@ -4821,6 +4976,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -5150,6 +5311,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
