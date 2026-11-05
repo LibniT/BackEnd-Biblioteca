@@ -156,8 +156,9 @@ paths:
   /api/v1/advisories/appointments/{id}/cancel/:
     post:
       operationId: advisories_appointments_cancel_create
-      description: Libera el cupo y avisa por correo. Solo hasta ADVISORY_CANCEL_HOURS
-        horas antes de la cita (por defecto 2); después responde 400 (CA3).
+      description: Libera el cupo y avisa por correo. Solo hasta las horas antes de
+        la cita que fija el parámetro general `cancel-min-hours` (por defecto 2);
+        después responde 400 (CA3).
       summary: Cancelar mi cita
       parameters:
       - in: path

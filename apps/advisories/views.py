@@ -318,8 +318,9 @@ class AppointmentCancelView(APIView):
     @extend_schema(
         summary="Cancelar mi cita",
         description=(
-            "Libera el cupo y avisa por correo. Solo hasta ADVISORY_CANCEL_HOURS horas antes "
-            "de la cita (por defecto 2); después responde 400 (CA3)."
+            "Libera el cupo y avisa por correo. Solo hasta las horas antes de la cita que "
+            "fija el parámetro general `cancel-min-hours` (por defecto 2); después responde "
+            "400 (CA3)."
         ),
         request=None,
         responses=AppointmentSerializer,
