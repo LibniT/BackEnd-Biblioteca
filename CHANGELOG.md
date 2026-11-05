@@ -10,6 +10,8 @@ Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_p
 
 - Paginación para la web y el móvil: todas las listas paginadas aceptan `?page_size=` (por defecto 20, máximo 100). Ver la convención en el README.
 - `search` en `GET /api/v1/notifications/templates/` (nombre, asunto, cuerpo y nombre del evento o del servicio) y en `GET /api/v1/advisories/manage/topics/` (nombre), para que el buscador de esas pantallas pagine en el servidor.
+- HU-20 · `GET /api/v1/spaces/blocks/`: bloqueos vigentes, paginados, filtrables por `space`, `date_from` y `date_to` (aparece todo bloqueo con algún día en el rango). Mismo permiso que crear bloqueos (`spaces.manage_reservations`).
+- HU-20 · `POST /api/v1/spaces/blocks/{id}/cancel/` con `reason` obligatorio: quita el bloqueo sin borrarlo (queda con `cancelled_at`, `cancel_reason` y `cancelled_by` para la auditoría) y sus franjas vuelven a estar disponibles. Las reservas que canceló al crearse no se restauran. 400 si ya estaba cancelado o ya terminó. Migración `spaces.0004`.
 
 ### Corregido
 

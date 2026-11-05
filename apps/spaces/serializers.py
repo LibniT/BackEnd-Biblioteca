@@ -409,16 +409,9 @@ def _active_space_field(**kwargs):
     )
 
 
-class ReservationInboxQuerySerializer(serializers.Serializer):
-    """Query string of GET /api/v1/spaces/manage/reservations/."""
+class SpacePeriodQuerySerializer(serializers.Serializer):
+    """Query string of GET /api/v1/spaces/blocks/: a space and a date range."""
 
-    status = serializers.ChoiceField(
-        choices=RequestStatus.choices,
-        required=False,
-        error_messages={
-            "invalid_choice": "Estado no válido. Usa: " + ", ".join(RequestStatus.values) + "."
-        },
-    )
     space = serializers.IntegerField(
         required=False,
         min_value=1,
@@ -429,7 +422,6 @@ class ReservationInboxQuerySerializer(serializers.Serializer):
     )
     date_from = serializers.DateField(required=False, error_messages=DATE_ERRORS)
     date_to = serializers.DateField(required=False, error_messages=DATE_ERRORS)
-    search = serializers.CharField(required=False, allow_blank=True)
 
     def validate(self, attrs):
         date_from, date_to = attrs.get("date_from"), attrs.get("date_to")
@@ -438,6 +430,19 @@ class ReservationInboxQuerySerializer(serializers.Serializer):
                 {"date_to": ["La fecha final no puede ser anterior a la fecha inicial."]}
             )
         return attrs
+
+
+class ReservationInboxQuerySerializer(SpacePeriodQuerySerializer):
+    """Query string of GET /api/v1/spaces/manage/reservations/."""
+
+    status = serializers.ChoiceField(
+        choices=RequestStatus.choices,
+        required=False,
+        error_messages={
+            "invalid_choice": "Estado no válido. Usa: " + ", ".join(RequestStatus.values) + "."
+        },
+    )
+    search = serializers.CharField(required=False, allow_blank=True)
 
 
 class RequesterSerializer(serializers.ModelSerializer):
@@ -724,12 +729,17 @@ class SpaceBlockCreateSerializer(serializers.Serializer):
 
 
 class SpaceBlockSerializer(serializers.ModelSerializer):
-    """A block just created, with the reservations it cancelled."""
+    """A block. Just created, it also lists the reservations it cancelled."""
 
     space = SpaceBriefSerializer(read_only=True)
     created_by = serializers.SerializerMethodField(help_text="Correo de quien creó el bloqueo.")
+    cancelled_by = serializers.SerializerMethodField(
+        help_text="Correo de quien quitó el bloqueo; null si sigue vigente."
+    )
     cancelled_reservations = serializers.SerializerMethodField(
-        help_text="Reservas canceladas por el bloqueo; vacío si no afectó ninguna."
+        help_text=(
+            "Reservas canceladas al crear el bloqueo; vacío si no afectó ninguna o en el listado."
+        )
     )
 
     class Meta:
@@ -744,11 +754,19 @@ class SpaceBlockSerializer(serializers.ModelSerializer):
             "reason",
             "created_by",
             "created_at",
+            "cancelled_at",
+            "cancel_reason",
+            "cancelled_by",
             "cancelled_reservations",
         ]
 
     def get_created_by(self, block) -> str | None:
         return block.created_by.email if block.created_by else None
+
+    def get_cancelled_by(self, block) -> str | None:
+        if block.cancelled_at is None or block.updated_by is None:
+            return None
+        return block.updated_by.email
 
     @extend_schema_field(AffectedReservationSerializer(many=True))
     def get_cancelled_reservations(self, block):

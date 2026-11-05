@@ -2943,6 +2943,55 @@ paths:
                 $ref: '#/components/schemas/AvailabilityResponse'
           description: ''
   /api/v1/spaces/blocks/:
+    get:
+      operationId: spaces_blocks_list
+      description: 'Bloqueos que no se han quitado, el de inicio más reciente primero.
+        Filtra por `space` (id) y por `date_from` y `date_to` (AAAA-MM-DD): aparece
+        cada bloqueo con algún día dentro de ese rango. Un filtro inválido responde
+        400.'
+      summary: Bloqueos vigentes (administración)
+      parameters:
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Desde esta fecha.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Hasta esta fecha.
+      - name: page
+        required: false
+        in: query
+        description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
+      - in: query
+        name: space
+        schema:
+          type: integer
+        description: Id del espacio.
+      tags:
+      - spaces
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSpaceBlockList'
+          description: ''
     post:
       operationId: spaces_blocks_create
       description: 'Bloquea el espacio entre `start_date` y `end_date`: los días completos
@@ -2985,6 +3034,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SpaceBlockConflict'
+          description: ''
+  /api/v1/spaces/blocks/{id}/cancel/:
+    post:
+      operationId: spaces_blocks_cancel_create
+      description: 'El bloqueo no se borra: queda cancelado con el motivo (`reason`,
+        obligatorio) y quien lo quitó, y sus franjas vuelven a estar disponibles.
+        Las reservas que canceló al crearse no se restauran. Responde 400 sin motivo,
+        si ya estaba cancelado o si ya terminó.'
+      summary: Quitar un bloqueo (administración)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - spaces
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservationAction'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ReservationAction'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ReservationAction'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceBlock'
           description: ''
   /api/v1/spaces/manage/:
     get:
@@ -7588,6 +7674,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Role'
+    PaginatedSpaceBlockList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SpaceBlock'
     PaginatedSpaceWriteList:
       type: object
       required:
@@ -9433,7 +9542,7 @@ components:
       - other_topics
     SpaceBlock:
       type: object
-      description: A block just created, with the reservations it cancelled.
+      description: A block. Just created, it also lists the reservations it cancelled.
       properties:
         id:
           type: integer
@@ -9473,13 +9582,28 @@ components:
           format: date-time
           readOnly: true
           title: Creado
+        cancelled_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Cancelado el
+        cancel_reason:
+          type: string
+          title: Motivo de la cancelación
+        cancelled_by:
+          type: string
+          nullable: true
+          readOnly: true
+          description: Correo de quien quitó el bloqueo; null si sigue vigente.
         cancelled_reservations:
           type: array
           items:
             $ref: '#/components/schemas/AffectedReservation'
           readOnly: true
-          description: Reservas canceladas por el bloqueo; vacío si no afectó ninguna.
+          description: Reservas canceladas al crear el bloqueo; vacío si no afectó
+            ninguna o en el listado.
       required:
+      - cancelled_by
       - cancelled_reservations
       - created_at
       - created_by

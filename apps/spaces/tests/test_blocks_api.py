@@ -4,6 +4,7 @@ import datetime
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.core.models import (
@@ -19,7 +20,7 @@ from apps.core.models import (
 from apps.notifications.models import EventType, Notification
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation, SpaceStatus
 from apps.spaces.selectors import affected_reservations
-from apps.spaces.services import create_space_block
+from apps.spaces.services import create_space_block, find_conflicts
 
 pytestmark = pytest.mark.django_db
 
@@ -430,3 +431,112 @@ class TestCreateSpaceBlockService:
             names = [r.service_request.requester.get_full_name() for r in reservations]
 
         assert len(names) == 10
+
+
+# --- List and cancel (HU-20) -----------------------------------------------------------
+
+
+def make_block(space, start=DAY, end=DAY, **extra):
+    return SpaceBlock.objects.create(
+        space=space, start_date=start, end_date=end, reason="Mantenimiento", **extra
+    )
+
+
+def cancel_url(block):
+    return reverse("spaces:block-cancel", args=[block.pk])
+
+
+class TestListBlocks:
+    def test_lists_blocks_in_force_with_filters(self, staff_client, space):
+        other = Space.objects.create(name="Cubículo 1", capacity=2)
+        in_range = make_block(space)
+        make_block(other)
+        make_block(
+            space,
+            start=NEXT_DAY + datetime.timedelta(days=5),
+            end=NEXT_DAY + datetime.timedelta(days=6),
+        )
+        make_block(space, cancelled_at=timezone.now())
+
+        response = staff_client.get(
+            URL, {"space": space.pk, "date_from": DAY.isoformat(), "date_to": NEXT_DAY.isoformat()}
+        )
+
+        assert response.status_code == 200
+        assert [block["id"] for block in response.json()["results"]] == [in_range.pk]
+
+    def test_a_range_that_only_touches_the_block_finds_it(self, staff_client, space):
+        block = make_block(space, start=DAY, end=NEXT_DAY)
+
+        response = staff_client.get(URL, {"date_from": NEXT_DAY.isoformat()})
+
+        assert [b["id"] for b in response.json()["results"]] == [block.pk]
+
+    def test_invalid_filter_is_400(self, staff_client):
+        response = staff_client.get(
+            URL, {"date_from": NEXT_DAY.isoformat(), "date_to": DAY.isoformat()}
+        )
+
+        assert response.status_code == 400
+        assert "date_to" in response.json()
+
+    def test_user_without_permission_gets_403(self, student):
+        assert client_for(student).get(URL).status_code == 403
+
+
+class TestCancelBlock:
+    def test_cancel_keeps_the_block_and_frees_the_time(self, staff_client, staff, space):
+        block = make_block(space, start_time=time("09:00"), end_time=time("11:00"))
+        start = datetime.datetime.combine(DAY, time("09:00"))
+        end = datetime.datetime.combine(DAY, time("10:00"))
+        assert find_conflicts(space, start, end)["blocks"] == [block]
+
+        response = staff_client.post(cancel_url(block), {"reason": "Se movió el evento"})
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["cancel_reason"] == "Se movió el evento"
+        assert body["cancelled_by"] == staff.email
+        assert body["cancelled_at"] is not None
+        assert SpaceBlock.objects.filter(pk=block.pk).exists()
+        assert find_conflicts(space, start, end)["blocks"] == []
+        assert staff_client.get(URL).json()["count"] == 0
+
+    @pytest.mark.parametrize("reason", ["", "   "])
+    def test_reason_is_required(self, staff_client, space, reason):
+        block = make_block(space)
+
+        response = staff_client.post(cancel_url(block), {"reason": reason})
+
+        assert response.status_code == 400
+        assert response.json()["reason"] == ["El motivo de la cancelación es obligatorio."]
+        block.refresh_from_db()
+        assert block.cancelled_at is None
+
+    def test_already_cancelled_is_400(self, staff_client, space):
+        block = make_block(space, cancelled_at=timezone.now(), cancel_reason="Antes")
+
+        response = staff_client.post(cancel_url(block), {"reason": "Otra vez"})
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == ["El bloqueo ya estaba cancelado."]
+
+    def test_block_that_already_ended_is_400(self, staff_client, space):
+        yesterday = timezone.localdate() - datetime.timedelta(days=1)
+        block = make_block(space, start=yesterday, end=yesterday)
+
+        response = staff_client.post(cancel_url(block), {"reason": "Tarde"})
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == ["El bloqueo ya terminó: no se puede cancelar."]
+
+    def test_unknown_block_is_404(self, staff_client):
+        assert (
+            staff_client.post("/api/v1/spaces/blocks/999999/cancel/", {"reason": "x"}).status_code
+            == 404
+        )
+
+    def test_user_without_permission_gets_403(self, student, space):
+        block = make_block(space)
+
+        assert client_for(student).post(cancel_url(block), {"reason": "x"}).status_code == 403

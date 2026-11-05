@@ -143,6 +143,14 @@ def test_full_day_block_over_a_range_of_dates(sala):
     assert days[2].slots[0].state == AVAILABLE
 
 
+def test_cancelled_block_frees_its_time(sala):
+    SpaceBlock.objects.create(
+        space=sala, start_date=MONDAY, end_date=MONDAY, reason="x", cancelled_at=timezone.now()
+    )
+
+    assert only_day(sala, MONDAY).slots[0] == Slot(t(8), t(12), AVAILABLE)
+
+
 def test_holiday_is_closed(sala):
     Holiday.objects.create(date=MONDAY, name="Día de la Raza")
 

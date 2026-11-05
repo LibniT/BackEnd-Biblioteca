@@ -102,7 +102,8 @@ class SpaceReservation(TimeStampedModel):
 class SpaceBlock(AuditModel):
     """Bloqueo institucional de un espacio por franjas, días o rangos (RF-20).
 
-    Sin horas, el bloqueo cubre los días completos.
+    Sin horas, el bloqueo cubre los días completos. Quitar un bloqueo no lo borra: queda
+    cancelado con su motivo (y quien lo quitó en updated_by) para la auditoría.
     """
 
     space = models.ForeignKey(
@@ -113,6 +114,8 @@ class SpaceBlock(AuditModel):
     start_time = models.TimeField("hora de inicio", null=True, blank=True)
     end_time = models.TimeField("hora de fin", null=True, blank=True)
     reason = models.TextField("motivo")
+    cancelled_at = models.DateTimeField("cancelado el", null=True, blank=True)
+    cancel_reason = models.TextField("motivo de la cancelación", blank=True)
 
     class Meta:
         verbose_name = "bloqueo de espacio"

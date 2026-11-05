@@ -126,7 +126,7 @@ def get_availability(
         reservations.setdefault(day, []).append((res_start, res_end))
     blocks = list(
         SpaceBlock.objects.filter(
-            space=space, start_date__lte=end, end_date__gte=start
+            space=space, cancelled_at__isnull=True, start_date__lte=end, end_date__gte=start
         ).values_list("start_date", "end_date", "start_time", "end_time")
     )
 
