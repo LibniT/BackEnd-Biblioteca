@@ -1743,11 +1743,12 @@ paths:
   /api/v1/notifications/me/:
     get:
       operationId: notifications_me_list
-      description: Los avisos que el sistema le envió al usuario (solicitud creada,
+      description: 'Los avisos que el sistema le envió al usuario (solicitud creada,
         aprobada, cancelada, recordatorios, préstamos vencidos…), el más reciente
         primero. Paginado; `unread_count` trae cuántas siguen sin leer. `?unread=true`
-        lista solo esas. Solo aparecen los eventos que tienen plantilla de correo
-        activa.
+        lista solo esas. `status` dice qué pasó con el correo: PENDING, SENT, FAILED
+        o NOT_SENT (el evento no tenía plantilla activa: hay aviso en la campana pero
+        no se envió correo). `request_type` dice a qué servicio pertenece la solicitud.'
       summary: Mis notificaciones (campana)
       parameters:
       - name: page
@@ -7062,6 +7063,22 @@ components:
         request_id:
           type: integer
           nullable: true
+        request_type:
+          type: string
+          nullable: true
+          description: Servicio de la solicitud (TRAINING, ADVISORY, SPACE_RESERVATION,
+            TABLET_LOAN); null si el aviso no es de una solicitud.
+        status:
+          allOf:
+          - $ref: '#/components/schemas/MyNotificationStatusEnum'
+          title: Estado
+        status_display:
+          type: string
+        sent_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Fecha de envío
         created_at:
           type: string
           format: date-time
@@ -7083,7 +7100,20 @@ components:
       - id
       - is_read
       - request_id
+      - status_display
       - subject
+    MyNotificationStatusEnum:
+      enum:
+      - PENDING
+      - SENT
+      - FAILED
+      - NOT_SENT
+      type: string
+      description: |-
+        * `PENDING` - Pendiente
+        * `SENT` - Enviada
+        * `FAILED` - Fallida
+        * `NOT_SENT` - Sin correo
     MyRequestDetail:
       type: object
       description: One request in «Mis solicitudes», whatever its service (RequestSummary).

@@ -113,7 +113,11 @@ class NotificationTemplateDetailView(ManageTemplatesMixin, RetrieveUpdateDestroy
 
 
 def _my_notifications(user):
-    return Notification.objects.filter(user=user).order_by("-created_at", "-pk")
+    return (
+        Notification.objects.filter(user=user)
+        .select_related("service_request")
+        .order_by("-created_at", "-pk")
+    )
 
 
 @extend_schema(
@@ -121,8 +125,10 @@ def _my_notifications(user):
     description=(
         "Los avisos que el sistema le envió al usuario (solicitud creada, aprobada, "
         "cancelada, recordatorios, préstamos vencidos…), el más reciente primero. Paginado; "
-        "`unread_count` trae cuántas siguen sin leer. `?unread=true` lista solo esas. Solo "
-        "aparecen los eventos que tienen plantilla de correo activa."
+        "`unread_count` trae cuántas siguen sin leer. `?unread=true` lista solo esas. "
+        "`status` dice qué pasó con el correo: PENDING, SENT, FAILED o NOT_SENT (el evento "
+        "no tenía plantilla activa: hay aviso en la campana pero no se envió correo). "
+        "`request_type` dice a qué servicio pertenece la solicitud."
     ),
     parameters=[MyNotificationQuerySerializer],
     tags=TAGS,

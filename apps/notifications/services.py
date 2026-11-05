@@ -23,8 +23,9 @@ def notify(
 ) -> Notification | None:
     """E-mail `user` the active template of `event` (an EventType value). Never raises.
 
-    Returns the queued Notification, or None when nothing was queued (unknown event,
-    no active template or an error, all logged).
+    Returns the Notification, or None for an unknown event or an error (both logged).
+    Without an active template the user still gets a generic notice in the bell
+    (status NOT_SENT) and no e-mail goes out.
 
     Reservations, trainings, etc. share the generic events: the template for
     service_request.request_type wins over the generic one (empty type). Templates
@@ -48,12 +49,20 @@ def notify(
             )
             if template is None:
                 logger.warning(
-                    "No active template for %s (%s): e-mail to %s not sent",
+                    "No active template for %s (%s): e-mail to %s not sent, bell notice only",
                     event,
                     request_type or "generic",
                     user.email,
                 )
-                return
+                return Notification.objects.create(
+                    user=user,
+                    service_request=service_request,
+                    event_type=event,
+                    recipient_email=user.email,
+                    subject=EventType(event).label,
+                    body=_generic_body(event, service_request),
+                    status=NotificationStatus.NOT_SENT,
+                )
             values = _SafeDict(
                 {
                     "first_name": user.first_name,
@@ -132,6 +141,16 @@ def send_notification(notification: Notification) -> None:
             notification.status,
             notification.attempts,
         )
+
+
+def _generic_body(event: str, service_request: ServiceRequest | None) -> str:
+    if service_request is None:
+        return f"{EventType(event).label}."
+    # Neutral wording: staff notices (overdue loans) are about someone else's request.
+    return (
+        f"Solicitud #{service_request.pk} ({service_request.get_request_type_display()}): "
+        f"{service_request.get_status_display()}."
+    )
 
 
 class _SafeDict(dict):

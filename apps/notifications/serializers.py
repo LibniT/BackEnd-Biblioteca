@@ -136,6 +136,14 @@ class MyNotificationSerializer(serializers.ModelSerializer):
 
     event_label = serializers.CharField(source="get_event_type_display")
     request_id = serializers.IntegerField(source="service_request_id", allow_null=True)
+    request_type = serializers.CharField(
+        source="service_request.request_type",
+        allow_null=True,
+        default=None,
+        help_text="Servicio de la solicitud (TRAINING, ADVISORY, SPACE_RESERVATION, "
+        "TABLET_LOAN); null si el aviso no es de una solicitud.",
+    )
+    status_display = serializers.CharField(source="get_status_display")
     is_read = serializers.SerializerMethodField()
 
     class Meta:
@@ -147,6 +155,10 @@ class MyNotificationSerializer(serializers.ModelSerializer):
             "subject",
             "body",
             "request_id",
+            "request_type",
+            "status",
+            "status_display",
+            "sent_at",
             "created_at",
             "read_at",
             "is_read",
