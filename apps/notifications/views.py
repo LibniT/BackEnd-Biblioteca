@@ -4,19 +4,26 @@ They are part of the general parameters, so they use the same permission:
 `system_config.manage_parameters`. Sending the e-mails is HU-27.
 """
 
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema, extend_schema_view, inline_serializer
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    extend_schema,
+    extend_schema_view,
+    inline_serializer,
+)
 from rest_framework import serializers
 from rest_framework.generics import ListAPIView, ListCreateAPIView, RetrieveUpdateDestroyAPIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.models import RequestType
 from apps.core.permissions import HasPermissionCode
 from apps.system_config.views import MANAGE_PARAMETERS
 
-from .models import Notification, NotificationTemplate
+from .models import EventType, Notification, NotificationTemplate
 from .serializers import (
     MyNotificationQuerySerializer,
     MyNotificationSerializer,
@@ -40,7 +47,11 @@ class ManageTemplatesMixin:
 @extend_schema_view(
     get=extend_schema(
         summary="Plantillas de correo automático (administración)",
-        description="Textos de las comunicaciones automáticas, por evento y servicio.",
+        description=(
+            "Textos de las comunicaciones automáticas, por evento y servicio. `search` busca "
+            "en nombre, asunto, cuerpo y en el nombre del evento o del servicio."
+        ),
+        parameters=[OpenApiParameter("search", str, description="Texto a buscar.")],
         tags=TAGS,
     ),
     post=extend_schema(
@@ -55,7 +66,23 @@ class ManageTemplatesMixin:
 )
 class NotificationTemplateListView(ManageTemplatesMixin, ListCreateAPIView):
     serializer_class = NotificationTemplateSerializer
-    queryset = NotificationTemplate.objects.order_by("event_type", "request_type", "pk")
+
+    def get_queryset(self):
+        templates = NotificationTemplate.objects.order_by("event_type", "request_type", "pk")
+        term = self.request.query_params.get("search", "").strip()
+        if not term:
+            return templates
+        # Event and service are choices: match their Spanish label, as the portal shows it.
+        lowered = term.lower()
+        events = [value for value, label in EventType.choices if lowered in label.lower()]
+        services = [value for value, label in RequestType.choices if lowered in label.lower()]
+        return templates.filter(
+            Q(name__icontains=term)
+            | Q(subject__icontains=term)
+            | Q(body__icontains=term)
+            | Q(event_type__in=events)
+            | Q(request_type__in=services)
+        )
 
 
 @extend_schema_view(
@@ -86,7 +113,11 @@ class NotificationTemplateDetailView(ManageTemplatesMixin, RetrieveUpdateDestroy
 
 
 def _my_notifications(user):
-    return Notification.objects.filter(user=user).order_by("-created_at", "-pk")
+    return (
+        Notification.objects.filter(user=user)
+        .select_related("service_request")
+        .order_by("-created_at", "-pk")
+    )
 
 
 @extend_schema(
@@ -94,8 +125,10 @@ def _my_notifications(user):
     description=(
         "Los avisos que el sistema le envió al usuario (solicitud creada, aprobada, "
         "cancelada, recordatorios, préstamos vencidos…), el más reciente primero. Paginado; "
-        "`unread_count` trae cuántas siguen sin leer. `?unread=true` lista solo esas. Solo "
-        "aparecen los eventos que tienen plantilla de correo activa."
+        "`unread_count` trae cuántas siguen sin leer. `?unread=true` lista solo esas. "
+        "`status` dice qué pasó con el correo: PENDING, SENT, FAILED o NOT_SENT (el evento "
+        "no tenía plantilla activa: hay aviso en la campana pero no se envió correo). "
+        "`request_type` dice a qué servicio pertenece la solicitud."
     ),
     parameters=[MyNotificationQuerySerializer],
     tags=TAGS,

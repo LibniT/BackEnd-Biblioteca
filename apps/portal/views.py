@@ -229,7 +229,10 @@ class ContentListView(ListAPIView):
 
 @extend_schema(
     summary="Detalle de un contenido del portal",
-    description="Responde 404 si el contenido no existe o no está publicado.",
+    description=(
+        "Responde 404 si el contenido no existe, no está publicado o su fecha de "
+        "publicación aún no llega."
+    ),
     tags=["portal"],
 )
 class ContentDetailView(RetrieveAPIView):
@@ -258,7 +261,8 @@ class ContentManageMixin:
         summary="Crear contenido del portal (administración)",
         description=(
             "Crea un aviso, noticia o página informativa (CA1). Si `status` es PUBLISHED y no "
-            "se envía `published_at`, se publica con la fecha actual. Los datos incompletos o "
+            "se envía `published_at`, se publica con la fecha actual; con una fecha futura, "
+            "el portal lo muestra desde ese momento. Los datos incompletos o "
             "inválidos responden 400 con el mensaje de cada campo (CA3)."
         ),
         tags=["portal"],

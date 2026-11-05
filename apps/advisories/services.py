@@ -18,6 +18,7 @@ from apps.core.models import RequestStatus, RequestType, ServiceRequest
 from apps.core.services import change_status, close_each, note_change, open_request
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
+from apps.system_config.business_days import int_parameter
 from apps.system_config.models import Holiday
 
 from .models import (
@@ -40,6 +41,8 @@ SLOT_TAKEN_MESSAGE = "La franja se ocupó mientras reservabas. Elige otra."
 ALREADY_BOOKED_MESSAGE = "Ya tienes una cita en esta franja."
 NOT_ACTIVE_MESSAGE = "La cita no está activa."
 CANCEL_TOO_LATE_MESSAGE = "Solo puedes cancelar o reprogramar hasta {hours} horas antes de la cita."
+# General parameter (HU-28); settings.ADVISORY_CANCEL_HOURS is the default if it is missing.
+CANCEL_HOURS_PARAMETER = "cancel-min-hours"
 SAME_SLOT_MESSAGE = "Elige una franja distinta a la de tu cita."
 RECORD_TOO_EARLY_MESSAGE = "Solo puedes registrar el resultado después de la hora de inicio."
 RECORD_CANCELLED_MESSAGE = "No se puede registrar el resultado de una cita cancelada."
@@ -191,8 +194,13 @@ def _appointment_context(appointment: AdvisoryAppointment) -> dict:
         "date": slot.date.strftime("%d/%m/%Y"),
         "start_time": slot.start_time.strftime("%H:%M"),
         "end_time": slot.end_time.strftime("%H:%M"),
-        "cancel_hours": settings.ADVISORY_CANCEL_HOURS,
+        "cancel_hours": cancel_hours(),
     }
+
+
+def cancel_hours() -> int:
+    """Hours before an appointment until which it can be cancelled or rescheduled."""
+    return max(int_parameter(CANCEL_HOURS_PARAMETER, settings.ADVISORY_CANCEL_HOURS), 0)
 
 
 @transaction.atomic
@@ -263,7 +271,7 @@ def book_appointment(slot: AdvisorySlot, user, need: str) -> AdvisoryAppointment
 def cancel_appointment(appointment: AdvisoryAppointment, actor, *, notify_user=True, reason=""):
     """Cancel a booked appointment and free its place (HU-14, CA3).
 
-    Allowed until ADVISORY_CANCEL_HOURS before the start; later → ValidationError.
+    Allowed until cancel_hours() before the start; later → ValidationError.
     """
     service_request = ServiceRequest.objects.select_for_update().get(
         pk=appointment.service_request_id
@@ -271,7 +279,7 @@ def cancel_appointment(appointment: AdvisoryAppointment, actor, *, notify_user=T
     if service_request.status != BOOKED:
         raise ValidationError({"detail": [NOT_ACTIVE_MESSAGE]})
     slot = AdvisorySlot.objects.select_for_update().get(pk=appointment.slot_id)
-    hours = settings.ADVISORY_CANCEL_HOURS
+    hours = cancel_hours()
     if slot_start(slot) - timezone.now() < datetime.timedelta(hours=hours):
         raise ValidationError({"detail": [CANCEL_TOO_LATE_MESSAGE.format(hours=hours)]})
 

@@ -1,7 +1,9 @@
 """HU-16 · Catálogo de espacios: administración, horarios y listado público."""
 
 import datetime
+import importlib
 import io
+import json
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -22,8 +24,16 @@ from apps.core.models import (
 )
 from apps.core.rbac import ADMIN_ROLE_NAME
 from apps.spaces import serializers as space_serializers
-from apps.spaces.models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
+from apps.spaces.models import (
+    Space,
+    SpaceKind,
+    SpaceLocation,
+    SpaceReservation,
+    SpaceSchedule,
+    SpaceStatus,
+)
 from apps.spaces.views import MANAGE_SPACES
+from apps.system_config.models import GeneralParameter
 
 pytestmark = pytest.mark.django_db
 
@@ -232,6 +242,90 @@ class TestCA1CreateAndEdit:
 
         assert admin_client.delete(manage_url(sala.pk)).status_code == 204
         assert not Space.objects.exists()
+
+
+class TestKindAndLocation:
+    def test_admin_saves_them_and_the_public_sees_them(self, admin_client, api_client):
+        response = admin_client.post(
+            MANAGE_LIST_URL,
+            {
+                "name": "Sala de Juntas",
+                "capacity": 12,
+                "kind": SpaceKind.MEETING_ROOM,
+                "location": SpaceLocation.LIBRARY_FLOOR_2,
+            },
+            format="json",
+        )
+
+        assert response.status_code == 201
+        assert response.json()["kind_display"] == "Sala de reuniones"
+        public = api_client.get(LIST_URL).json()["spaces"][0]
+        assert public["kind"] == "MEETING_ROOM"
+        assert public["location_display"] == "Biblioteca piso 2"
+
+    def test_they_are_optional(self, admin_client):
+        response = admin_client.post(
+            MANAGE_LIST_URL, {"name": "Sala", "capacity": 4}, format="json"
+        )
+
+        assert response.status_code == 201
+        assert response.json()["kind"] == ""
+        assert response.json()["location"] == ""
+
+    def test_invalid_values_are_400_in_spanish(self, admin_client):
+        response = admin_client.post(
+            MANAGE_LIST_URL,
+            {"name": "Sala", "capacity": 4, "kind": "Sala", "location": "Piso 3"},
+            format="json",
+        )
+
+        assert response.status_code == 400
+        assert response.json()["kind"][0].startswith("Tipo no válido. Usa: STUDY_ROOM")
+        assert response.json()["location"][0].startswith("Ubicación no válida.")
+
+
+class TestCopySpaceCatalog:
+    """Migration spaces.0006: the values the portal kept in the `space-catalog` parameter."""
+
+    def run(self, value):
+        from django.apps import apps
+
+        GeneralParameter.objects.create(code="space-catalog", value=value)
+        importlib.import_module(
+            "apps.spaces.migrations.0006_copy_space_catalog"
+        ).copy_space_catalog(apps, None)
+
+    def test_copies_codes_and_spanish_names(self):
+        sala = make_space("Sala de Juntas")
+        cubiculo = make_space("Cubículo 1")
+        already = make_space("Laboratorio", kind=SpaceKind.LABORATORY)
+
+        self.run(
+            json.dumps(
+                {
+                    str(sala.pk): {"kind": "MEETING_ROOM", "location": "LIBRARY_FLOOR_1"},
+                    str(cubiculo.pk): {"kind": "cubículo", "location": "Biblioteca piso 2"},
+                    str(already.pk): {"kind": "STUDY_ROOM", "location": "Sótano"},
+                    "999999": {"kind": "CUBICLE"},
+                }
+            )
+        )
+
+        sala.refresh_from_db()
+        cubiculo.refresh_from_db()
+        already.refresh_from_db()
+        assert (sala.kind, sala.location) == ("MEETING_ROOM", "LIBRARY_FLOOR_1")
+        assert (cubiculo.kind, cubiculo.location) == ("CUBICLE", "LIBRARY_FLOOR_2")
+        assert (already.kind, already.location) == ("LABORATORY", "")
+
+    @pytest.mark.parametrize("value", ["no es json", "[1, 2]", '{"x": {"kind": "CUBICLE"}}'])
+    def test_bad_values_change_nothing(self, value):
+        sala = make_space("Sala de Juntas")
+
+        self.run(value)
+
+        sala.refresh_from_db()
+        assert sala.kind == ""
 
 
 class TestCA2Validation:

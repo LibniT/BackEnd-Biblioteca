@@ -7,7 +7,7 @@ from django.db.models import Prefetch, Q, QuerySet
 from apps.core.models import RequestType, ServiceRequestHistory
 
 from .availability import ACTIVE_REQUEST_STATUSES
-from .models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
+from .models import Space, SpaceBlock, SpaceReservation, SpaceSchedule, SpaceStatus
 
 SCHEDULE_ORDERING = ("day_of_week", "start_time")
 
@@ -103,3 +103,24 @@ def affected_reservations(
     return reservations.select_related(
         "space", "service_request", "service_request__requester"
     ).order_by("date", "start_time", "pk")
+
+
+def current_blocks(filters: dict | None = None) -> QuerySet[SpaceBlock]:
+    """Blocks not cancelled, the latest start first (HU-20).
+
+    `filters` may hold: space (id), date_from and date_to; a block is listed when any
+    of its days falls in that range.
+    """
+    filters = filters or {}
+    blocks = (
+        SpaceBlock.objects.filter(cancelled_at__isnull=True)
+        .select_related("space", "created_by")
+        .order_by("-start_date", "-pk")
+    )
+    if filters.get("space"):
+        blocks = blocks.filter(space=filters["space"])
+    if filters.get("date_from"):
+        blocks = blocks.filter(end_date__gte=filters["date_from"])
+    if filters.get("date_to"):
+        blocks = blocks.filter(start_date__lte=filters["date_to"])
+    return blocks

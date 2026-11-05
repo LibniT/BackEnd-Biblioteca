@@ -105,6 +105,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - advisories
       security:
@@ -150,8 +156,9 @@ paths:
   /api/v1/advisories/appointments/{id}/cancel/:
     post:
       operationId: advisories_appointments_cancel_create
-      description: Libera el cupo y avisa por correo. Solo hasta ADVISORY_CANCEL_HOURS
-        horas antes de la cita (por defecto 2); después responde 400 (CA3).
+      description: Libera el cupo y avisa por correo. Solo hasta las horas antes de
+        la cita que fija el parámetro general `cancel-min-hours` (por defecto 2);
+        después responde 400 (CA3).
       summary: Cancelar mi cita
       parameters:
       - in: path
@@ -217,6 +224,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -568,6 +581,17 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Texto a buscar en el nombre.
       tags:
       - advisories
       security:
@@ -825,6 +849,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       - in: query
         name: to
         schema:
@@ -994,6 +1024,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - config
       security:
@@ -1158,6 +1194,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       tags:
@@ -1571,6 +1613,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - requests
       security:
@@ -1596,6 +1644,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -1690,17 +1744,24 @@ paths:
   /api/v1/notifications/me/:
     get:
       operationId: notifications_me_list
-      description: Los avisos que el sistema le envió al usuario (solicitud creada,
+      description: 'Los avisos que el sistema le envió al usuario (solicitud creada,
         aprobada, cancelada, recordatorios, préstamos vencidos…), el más reciente
         primero. Paginado; `unread_count` trae cuántas siguen sin leer. `?unread=true`
-        lista solo esas. Solo aparecen los eventos que tienen plantilla de correo
-        activa.
+        lista solo esas. `status` dice qué pasó con el correo: PENDING, SENT, FAILED
+        o NOT_SENT (el evento no tenía plantilla activa: hay aviso en la campana pero
+        no se envió correo). `request_type` dice a qué servicio pertenece la solicitud.'
       summary: Mis notificaciones (campana)
       parameters:
       - name: page
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -1765,6 +1826,7 @@ paths:
     get:
       operationId: notifications_templates_list
       description: Textos de las comunicaciones automáticas, por evento y servicio.
+        `search` busca en nombre, asunto, cuerpo y en el nombre del evento o del servicio.
       summary: Plantillas de correo automático (administración)
       parameters:
       - name: page
@@ -1773,6 +1835,17 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Texto a buscar.
       tags:
       - notifications
       security:
@@ -1941,6 +2014,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - rbac
       security:
@@ -1976,6 +2055,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - portal
       security:
@@ -1992,7 +2077,8 @@ paths:
   /api/v1/portal/contents/{slug}/:
     get:
       operationId: portal_contents_retrieve
-      description: Responde 404 si el contenido no existe o no está publicado.
+      description: Responde 404 si el contenido no existe, no está publicado o su
+        fecha de publicación aún no llega.
       summary: Detalle de un contenido del portal
       parameters:
       - in: path
@@ -2048,6 +2134,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - portal
       security:
@@ -2063,9 +2155,9 @@ paths:
     post:
       operationId: portal_manage_contents_create
       description: Crea un aviso, noticia o página informativa (CA1). Si `status`
-        es PUBLISHED y no se envía `published_at`, se publica con la fecha actual.
-        Los datos incompletos o inválidos responden 400 con el mensaje de cada campo
-        (CA3).
+        es PUBLISHED y no se envía `published_at`, se publica con la fecha actual;
+        con una fecha futura, el portal lo muestra desde ese momento. Los datos incompletos
+        o inválidos responden 400 con el mensaje de cada campo (CA3).
       summary: Crear contenido del portal (administración)
       tags:
       - portal
@@ -2293,6 +2385,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - portal
       security:
@@ -2462,6 +2560,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       tags:
@@ -2735,6 +2839,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - rbac
       security:
@@ -2836,6 +2946,55 @@ paths:
                 $ref: '#/components/schemas/AvailabilityResponse'
           description: ''
   /api/v1/spaces/blocks/:
+    get:
+      operationId: spaces_blocks_list
+      description: 'Bloqueos que no se han quitado, el de inicio más reciente primero.
+        Filtra por `space` (id) y por `date_from` y `date_to` (AAAA-MM-DD): aparece
+        cada bloqueo con algún día dentro de ese rango. Un filtro inválido responde
+        400.'
+      summary: Bloqueos vigentes (administración)
+      parameters:
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Desde esta fecha.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Hasta esta fecha.
+      - name: page
+        required: false
+        in: query
+        description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
+      - in: query
+        name: space
+        schema:
+          type: integer
+        description: Id del espacio.
+      tags:
+      - spaces
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSpaceBlockList'
+          description: ''
     post:
       operationId: spaces_blocks_create
       description: 'Bloquea el espacio entre `start_date` y `end_date`: los días completos
@@ -2879,6 +3038,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/SpaceBlockConflict'
           description: ''
+  /api/v1/spaces/blocks/{id}/cancel/:
+    post:
+      operationId: spaces_blocks_cancel_create
+      description: 'El bloqueo no se borra: queda cancelado con el motivo (`reason`,
+        obligatorio) y quien lo quitó, y sus franjas vuelven a estar disponibles.
+        Las reservas que canceló al crearse no se restauran. Responde 400 sin motivo,
+        si ya estaba cancelado o si ya terminó.'
+      summary: Quitar un bloqueo (administración)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - spaces
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservationAction'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ReservationAction'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ReservationAction'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceBlock'
+          description: ''
   /api/v1/spaces/manage/:
     get:
       operationId: spaces_manage_list
@@ -2889,6 +3085,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -3305,6 +3507,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -3923,6 +4131,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       - in: query
         name: to
         schema:
@@ -3960,6 +4174,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       tags:
@@ -4057,6 +4277,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -4214,6 +4440,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -4476,6 +4708,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       tags:
       - trainings
       security:
@@ -4643,6 +4881,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       tags:
@@ -4821,6 +5065,12 @@ paths:
         required: false
         in: query
         description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
         schema:
           type: integer
       - in: query
@@ -5152,6 +5402,12 @@ paths:
         description: Un número de página dentro del conjunto de resultados paginado.
         schema:
           type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
       - in: query
         name: search
         schema:
@@ -5168,6 +5424,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedUserWithRolesList'
+          description: ''
+  /api/v1/users/{user_id}/:
+    patch:
+      operationId: users_partial_update
+      description: Solo cambia `is_active` (HU-07). Una cuenta desactivada no puede
+        iniciar sesión ni renovar su token, y su token actual deja de servir; sus
+        solicitudes y roles se conservan. Responde 400 si intentas desactivar tu propia
+        cuenta o cambiar un superusuario (eso se hace en el admin de Django), y 404
+        si el usuario no existe.
+      summary: Activar o desactivar un usuario
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - rbac
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedUserActive'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedUserActive'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedUserActive'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserWithRoles'
           description: ''
   /api/v1/users/{user_id}/roles/:
     get:
@@ -6468,6 +6763,20 @@ components:
         * `OVERDUE` - Préstamo vencido
         * `LOSS` - Pérdida
         * `OTHER` - Otra
+    KindEnum:
+      enum:
+      - STUDY_ROOM
+      - MEETING_ROOM
+      - MULTIMEDIA_ROOM
+      - CUBICLE
+      - LABORATORY
+      type: string
+      description: |-
+        * `STUDY_ROOM` - Sala de estudio
+        * `MEETING_ROOM` - Sala de reuniones
+        * `MULTIMEDIA_ROOM` - Sala multimedia
+        * `CUBICLE` - Cubículo
+        * `LABORATORY` - Laboratorio
     KohaOpacStatus:
       type: object
       description: Shape of GET /api/v1/portal/koha-opac/ (documentation only).
@@ -6559,6 +6868,14 @@ components:
       - accept_terms
       - date
       - start_time
+    LocationEnum:
+      enum:
+      - LIBRARY_FLOOR_1
+      - LIBRARY_FLOOR_2
+      type: string
+      description: |-
+        * `LIBRARY_FLOOR_1` - Biblioteca piso 1
+        * `LIBRARY_FLOOR_2` - Biblioteca piso 2
     ManageTrainingRequest:
       type: object
       description: A row of the staff inbox. Staff see the requester's e-mail to contact
@@ -6787,6 +7104,22 @@ components:
         request_id:
           type: integer
           nullable: true
+        request_type:
+          type: string
+          nullable: true
+          description: Servicio de la solicitud (TRAINING, ADVISORY, SPACE_RESERVATION,
+            TABLET_LOAN); null si el aviso no es de una solicitud.
+        status:
+          allOf:
+          - $ref: '#/components/schemas/MyNotificationStatusEnum'
+          title: Estado
+        status_display:
+          type: string
+        sent_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Fecha de envío
         created_at:
           type: string
           format: date-time
@@ -6808,7 +7141,20 @@ components:
       - id
       - is_read
       - request_id
+      - status_display
       - subject
+    MyNotificationStatusEnum:
+      enum:
+      - PENDING
+      - SENT
+      - FAILED
+      - NOT_SENT
+      type: string
+      description: |-
+        * `PENDING` - Pendiente
+        * `SENT` - Enviada
+        * `FAILED` - Fallida
+        * `NOT_SENT` - Sin correo
     MyRequestDetail:
       type: object
       description: One request in «Mis solicitudes», whatever its service (RequestSummary).
@@ -7421,6 +7767,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Role'
+    PaginatedSpaceBlockList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SpaceBlock'
     PaginatedSpaceWriteList:
       type: object
       required:
@@ -8021,7 +8390,8 @@ components:
         phone:
           type: string
           title: Teléfono
-          description: Dígitos, espacios, +, - y paréntesis. Máximo 20 caracteres.
+          description: Celular de 10 dígitos que empieza por 3; se aceptan espacios,
+            guiones y el prefijo +57. Se guardan solo los 10 dígitos.
           maxLength: 20
         program:
           type: string
@@ -8156,6 +8526,35 @@ components:
         description:
           type: string
           title: Descripción
+        kind:
+          title: Tipo
+          description: |-
+            Tipo de espacio; vacío si no se ha definido.
+
+            * `STUDY_ROOM` - Sala de estudio
+            * `MEETING_ROOM` - Sala de reuniones
+            * `MULTIMEDIA_ROOM` - Sala multimedia
+            * `CUBICLE` - Cubículo
+            * `LABORATORY` - Laboratorio
+          oneOf:
+          - $ref: '#/components/schemas/KindEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        kind_display:
+          type: string
+          readOnly: true
+        location:
+          title: Ubicación
+          description: |-
+            Ubicación del espacio; vacío si no se ha definido.
+
+            * `LIBRARY_FLOOR_1` - Biblioteca piso 1
+            * `LIBRARY_FLOOR_2` - Biblioteca piso 2
+          oneOf:
+          - $ref: '#/components/schemas/LocationEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        location_display:
+          type: string
+          readOnly: true
         capacity:
           type: integer
           maximum: 32767
@@ -8260,6 +8659,15 @@ components:
           format: date-time
           readOnly: true
           title: Actualizado
+    PatchedUserActive:
+      type: object
+      description: 'Body of PATCH /api/v1/users/<id>/: only the account status can
+        change.'
+      properties:
+        is_active:
+          type: boolean
+          description: false desactiva la cuenta (no puede iniciar sesión); true la
+            reactiva.
     Permission:
       type: object
       properties:
@@ -8420,6 +8828,22 @@ components:
         description:
           type: string
           title: Descripción
+        kind:
+          title: Tipo
+          oneOf:
+          - $ref: '#/components/schemas/KindEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        kind_display:
+          type: string
+          readOnly: true
+        location:
+          title: Ubicación
+          oneOf:
+          - $ref: '#/components/schemas/LocationEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        location_display:
+          type: string
+          readOnly: true
         capacity:
           type: integer
           maximum: 32767
@@ -8443,6 +8867,8 @@ components:
       required:
       - capacity
       - id
+      - kind_display
+      - location_display
       - name
       - schedules
     PublicSpaceListResponse:
@@ -8813,6 +9239,12 @@ components:
           nullable: true
           readOnly: true
           description: Correo de quien hizo el cambio; null si lo hizo el sistema.
+        changed_by_name:
+          type: string
+          nullable: true
+          readOnly: true
+          description: Nombre completo de quien hizo el cambio; null si lo hizo el
+            sistema.
         reason:
           type: string
           title: Motivo
@@ -8823,6 +9255,7 @@ components:
           title: Creado
       required:
       - changed_by
+      - changed_by_name
       - created_at
       - new_status
       - new_status_display
@@ -9266,7 +9699,7 @@ components:
       - other_topics
     SpaceBlock:
       type: object
-      description: A block just created, with the reservations it cancelled.
+      description: A block. Just created, it also lists the reservations it cancelled.
       properties:
         id:
           type: integer
@@ -9306,13 +9739,28 @@ components:
           format: date-time
           readOnly: true
           title: Creado
+        cancelled_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Cancelado el
+        cancel_reason:
+          type: string
+          title: Motivo de la cancelación
+        cancelled_by:
+          type: string
+          nullable: true
+          readOnly: true
+          description: Correo de quien quitó el bloqueo; null si sigue vigente.
         cancelled_reservations:
           type: array
           items:
             $ref: '#/components/schemas/AffectedReservation'
           readOnly: true
-          description: Reservas canceladas por el bloqueo; vacío si no afectó ninguna.
+          description: Reservas canceladas al crear el bloqueo; vacío si no afectó
+            ninguna o en el listado.
       required:
+      - cancelled_by
       - cancelled_reservations
       - created_at
       - created_by
@@ -9616,6 +10064,35 @@ components:
         description:
           type: string
           title: Descripción
+        kind:
+          title: Tipo
+          description: |-
+            Tipo de espacio; vacío si no se ha definido.
+
+            * `STUDY_ROOM` - Sala de estudio
+            * `MEETING_ROOM` - Sala de reuniones
+            * `MULTIMEDIA_ROOM` - Sala multimedia
+            * `CUBICLE` - Cubículo
+            * `LABORATORY` - Laboratorio
+          oneOf:
+          - $ref: '#/components/schemas/KindEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        kind_display:
+          type: string
+          readOnly: true
+        location:
+          title: Ubicación
+          description: |-
+            Ubicación del espacio; vacío si no se ha definido.
+
+            * `LIBRARY_FLOOR_1` - Biblioteca piso 1
+            * `LIBRARY_FLOOR_2` - Biblioteca piso 2
+          oneOf:
+          - $ref: '#/components/schemas/LocationEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        location_display:
+          type: string
+          readOnly: true
         capacity:
           type: integer
           maximum: 32767
@@ -9658,6 +10135,8 @@ components:
       - capacity
       - created_at
       - id
+      - kind_display
+      - location_display
       - name
       - schedules
       - status

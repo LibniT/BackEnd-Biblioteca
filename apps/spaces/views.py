@@ -35,7 +35,7 @@ from apps.core.models import RequestStatus
 from apps.core.permissions import HasPermissionCode
 
 from . import availability, selectors, services
-from .models import Space, SpaceReservation, SpaceSchedule, SpaceStatus
+from .models import Space, SpaceBlock, SpaceReservation, SpaceSchedule, SpaceStatus
 from .serializers import (
     AffectedReservationSerializer,
     AvailabilityDaySerializer,
@@ -54,6 +54,7 @@ from .serializers import (
     SpaceBlockCreateSerializer,
     SpaceBlockSerializer,
     SpaceBriefSerializer,
+    SpacePeriodQuerySerializer,
     SpaceReservationCreateSerializer,
     SpaceReservationSerializer,
     SpaceScheduleSerializer,
@@ -609,8 +610,33 @@ class ReservationCancelView(ReservationActionView):
 # --- Blocks (HU-20) --------------------------------------------------------------------
 
 
-class SpaceBlockCreateView(ManageReservationsMixin, APIView):
-    """Block a space for some hours, a day or a range of days."""
+class SpaceBlockListCreateView(ManageReservationsMixin, ListAPIView):
+    """List the blocks in force (GET) and block a space for some hours, a day or a range
+    of days (POST)."""
+
+    serializer_class = SpaceBlockSerializer
+
+    @extend_schema(
+        summary="Bloqueos vigentes (administración)",
+        description=(
+            "Bloqueos que no se han quitado, el de inicio más reciente primero. Filtra por "
+            "`space` (id) y por `date_from` y `date_to` (AAAA-MM-DD): aparece cada bloqueo "
+            "con algún día dentro de ese rango. Un filtro inválido responde 400."
+        ),
+        parameters=[
+            OpenApiParameter("space", OpenApiTypes.INT, description="Id del espacio."),
+            OpenApiParameter("date_from", OpenApiTypes.DATE, description="Desde esta fecha."),
+            OpenApiParameter("date_to", OpenApiTypes.DATE, description="Hasta esta fecha."),
+        ],
+        tags=TAGS,
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def get_queryset(self):
+        query = SpacePeriodQuerySerializer(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        return selectors.current_blocks(query.validated_data)
 
     @extend_schema(
         summary="Bloquear un espacio (administración)",
@@ -666,3 +692,26 @@ class SpaceBlockCreateView(ManageReservationsMixin, APIView):
             SpaceBlockSerializer(block, context={"cancelled_reservations": cancelled}).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class SpaceBlockCancelView(ManageReservationsMixin, APIView):
+    @extend_schema(
+        summary="Quitar un bloqueo (administración)",
+        description=(
+            "El bloqueo no se borra: queda cancelado con el motivo (`reason`, obligatorio) "
+            "y quien lo quitó, y sus franjas vuelven a estar disponibles. Las reservas que "
+            "canceló al crearse no se restauran. Responde 400 sin motivo, si ya estaba "
+            "cancelado o si ya terminó."
+        ),
+        request=ReservationActionSerializer,
+        responses={200: SpaceBlockSerializer},
+        tags=TAGS,
+    )
+    def post(self, request, pk):
+        block = get_object_or_404(SpaceBlock, pk=pk)
+        serializer = ReservationActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        block = services.cancel_space_block(
+            block, serializer.validated_data["reason"], request.user
+        )
+        return Response(SpaceBlockSerializer(block).data)

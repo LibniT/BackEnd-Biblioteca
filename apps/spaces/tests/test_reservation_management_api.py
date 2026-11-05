@@ -264,6 +264,7 @@ class TestDetail:
                 "new_status": RequestStatus.PENDING,
                 "new_status_display": "Pendiente",
                 "changed_by": "ana@unicesar.edu.co",
+                "changed_by_name": "Ana Pérez",
                 "reason": "Solicitud creada por el usuario.",
                 "created_at": body["history"][0]["created_at"],
             }

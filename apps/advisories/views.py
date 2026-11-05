@@ -70,12 +70,20 @@ def _destroy_or_400(instance, message):
 
 
 @extend_schema_view(
-    get=extend_schema(summary="Temas de asesoría (administración)", tags=TAGS),
+    get=extend_schema(
+        summary="Temas de asesoría (administración)",
+        parameters=[OpenApiParameter("search", str, description="Texto a buscar en el nombre.")],
+        tags=TAGS,
+    ),
     post=extend_schema(summary="Crear tema de asesoría", tags=TAGS),
 )
 class TopicManageListView(ManageAdvisoriesMixin, ListCreateAPIView):
     serializer_class = AdvisoryTopicSerializer
-    queryset = AdvisoryTopic.objects.order_by("name")
+
+    def get_queryset(self):
+        topics = AdvisoryTopic.objects.order_by("name")
+        term = self.request.query_params.get("search", "").strip()
+        return topics.filter(name__icontains=term) if term else topics
 
 
 @extend_schema_view(
@@ -293,7 +301,9 @@ class AppointmentListView(ListAPIView):
     serializer_class = AppointmentSerializer
 
     def get_queryset(self):
-        return _my_appointments(self.request.user).order_by("-slot__date", "-slot__start_time")
+        return _my_appointments(self.request.user).order_by(
+            "-slot__date", "-slot__start_time", "-pk"
+        )
 
     def post(self, request):
         data = BookAppointmentSerializer(data=request.data)
@@ -308,8 +318,9 @@ class AppointmentCancelView(APIView):
     @extend_schema(
         summary="Cancelar mi cita",
         description=(
-            "Libera el cupo y avisa por correo. Solo hasta ADVISORY_CANCEL_HOURS horas antes "
-            "de la cita (por defecto 2); después responde 400 (CA3)."
+            "Libera el cupo y avisa por correo. Solo hasta las horas antes de la cita que "
+            "fija el parámetro general `cancel-min-hours` (por defecto 2); después responde "
+            "400 (CA3)."
         ),
         request=None,
         responses=AppointmentSerializer,

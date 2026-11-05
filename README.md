@@ -62,7 +62,7 @@ docker compose exec web ruff format .               # formato
 
 Si alguien agrega una librería a `requirements/`, reconstruye la imagen con `docker compose up --build`.
 
-**Trabajos periódicos en local:** `docker compose up` también levanta el servicio `jobs`, que cada 15 minutos corre `check_overdue_loans`, `send_reminders` y `close_past_requests` (ver la sección 5). No hay que programar nada mientras el proyecto sea local; solo corren mientras los contenedores estén arriba. Para otro intervalo, agrega `JOBS_INTERVAL=<segundos>` a tu `.env`. Si tu `.env` apunta a Supabase, no lo dejes corriendo en más de un computador a la vez: usa un solo programador por base.
+**Trabajos periódicos en local:** `docker compose up` también levanta el servicio `jobs`, que cada 15 minutos corre `check_overdue_loans`, `send_reminders`, `close_past_requests` y `retry_failed_notifications` (ver la sección 5). No hay que programar nada mientras el proyecto sea local; solo corren mientras los contenedores estén arriba. Para otro intervalo, agrega `JOBS_INTERVAL=<segundos>` a tu `.env`. Si tu `.env` apunta a Supabase, no lo dejes corriendo en más de un computador a la vez: usa un solo programador por base.
 
 ## 4. Base de datos: local vs. Supabase
 
@@ -118,7 +118,13 @@ El sistema queda como autor en el historial y correrlo otra vez no cambia nada. 
 5 * * * * cd /ruta/al/proyecto && docker compose exec -T web python manage.py close_past_requests
 ```
 
-**Parámetros de la Iteración 3** (en `config/settings.py`): `ADVISORY_CANCEL_HOURS` (horas antes de una asesoría hasta las que se puede cancelar o reprogramar, por defecto 2) y `TABLET_LOAN_SLOTS` (franjas diarias de préstamo de tablets, por defecto bloques de 2 horas de 08:00 a 18:00).
+**Correos fallidos**: `python manage.py retry_failed_notifications` vuelve a intentar, una vez por ejecución, los correos que quedaron fallidos en las últimas 24 horas (por ejemplo, si el servidor SMTP estuvo caído un rato). Los más antiguos no se reintentan. Prográmalo **cada 15 minutos**:
+
+```bash
+*/15 * * * * cd /ruta/al/proyecto && docker compose exec -T web python manage.py retry_failed_notifications
+```
+
+**Parámetros de la Iteración 3** (en `config/settings.py`): `ADVISORY_CANCEL_HOURS` (horas antes de una asesoría hasta las que se puede cancelar o reprogramar, por defecto 2; el administrador lo cambia en el parámetro general `cancel-min-hours`, que tiene prioridad) y `TABLET_LOAN_SLOTS` (franjas diarias de préstamo de tablets, por defecto bloques de 2 horas de 08:00 a 18:00).
 
 **Datos de demo (Iteración 3)**: después de `migrate`, carga los usuarios, temas y tablets de demo (contraseña `Demo1234!`, solo para uso local):
 
@@ -173,6 +179,7 @@ python manage.py backfill_usage
 | `python manage.py send_reminders` | cada hora | recordatorios de reservas (HU-27) |
 | `python manage.py check_overdue_loans` | cada 15 minutos | préstamos de tablet vencidos (HU-24) |
 | `python manage.py close_past_requests` | cada hora | cerrar reservas, préstamos y asesorías cuyo tiempo ya pasó |
+| `python manage.py retry_failed_notifications` | cada 15 minutos | reintentar los correos fallidos de las últimas 24 horas (HU-27) |
 
 **Fotos de los espacios (archivos subidos):** en desarrollo se sirven desde `/media/`. En producción no: el contenedor no guarda archivos de forma permanente y WhiteNoise solo sirve los estáticos. Antes de publicar hay que elegir dónde guardarlos (Supabase Storage o un volumen persistente servido por el proxy).
 
@@ -271,6 +278,7 @@ docs/                plan de la iteración, esquema OpenAPI y aceptación del Re
 - Por defecto todo endpoint exige sesión iniciada. Un endpoint público debe declarar `permission_classes = [AllowAny]`.
 - Las pruebas van en `apps/<modulo>/tests/test_*.py`. `pytest -p randomly` las corre en orden aleatorio.
 - Los cambios de estado de una solicitud pasan por la función de servicio de su módulo, que deja el historial y actualiza el registro estadístico (HU-25).
+- **Paginación** (`config/pagination.py`): las listas responden `{count, next, previous, results}` con 20 por página. El cliente elige el tamaño con `?page_size=` (máximo 100) y la página con `?page=`. La web pide `?page=N&page_size=10` y calcula las páginas con `count`; el móvil hace scroll infinito siguiendo `next` hasta que sea `null`. Los filtros y `search` van en la misma query, para que el buscador vea todos los registros y no solo la página cargada. Las listas cortas (horarios, catálogos, servicios, recursos y espacios públicos) devuelven un arreglo sin paginar. Una lista paginada debe ordenar con desempate por `pk`, para que ningún registro se repita o se salte entre páginas.
 
 ## 10. Configuración del repo en GitHub (una sola vez, la hace el dueño)
 

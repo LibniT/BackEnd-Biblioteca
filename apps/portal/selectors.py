@@ -1,6 +1,7 @@
 """Read-only queries of the portal module."""
 
-from django.db.models import Prefetch, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
+from django.utils import timezone
 
 from apps.system_config.models import GeneralParameter
 
@@ -36,8 +37,13 @@ CONTENT_ORDERING = ("order", "-published_at", "pk")
 
 
 def published_contents(content_type: str | None = None) -> QuerySet[Content]:
-    """Contents visible in the portal, optionally only one kind (HU-04)."""
-    contents = Content.objects.filter(status=ContentStatus.PUBLISHED)
+    """Contents visible in the portal, optionally only one kind (HU-04).
+
+    A published content with a future published_at waits until that moment.
+    """
+    contents = Content.objects.filter(status=ContentStatus.PUBLISHED).filter(
+        Q(published_at__isnull=True) | Q(published_at__lte=timezone.now())
+    )
     if content_type:
         contents = contents.filter(content_type=content_type)
     return contents.order_by(*CONTENT_ORDERING)

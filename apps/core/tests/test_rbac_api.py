@@ -6,6 +6,7 @@ import pytest
 from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.advisories.views import MANAGE_ADVISORIES
 from apps.core.models import Permission, Role, RolePermission, User, UserRole, UserType
@@ -208,6 +209,81 @@ class TestRevokeRole:
         UserRole.objects.create(user=other, role=admin_role)
         response = client_for(admin).delete(user_role_url(other, admin_role))
         assert response.status_code == 204
+
+
+def user_url(user):
+    return reverse("core:user-detail", kwargs={"user_id": user.pk})
+
+
+class TestActivateUser:
+    def test_deactivate_and_reactivate(self, admin, student):
+        client = client_for(admin)
+
+        response = client.patch(user_url(student), {"is_active": False}, format="json")
+
+        assert response.status_code == 200
+        assert response.json()["is_active"] is False
+        student.refresh_from_db()
+        assert not student.is_active
+        assert client.patch(user_url(student), {"is_active": True}, format="json").json()[
+            "is_active"
+        ]
+
+    def test_the_current_token_stops_working(self, admin, student):
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(student)}")
+        assert client.get(MY_ACCESS_URL).status_code == 200
+
+        client_for(admin).patch(user_url(student), {"is_active": False}, format="json")
+
+        assert client.get(MY_ACCESS_URL).status_code == 401
+
+    def test_cannot_deactivate_yourself(self, admin):
+        response = client_for(admin).patch(user_url(admin), {"is_active": False}, format="json")
+
+        assert response.status_code == 400
+        assert response.json()["is_active"] == ["No puedes desactivar tu propia cuenta."]
+        admin.refresh_from_db()
+        assert admin.is_active
+
+    def test_superuser_is_changed_only_in_the_django_admin(self, admin):
+        root = User.objects.create_superuser(
+            email="root@unicesar.edu.co",
+            password="clave-segura-123",
+            institutional_id="1",
+            first_name="Root",
+            last_name="Admin",
+        )
+
+        response = client_for(admin).patch(user_url(root), {"is_active": False}, format="json")
+
+        assert response.status_code == 400
+        root.refresh_from_db()
+        assert root.is_active
+
+    @pytest.mark.parametrize("body", [{}, {"is_active": None}, {"is_active": "quizá"}])
+    def test_is_active_is_required_and_boolean(self, admin, student, body):
+        response = client_for(admin).patch(user_url(student), body, format="json")
+
+        assert response.status_code == 400
+        assert "is_active" in response.json()
+
+    def test_other_fields_are_ignored(self, admin, student):
+        client_for(admin).patch(
+            user_url(student), {"is_active": True, "email": "otro@unicesar.edu.co"}, format="json"
+        )
+
+        student.refresh_from_db()
+        assert student.email == "ana@unicesar.edu.co"
+
+    def test_unknown_user_is_404(self, admin):
+        url = reverse("core:user-detail", kwargs={"user_id": uuid.uuid4()})
+        assert client_for(admin).patch(url, {"is_active": False}, format="json").status_code == 404
+
+    def test_user_without_permission_is_403(self, student, admin):
+        response = client_for(student).patch(user_url(admin), {"is_active": False}, format="json")
+
+        assert response.status_code == 403
 
 
 class TestFindUser:

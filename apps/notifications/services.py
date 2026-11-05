@@ -23,8 +23,9 @@ def notify(
 ) -> Notification | None:
     """E-mail `user` the active template of `event` (an EventType value). Never raises.
 
-    Returns the queued Notification, or None when nothing was queued (unknown event,
-    no active template or an error, all logged).
+    Returns the Notification, or None for an unknown event or an error (both logged).
+    Without an active template the user still gets a generic notice in the bell
+    (status NOT_SENT) and no e-mail goes out.
 
     Reservations, trainings, etc. share the generic events: the template for
     service_request.request_type wins over the generic one (empty type). Templates
@@ -48,12 +49,20 @@ def notify(
             )
             if template is None:
                 logger.warning(
-                    "No active template for %s (%s): e-mail to %s not sent",
+                    "No active template for %s (%s): e-mail to %s not sent, bell notice only",
                     event,
                     request_type or "generic",
                     user.email,
                 )
-                return
+                return Notification.objects.create(
+                    user=user,
+                    service_request=service_request,
+                    event_type=event,
+                    recipient_email=user.email,
+                    subject=EventType(event).label,
+                    body=_generic_body(event, service_request),
+                    status=NotificationStatus.NOT_SENT,
+                )
             values = _SafeDict(
                 {
                     "first_name": user.first_name,
@@ -87,13 +96,14 @@ def notify(
         return None
 
 
-def send_notification(notification: Notification) -> None:
-    """Send the e-mail, trying up to MAX_ATTEMPTS times in total (HU-27, CA3).
+def send_notification(notification: Notification, tries: int = MAX_ATTEMPTS) -> None:
+    """Send the e-mail, trying up to `tries` times now (HU-27, CA3).
 
-    Every failure is kept in error_message; after the last one the notification
-    stays FAILED. Never raises: it runs after the caller's commit.
+    `attempts` keeps counting across calls (retry_failed_notifications tries once more
+    per run). Every failure is kept in error_message; after the last try the
+    notification stays FAILED. Never raises: it runs after the caller's commit.
     """
-    while notification.attempts < MAX_ATTEMPTS:
+    for _ in range(tries):
         notification.attempts += 1
         try:
             send_mail(notification.subject, notification.body, None, [notification.recipient_email])
@@ -102,11 +112,10 @@ def send_notification(notification: Notification) -> None:
         except Exception as exc:
             notification.error_message = f"{type(exc).__name__}: {exc}"
             logger.warning(
-                "E-mail %s to %s failed (attempt %s/%s): %s",
+                "E-mail %s to %s failed (attempt %s): %s",
                 notification.pk,
                 notification.recipient_email,
                 notification.attempts,
-                MAX_ATTEMPTS,
                 notification.error_message,
             )
             continue
@@ -119,7 +128,7 @@ def send_notification(notification: Notification) -> None:
             "E-mail %s to %s failed after %s attempts",
             notification.pk,
             notification.recipient_email,
-            MAX_ATTEMPTS,
+            notification.attempts,
         )
     try:
         notification.save(
@@ -132,6 +141,16 @@ def send_notification(notification: Notification) -> None:
             notification.status,
             notification.attempts,
         )
+
+
+def _generic_body(event: str, service_request: ServiceRequest | None) -> str:
+    if service_request is None:
+        return f"{EventType(event).label}."
+    # Neutral wording: staff notices (overdue loans) are about someone else's request.
+    return (
+        f"Solicitud #{service_request.pk} ({service_request.get_request_type_display()}): "
+        f"{service_request.get_status_display()}."
+    )
 
 
 class _SafeDict(dict):

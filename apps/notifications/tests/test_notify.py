@@ -85,7 +85,27 @@ class TestSendsTheConfiguredTemplate:
         assert mail.outbox[0].subject == "Recibimos tu solicitud de capacitación"
         assert "«Scopus»" in mail.outbox[0].body
 
-    def test_without_an_active_template_nothing_is_sent(self, user, caplog, on_commit):
+    def test_without_an_active_template_only_the_bell_is_notified(
+        self, user, reservation, caplog, on_commit
+    ):
+        NotificationTemplate.objects.filter(event_type=EventType.REQUEST_APPROVED).update(
+            is_active=False
+        )
+        reservation.status = RequestStatus.APPROVED
+        reservation.save()
+
+        with on_commit():
+            notify(EventType.REQUEST_APPROVED, user, service_request=reservation)
+
+        assert mail.outbox == []
+        notification = Notification.objects.get()
+        assert notification.status == NotificationStatus.NOT_SENT
+        assert notification.template is None
+        assert notification.subject == "Solicitud aprobada"
+        assert notification.body == (f"Solicitud #{reservation.pk} (Reserva de espacio): Aprobada.")
+        assert "No active template for REQUEST_APPROVED" in caplog.text
+
+    def test_generic_notice_without_a_request(self, user, on_commit):
         NotificationTemplate.objects.filter(event_type=EventType.REQUEST_APPROVED).update(
             is_active=False
         )
@@ -93,9 +113,7 @@ class TestSendsTheConfiguredTemplate:
         with on_commit():
             notify(EventType.REQUEST_APPROVED, user)
 
-        assert mail.outbox == []
-        assert not Notification.objects.exists()
-        assert "No active template for REQUEST_APPROVED" in caplog.text
+        assert Notification.objects.get().body == "Solicitud aprobada."
 
     def test_line_breaks_in_the_subject_are_removed(self, user, on_commit):
         NotificationTemplate.objects.filter(

@@ -15,6 +15,7 @@ from apps.advisories.tests.conftest import (
 )
 from apps.core.models import RequestStatus
 from apps.notifications.models import EventType, Notification
+from apps.system_config.models import GeneralParameter
 
 pytestmark = pytest.mark.django_db
 
@@ -163,14 +164,24 @@ class TestCA3Cancel:
         ).exists()
         assert book(client_for(make_user("otra@unicesar.edu.co", "9203")), slot).status_code == 201
 
-    def test_after_the_deadline_is_400(self, client, slot, settings):
+    def test_after_the_deadline_is_400(self, client, slot):
         appointment_id = book(client, slot).json()["id"]
-        settings.ADVISORY_CANCEL_HOURS = 24 * 365
+        # The administrator sets the deadline in the general parameters (HU-28).
+        GeneralParameter.objects.filter(code="cancel-min-hours").update(value=str(24 * 365))
 
         response = client.post(self.cancel_url(appointment_id))
 
         assert response.status_code == 400
-        assert "horas antes de la cita" in response.json()["detail"][0]
+        assert response.json()["detail"] == [
+            "Solo puedes cancelar o reprogramar hasta 8760 horas antes de la cita."
+        ]
+
+    def test_without_the_parameter_the_setting_applies(self, client, slot, settings):
+        GeneralParameter.objects.filter(code="cancel-min-hours").delete()
+        settings.ADVISORY_CANCEL_HOURS = 24 * 365
+        appointment_id = book(client, slot).json()["id"]
+
+        assert client.post(self.cancel_url(appointment_id)).status_code == 400
 
     def test_cannot_cancel_someone_elses_appointment(self, client, slot):
         other = client_for(make_user("otra@unicesar.edu.co", "9204"))
