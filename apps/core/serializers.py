@@ -82,7 +82,11 @@ class MyAccessSerializer(serializers.Serializer):
 
 # --- User profile (RF-06 / HU-06) ---------------------------------------------------
 
-PHONE_PATTERN = re.compile(r"^[\d\s+\-()]*\d[\d\s+\-()]*$")
+# Colombian mobile: 10 digits starting with 3, once spaces, hyphens and +57 are removed.
+MOBILE_PATTERN = re.compile(r"^3\d{9}$")
+PHONE_MESSAGE = (
+    "El celular debe tener 10 dígitos y empezar por 3, p. ej. 300 123 4567 o +57 3001234567."
+)
 # A semester number (e.g. "5") or an academic period (e.g. "2026-1").
 SEMESTER_PATTERN = re.compile(r"^(\d{1,2}|\d{4}-[12])$")
 
@@ -146,7 +150,10 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
         fields = ["phone", "program", "department", "semester"]
         extra_kwargs = {
             "phone": {
-                "help_text": "Dígitos, espacios, +, - y paréntesis. Máximo 20 caracteres.",
+                "help_text": (
+                    "Celular de 10 dígitos que empieza por 3; se aceptan espacios, guiones y "
+                    "el prefijo +57. Se guardan solo los 10 dígitos."
+                ),
                 "error_messages": _text_field_messages("El teléfono"),
             },
             "program": {"error_messages": _text_field_messages("El programa académico")},
@@ -158,11 +165,13 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
         }
 
     def validate_phone(self, value: str) -> str:
-        if value and not PHONE_PATTERN.match(value):
-            raise serializers.ValidationError(
-                "El teléfono solo puede contener dígitos, espacios, +, - y paréntesis."
-            )
-        return value
+        """Store the 10 digits only, so every phone is saved the same way."""
+        if not value:
+            return value
+        digits = re.sub(r"[\s\-]", "", value).removeprefix("+57")
+        if not MOBILE_PATTERN.match(digits):
+            raise serializers.ValidationError(PHONE_MESSAGE)
+        return digits
 
     def validate_semester(self, value: str) -> str:
         if value and not SEMESTER_PATTERN.match(value):

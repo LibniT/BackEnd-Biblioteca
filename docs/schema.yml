@@ -8351,7 +8351,8 @@ components:
         phone:
           type: string
           title: Teléfono
-          description: Dígitos, espacios, +, - y paréntesis. Máximo 20 caracteres.
+          description: Celular de 10 dígitos que empieza por 3; se aceptan espacios,
+            guiones y el prefijo +57. Se guardan solo los 10 dígitos.
           maxLength: 20
         program:
           type: string
