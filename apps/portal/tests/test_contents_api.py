@@ -111,6 +111,14 @@ class TestPublicContents:
             "segundo",
         ]
 
+    def test_scheduled_content_waits_for_its_date(self, api_client):
+        make_content("Programado", published_at=timezone.now() + timedelta(days=1))
+        make_content("Hace un minuto", published_at=timezone.now() - timedelta(minutes=1))
+        make_content("Sin fecha", published_at=None)
+
+        assert sorted(public_slugs(api_client)) == ["hace-un-minuto", "sin-fecha"]
+        assert api_client.get(detail_url("programado")).status_code == 404
+
     def test_does_not_expose_management_fields(self, api_client):
         make_content("Aviso")
 

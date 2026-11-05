@@ -2077,7 +2077,8 @@ paths:
   /api/v1/portal/contents/{slug}/:
     get:
       operationId: portal_contents_retrieve
-      description: Responde 404 si el contenido no existe o no está publicado.
+      description: Responde 404 si el contenido no existe, no está publicado o su
+        fecha de publicación aún no llega.
       summary: Detalle de un contenido del portal
       parameters:
       - in: path
@@ -2154,9 +2155,9 @@ paths:
     post:
       operationId: portal_manage_contents_create
       description: Crea un aviso, noticia o página informativa (CA1). Si `status`
-        es PUBLISHED y no se envía `published_at`, se publica con la fecha actual.
-        Los datos incompletos o inválidos responden 400 con el mensaje de cada campo
-        (CA3).
+        es PUBLISHED y no se envía `published_at`, se publica con la fecha actual;
+        con una fecha futura, el portal lo muestra desde ese momento. Los datos incompletos
+        o inválidos responden 400 con el mensaje de cada campo (CA3).
       summary: Crear contenido del portal (administración)
       tags:
       - portal

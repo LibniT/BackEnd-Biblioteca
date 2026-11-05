@@ -19,6 +19,7 @@ Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_p
 
 - HU-27 · Un evento sin plantilla de correo activa ya no se pierde: el usuario recibe un aviso genérico en la campana (asunto = nombre del evento, cuerpo con la solicitud y su estado) con el estado nuevo `NOT_SENT` («Sin correo»), y no se envía correo. Migración `notifications.0007` (solo `choices`).
 - HU-28 · El tiempo mínimo para cancelar o reprogramar una asesoría se lee del parámetro general `cancel-min-hours` (sembrado con 2 por `system_config.0003`), que el administrador edita en `/api/v1/config/parameters/`. Sin el parámetro se usa `ADVISORY_CANCEL_HOURS`. El correo de la cita muestra el mismo valor.
+- HU-04 · Publicación programada: un contenido publicado con `published_at` futuro no aparece en el portal (listado, detalle ni guía de autoarchivo) hasta esa fecha. Sin fecha o con fecha pasada, se ve como antes.
 
 ### Corregido
 
