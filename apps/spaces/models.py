@@ -10,6 +10,19 @@ class SpaceStatus(models.TextChoices):
     INACTIVE = "INACTIVE", "Inactivo"
 
 
+class SpaceKind(models.TextChoices):
+    STUDY_ROOM = "STUDY_ROOM", "Sala de estudio"
+    MEETING_ROOM = "MEETING_ROOM", "Sala de reuniones"
+    MULTIMEDIA_ROOM = "MULTIMEDIA_ROOM", "Sala multimedia"
+    CUBICLE = "CUBICLE", "Cubículo"
+    LABORATORY = "LABORATORY", "Laboratorio"
+
+
+class SpaceLocation(models.TextChoices):
+    LIBRARY_FLOOR_1 = "LIBRARY_FLOOR_1", "Biblioteca piso 1"
+    LIBRARY_FLOOR_2 = "LIBRARY_FLOOR_2", "Biblioteca piso 2"
+
+
 class Space(TimeStampedModel):
     """Espacio reservable de la Biblioteca (RF-16).
 
@@ -18,6 +31,10 @@ class Space(TimeStampedModel):
 
     name = models.CharField("nombre", max_length=150, unique=True)
     description = models.TextField("descripción", blank=True)
+    kind = models.CharField("tipo", max_length=20, choices=SpaceKind.choices, blank=True)
+    location = models.CharField(
+        "ubicación", max_length=20, choices=SpaceLocation.choices, blank=True
+    )
     capacity = models.PositiveSmallIntegerField("capacidad")
     photo = models.ImageField("fotografía", upload_to="spaces/", blank=True)
     status = models.CharField(
@@ -102,7 +119,8 @@ class SpaceReservation(TimeStampedModel):
 class SpaceBlock(AuditModel):
     """Bloqueo institucional de un espacio por franjas, días o rangos (RF-20).
 
-    Sin horas, el bloqueo cubre los días completos.
+    Sin horas, el bloqueo cubre los días completos. Quitar un bloqueo no lo borra: queda
+    cancelado con su motivo (y quien lo quitó en updated_by) para la auditoría.
     """
 
     space = models.ForeignKey(
@@ -113,6 +131,8 @@ class SpaceBlock(AuditModel):
     start_time = models.TimeField("hora de inicio", null=True, blank=True)
     end_time = models.TimeField("hora de fin", null=True, blank=True)
     reason = models.TextField("motivo")
+    cancelled_at = models.DateTimeField("cancelado el", null=True, blank=True)
+    cancel_reason = models.TextField("motivo de la cancelación", blank=True)
 
     class Meta:
         verbose_name = "bloqueo de espacio"

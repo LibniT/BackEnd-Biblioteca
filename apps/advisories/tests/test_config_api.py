@@ -59,6 +59,13 @@ class TestTopics:
         assert response.status_code == 400
         assert response.json()["name"] == ["Ya existe un tema con este nombre."]
 
+    def test_search_by_name(self, admin_client, topic):
+        AdvisoryTopic.objects.create(name="Zotero")
+
+        response = admin_client.get(TOPICS_URL, {"search": "apa"})
+
+        assert [t["name"] for t in response.json()["results"]] == ["Normas APA"]
+
     def test_a_topic_with_schedules_cannot_be_deleted(self, admin_client, topic, facilitator):
         make_schedule(topic, facilitator)
         url = reverse("advisories:manage-topic-detail", args=[topic.pk])

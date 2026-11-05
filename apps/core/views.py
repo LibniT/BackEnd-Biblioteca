@@ -30,6 +30,7 @@ from .serializers import (
     ProfileUpdateSerializer,
     RequestSummarySerializer,
     RoleSerializer,
+    UserActiveSerializer,
     UserRoleSerializer,
     UserWithRolesSerializer,
 )
@@ -178,7 +179,7 @@ class UserSearchView(ListAPIView):
     serializer_class = UserWithRolesSerializer
 
     def get_queryset(self):
-        queryset = _users_with_roles().order_by("last_name", "first_name")
+        queryset = _users_with_roles().order_by("last_name", "first_name", "pk")
         term = self.request.query_params.get("search", "").strip()
         if term:
             queryset = queryset.filter(
@@ -188,6 +189,32 @@ class UserSearchView(ListAPIView):
                 | Q(last_name__icontains=term)
             )
         return queryset
+
+
+class UserDetailView(APIView):
+    permission_classes = [HasPermissionCode]
+    required_permission = rbac.MANAGE_ROLES
+
+    @extend_schema(
+        summary="Activar o desactivar un usuario",
+        description=(
+            "Solo cambia `is_active` (HU-07). Una cuenta desactivada no puede iniciar sesión "
+            "ni renovar su token, y su token actual deja de servir; sus solicitudes y roles "
+            "se conservan. Responde 400 si intentas desactivar tu propia cuenta o cambiar un "
+            "superusuario (eso se hace en el admin de Django), y 404 si el usuario no existe."
+        ),
+        request=UserActiveSerializer,
+        responses={200: UserWithRolesSerializer},
+        tags=["rbac"],
+    )
+    def patch(self, request, user_id):
+        user = _get_user(user_id)
+        serializer = UserActiveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        rbac.set_user_active(
+            user=user, is_active=serializer.validated_data["is_active"], changed_by=request.user
+        )
+        return Response(UserWithRolesSerializer(_users_with_roles().get(pk=user.pk)).data)
 
 
 class UserRoleListView(APIView):

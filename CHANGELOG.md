@@ -2,6 +2,33 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones con [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_plan.md).
+
+### Agregado
+
+- Paginación para la web y el móvil: todas las listas paginadas aceptan `?page_size=` (por defecto 20, máximo 100). Ver la convención en el README.
+- `search` en `GET /api/v1/notifications/templates/` (nombre, asunto, cuerpo y nombre del evento o del servicio) y en `GET /api/v1/advisories/manage/topics/` (nombre), para que el buscador de esas pantallas pagine en el servidor.
+- HU-20 · `GET /api/v1/spaces/blocks/`: bloqueos vigentes, paginados, filtrables por `space`, `date_from` y `date_to` (aparece todo bloqueo con algún día en el rango). Mismo permiso que crear bloqueos (`spaces.manage_reservations`).
+- HU-20 · `POST /api/v1/spaces/blocks/{id}/cancel/` con `reason` obligatorio: quita el bloqueo sin borrarlo (queda con `cancelled_at`, `cancel_reason` y `cancelled_by` para la auditoría) y sus franjas vuelven a estar disponibles. Las reservas que canceló al crearse no se restauran. 400 si ya estaba cancelado o ya terminó. Migración `spaces.0004`.
+- HU-16 · Tipo (`kind`: `STUDY_ROOM`, `MEETING_ROOM`, `MULTIMEDIA_ROOM`, `CUBICLE`, `LABORATORY`) y ubicación (`location`: `LIBRARY_FLOOR_1`, `LIBRARY_FLOOR_2`) del espacio, opcionales, con `kind_display` y `location_display`. Se editan en `/api/v1/spaces/manage/` y los ve el público en `/api/v1/spaces/`. Migración `spaces.0005`; `spaces.0006` copia los valores que el portal guardaba en el parámetro `space-catalog` (acepta códigos o nombres en español), que ya se puede borrar.
+- HU-07 · `PATCH /api/v1/users/{id}/` con `{"is_active": false|true}` (permiso `core.manage_roles`): desactiva o reactiva una cuenta. La cuenta desactivada no puede iniciar sesión ni renovar su token, y su token actual deja de servir; conserva solicitudes y roles. Nadie puede desactivarse a sí mismo y un superusuario solo se cambia en el admin de Django (400).
+- HU-19 · `changed_by_name` (nombre completo) en el historial de `GET /api/v1/spaces/manage/reservations/{id}/`, junto al correo de `changed_by`.
+- HU-27 · Comando `retry_failed_notifications`: reintenta una vez por ejecución los correos fallidos de las últimas 24 horas. Corre en el servicio `jobs` de Docker cada 15 minutos; en el servidor, programarlo igual (ver README).
+- HU-27 · La campana (`GET /api/v1/notifications/me/`) trae `status`, `status_display` y `sent_at` del correo, y `request_type` para enlazar cada aviso a su servicio.
+
+### Cambiado
+
+- HU-27 · Un evento sin plantilla de correo activa ya no se pierde: el usuario recibe un aviso genérico en la campana (asunto = nombre del evento, cuerpo con la solicitud y su estado) con el estado nuevo `NOT_SENT` («Sin correo»), y no se envía correo. Migración `notifications.0007` (solo `choices`).
+- HU-28 · El tiempo mínimo para cancelar o reprogramar una asesoría se lee del parámetro general `cancel-min-hours` (sembrado con 2 por `system_config.0003`), que el administrador edita en `/api/v1/config/parameters/`. Sin el parámetro se usa `ADVISORY_CANCEL_HOURS`. El correo de la cita muestra el mismo valor.
+- HU-04 · Publicación programada: un contenido publicado con `published_at` futuro no aparece en el portal (listado, detalle ni guía de autoarchivo) hasta esa fecha. Sin fecha o con fecha pasada, se ve como antes.
+- `PATCH /api/v1/me/`: el teléfono debe ser un celular de 10 dígitos que empiece por 3 (se aceptan espacios, guiones y el prefijo +57) y se guarda solo con los 10 dígitos. Antes se aceptaba cualquier combinación de dígitos, espacios, `+`, `-` y paréntesis. Un teléfono vacío sigue borrándolo, y un teléfono viejo que no cumpla solo se valida cuando el usuario lo vuelve a enviar.
+
+### Corregido
+
+- Orden con desempate por `pk` en usuarios, mis asesorías, mis capacitaciones y periodos académicos: con nombres o fechas repetidas, un registro ya no puede repetirse o saltarse al cambiar de página.
+
 ## [1.1.0] - 2026-11-01
 
 Auditoría del backend: lo que el frontend necesitaba para dejar los datos de demostración, cierre automático de solicitudes pasadas y mantenimiento. Detalle, decisiones y cambios para el frontend en [`docs/auditoria_backend_2026_11.md`](docs/auditoria_backend_2026_11.md).

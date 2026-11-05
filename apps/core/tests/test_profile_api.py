@@ -5,6 +5,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from apps.core.models import User, UserType
+from apps.core.serializers import PHONE_MESSAGE
 
 pytestmark = pytest.mark.django_db
 
@@ -126,7 +127,7 @@ class TestCA2InstitutionalDataIsReadOnly:
 class TestCA3UpdateProfile:
     def test_valid_data_is_saved(self, student):
         payload = {
-            "phone": "+57 (300) 123-4567",
+            "phone": "3001234567",
             "program": "Licenciatura en Matemáticas",
             "department": "Facultad de Educación",
             "semester": "2026-1",
@@ -139,10 +140,19 @@ class TestCA3UpdateProfile:
         assert {key: body[key] for key in payload} == payload
         assert body["institutional_id"] == "1001"
         student.refresh_from_db()
-        assert student.phone == "+57 (300) 123-4567"
+        assert student.phone == "3001234567"
         assert student.program == "Licenciatura en Matemáticas"
         assert student.department == "Facultad de Educación"
         assert student.semester == "2026-1"
+
+    @pytest.mark.parametrize(
+        "phone", ["300 123 4567", "300-123-4567", "+57 3001234567", "+57 300 123 4567"]
+    )
+    def test_phone_is_saved_as_its_10_digits(self, student, phone):
+        response = client_for(student).patch(PROFILE_URL, {"phone": phone}, format="json")
+
+        assert response.status_code == 200
+        assert response.json()["phone"] == "3001234567"
 
     def test_partial_update_keeps_other_fields(self, student):
         client_for(student).patch(PROFILE_URL, {"semester": "6"}, format="json")
@@ -175,16 +185,13 @@ class TestCA4InvalidData:
     @pytest.mark.parametrize(
         ("payload", "field", "message"),
         [
-            (
-                {"phone": "300-ABC-123"},
-                "phone",
-                "El teléfono solo puede contener dígitos, espacios, +, - y paréntesis.",
-            ),
-            (
-                {"phone": "+-()"},
-                "phone",
-                "El teléfono solo puede contener dígitos, espacios, +, - y paréntesis.",
-            ),
+            ({"phone": "300-ABC-123"}, "phone", PHONE_MESSAGE),
+            ({"phone": "+-()"}, "phone", PHONE_MESSAGE),
+            ({"phone": "300123456"}, "phone", PHONE_MESSAGE),  # 9 digits
+            ({"phone": "30012345678"}, "phone", PHONE_MESSAGE),  # 11 digits
+            ({"phone": "6015551234"}, "phone", PHONE_MESSAGE),  # landline
+            ({"phone": "(300) 123-4567"}, "phone", PHONE_MESSAGE),
+            ({"phone": "+1 3001234567"}, "phone", PHONE_MESSAGE),
             ({"phone": "1" * 21}, "phone", "El teléfono no puede superar 20 caracteres."),
             (
                 {"program": "x" * 151},

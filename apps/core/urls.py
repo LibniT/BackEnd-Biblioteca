@@ -11,6 +11,7 @@ from .views import (
     RoleListView,
     TokenObtainView,
     TokenRefreshThrottledView,
+    UserDetailView,
     UserRoleDetailView,
     UserRoleListView,
     UserSearchView,
@@ -24,6 +25,7 @@ urlpatterns = [
     path("roles/", RoleListView.as_view(), name="role-list"),
     path("permissions/", PermissionListView.as_view(), name="permission-list"),
     path("users/", UserSearchView.as_view(), name="user-search"),
+    path("users/<uuid:user_id>/", UserDetailView.as_view(), name="user-detail"),
     path("users/<uuid:user_id>/roles/", UserRoleListView.as_view(), name="user-role-list"),
     path(
         "users/<uuid:user_id>/roles/<int:role_id>/",

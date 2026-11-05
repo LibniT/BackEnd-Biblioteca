@@ -50,6 +50,7 @@ def find_conflicts(space, start_dt, end_dt, exclude_id=None):
     # and, if it has times, those overlap with the target interval.
     block_qs = SpaceBlock.objects.filter(
         space=space,
+        cancelled_at__isnull=True,
         start_date__lte=target_date,
         end_date__gte=target_date,
     )
@@ -580,6 +581,8 @@ def modify_space_reservation(
 # --- Blocks (HU-20) --------------------------------------------------------------------
 
 BLOCK_CANCELLATION_REASON = "Bloqueo institucional: {reason}"
+BLOCK_ALREADY_CANCELLED_MESSAGE = "El bloqueo ya estaba cancelado."
+BLOCK_ALREADY_ENDED_MESSAGE = "El bloqueo ya terminó: no se puede cancelar."
 
 
 def create_space_block(
@@ -628,6 +631,28 @@ def create_space_block(
                 # cancel_reservation() runs in its own savepoint, so the block stays.
                 continue
     return block, cancelled
+
+
+def cancel_space_block(block: SpaceBlock, reason: str, actor) -> SpaceBlock:
+    """Lift a block: it stays saved as cancelled, with the reason and who did it (HU-20).
+
+    Its time slots are free again for new reservations. The reservations the block
+    cancelled when it was created are not restored.
+    """
+    reason = reason.strip()
+    if not reason:
+        raise ValidationError({"reason": [REASON_REQUIRED_MESSAGE]})
+    with transaction.atomic():
+        block = SpaceBlock.objects.select_for_update().get(pk=block.pk)
+        if block.cancelled_at is not None:
+            raise ValidationError({"detail": [BLOCK_ALREADY_CANCELLED_MESSAGE]})
+        if block.end_date < timezone.localdate():
+            raise ValidationError({"detail": [BLOCK_ALREADY_ENDED_MESSAGE]})
+        block.cancelled_at = timezone.now()
+        block.cancel_reason = reason
+        block.updated_by = actor
+        block.save(update_fields=["cancelled_at", "cancel_reason", "updated_by", "updated_at"])
+    return block
 
 
 # --- Automatic closing of past reservations --------------------------------------------

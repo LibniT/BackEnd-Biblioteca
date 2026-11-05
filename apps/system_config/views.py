@@ -110,7 +110,7 @@ class AcademicPeriodListView(PublicCatalogMixin, ListCreateAPIView):
         is_active = _bool_param(self.request, "is_active")
         if is_active is not None:
             periods = periods.filter(is_active=is_active)
-        return periods.order_by("-start_date")
+        return periods.order_by("-start_date", "-pk")
 
 
 @extend_schema_view(

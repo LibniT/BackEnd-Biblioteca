@@ -49,6 +49,8 @@ class NotificationStatus(models.TextChoices):
     PENDING = "PENDING", "Pendiente"
     SENT = "SENT", "Enviada"
     FAILED = "FAILED", "Fallida"
+    # The event had no active template: the bell shows it, no e-mail is sent.
+    NOT_SENT = "NOT_SENT", "Sin correo"
 
 
 class Notification(TimeStampedModel):

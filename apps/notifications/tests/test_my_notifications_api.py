@@ -2,10 +2,11 @@
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.core.models import User, UserType
-from apps.notifications.models import EventType, Notification
+from apps.core.models import RequestType, ServiceRequest, User, UserType
+from apps.notifications.models import EventType, Notification, NotificationStatus
 
 pytestmark = pytest.mark.django_db
 
@@ -29,13 +30,14 @@ def client_for(user):
     return client
 
 
-def make_notification(user, subject="Tu solicitud #1 fue aprobada"):
+def make_notification(user, subject="Tu solicitud #1 fue aprobada", **extra):
     return Notification.objects.create(
         user=user,
         event_type=EventType.REQUEST_APPROVED,
         recipient_email=user.email,
         subject=subject,
         body="Hola",
+        **extra,
     )
 
 
@@ -66,6 +68,33 @@ class TestList:
         row = body["results"][0]
         assert row["event_label"] == "Solicitud aprobada"
         assert row["is_read"] is False
+
+    def test_shows_the_e_mail_status_and_the_service(self, ana):
+        loan = ServiceRequest.objects.create(requester=ana, request_type=RequestType.TABLET_LOAN)
+        make_notification(
+            ana, service_request=loan, status=NotificationStatus.SENT, sent_at=timezone.now()
+        )
+        make_notification(ana, status=NotificationStatus.NOT_SENT)
+
+        rows = client_for(ana).get(LIST_URL).json()["results"]
+
+        assert [(r["request_type"], r["status"], r["status_display"]) for r in rows] == [
+            (None, "NOT_SENT", "Sin correo"),
+            ("TABLET_LOAN", "SENT", "Enviada"),
+        ]
+        assert rows[0]["sent_at"] is None
+        assert rows[1]["sent_at"] is not None
+
+    def test_queries_do_not_grow_with_rows(self, ana, django_assert_num_queries):
+        for _ in range(5):
+            advisory = ServiceRequest.objects.create(
+                requester=ana, request_type=RequestType.ADVISORY
+            )
+            make_notification(ana, service_request=advisory)
+        client = client_for(ana)
+
+        with django_assert_num_queries(3):  # count, page, unread_count
+            client.get(LIST_URL)
 
     def test_empty(self, ana):
         body = client_for(ana).get(LIST_URL).json()

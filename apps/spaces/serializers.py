@@ -7,7 +7,15 @@ from rest_framework.validators import UniqueValidator
 
 from apps.core.models import RequestStatus, ServiceRequestHistory, User
 
-from .models import Space, SpaceBlock, SpaceReservation, SpaceSchedule, SpaceStatus
+from .models import (
+    Space,
+    SpaceBlock,
+    SpaceKind,
+    SpaceLocation,
+    SpaceReservation,
+    SpaceSchedule,
+    SpaceStatus,
+)
 
 ALLOWED_PHOTO_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
@@ -113,6 +121,8 @@ class SpaceScheduleBriefSerializer(serializers.ModelSerializer):
 class PublicSpaceSerializer(serializers.ModelSerializer):
     """A space as the public catalog shows it: only active opening hours, no admin data."""
 
+    kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    location_display = serializers.CharField(source="get_location_display", read_only=True)
     schedules = SpaceScheduleBriefSerializer(source="active_schedules", many=True, read_only=True)
 
     class Meta:
@@ -121,6 +131,10 @@ class PublicSpaceSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "description",
+            "kind",
+            "kind_display",
+            "location",
+            "location_display",
             "capacity",
             "photo",
             "requires_approval",
@@ -147,6 +161,8 @@ class SpaceWriteSerializer(serializers.ModelSerializer):
     """
 
     status_display = serializers.CharField(source="get_status_display", read_only=True)
+    kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    location_display = serializers.CharField(source="get_location_display", read_only=True)
     schedules = SpaceScheduleSerializer(many=True, read_only=True)
 
     class Meta:
@@ -155,6 +171,10 @@ class SpaceWriteSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "description",
+            "kind",
+            "kind_display",
+            "location",
+            "location_display",
             "capacity",
             "photo",
             "status",
@@ -189,6 +209,20 @@ class SpaceWriteSerializer(serializers.ModelSerializer):
                     "invalid": "La capacidad debe ser un número entero.",
                     "min_value": "La capacidad debe ser de al menos 1 persona.",
                     "max_value": "La capacidad no puede ser mayor que {max_value}.",
+                },
+            },
+            "kind": {
+                "help_text": "Tipo de espacio; vacío si no se ha definido.",
+                "error_messages": {
+                    "invalid_choice": "Tipo no válido. Usa: " + ", ".join(SpaceKind.values) + "."
+                },
+            },
+            "location": {
+                "help_text": "Ubicación del espacio; vacío si no se ha definido.",
+                "error_messages": {
+                    "invalid_choice": "Ubicación no válida. Usa: "
+                    + ", ".join(SpaceLocation.values)
+                    + "."
                 },
             },
             "photo": {
@@ -409,16 +443,9 @@ def _active_space_field(**kwargs):
     )
 
 
-class ReservationInboxQuerySerializer(serializers.Serializer):
-    """Query string of GET /api/v1/spaces/manage/reservations/."""
+class SpacePeriodQuerySerializer(serializers.Serializer):
+    """Query string of GET /api/v1/spaces/blocks/: a space and a date range."""
 
-    status = serializers.ChoiceField(
-        choices=RequestStatus.choices,
-        required=False,
-        error_messages={
-            "invalid_choice": "Estado no válido. Usa: " + ", ".join(RequestStatus.values) + "."
-        },
-    )
     space = serializers.IntegerField(
         required=False,
         min_value=1,
@@ -429,7 +456,6 @@ class ReservationInboxQuerySerializer(serializers.Serializer):
     )
     date_from = serializers.DateField(required=False, error_messages=DATE_ERRORS)
     date_to = serializers.DateField(required=False, error_messages=DATE_ERRORS)
-    search = serializers.CharField(required=False, allow_blank=True)
 
     def validate(self, attrs):
         date_from, date_to = attrs.get("date_from"), attrs.get("date_to")
@@ -438,6 +464,19 @@ class ReservationInboxQuerySerializer(serializers.Serializer):
                 {"date_to": ["La fecha final no puede ser anterior a la fecha inicial."]}
             )
         return attrs
+
+
+class ReservationInboxQuerySerializer(SpacePeriodQuerySerializer):
+    """Query string of GET /api/v1/spaces/manage/reservations/."""
+
+    status = serializers.ChoiceField(
+        choices=RequestStatus.choices,
+        required=False,
+        error_messages={
+            "invalid_choice": "Estado no válido. Usa: " + ", ".join(RequestStatus.values) + "."
+        },
+    )
+    search = serializers.CharField(required=False, allow_blank=True)
 
 
 class RequesterSerializer(serializers.ModelSerializer):
@@ -489,6 +528,9 @@ class ReservationHistorySerializer(serializers.ModelSerializer):
     changed_by = serializers.SerializerMethodField(
         help_text="Correo de quien hizo el cambio; null si lo hizo el sistema."
     )
+    changed_by_name = serializers.SerializerMethodField(
+        help_text="Nombre completo de quien hizo el cambio; null si lo hizo el sistema."
+    )
 
     class Meta:
         model = ServiceRequestHistory
@@ -498,12 +540,16 @@ class ReservationHistorySerializer(serializers.ModelSerializer):
             "new_status",
             "new_status_display",
             "changed_by",
+            "changed_by_name",
             "reason",
             "created_at",
         ]
 
     def get_changed_by(self, entry) -> str | None:
         return entry.changed_by.email if entry.changed_by else None
+
+    def get_changed_by_name(self, entry) -> str | None:
+        return entry.changed_by.get_full_name() if entry.changed_by else None
 
 
 class ReservationDetailSerializer(ReservationInboxSerializer):
@@ -724,12 +770,17 @@ class SpaceBlockCreateSerializer(serializers.Serializer):
 
 
 class SpaceBlockSerializer(serializers.ModelSerializer):
-    """A block just created, with the reservations it cancelled."""
+    """A block. Just created, it also lists the reservations it cancelled."""
 
     space = SpaceBriefSerializer(read_only=True)
     created_by = serializers.SerializerMethodField(help_text="Correo de quien creó el bloqueo.")
+    cancelled_by = serializers.SerializerMethodField(
+        help_text="Correo de quien quitó el bloqueo; null si sigue vigente."
+    )
     cancelled_reservations = serializers.SerializerMethodField(
-        help_text="Reservas canceladas por el bloqueo; vacío si no afectó ninguna."
+        help_text=(
+            "Reservas canceladas al crear el bloqueo; vacío si no afectó ninguna o en el listado."
+        )
     )
 
     class Meta:
@@ -744,11 +795,19 @@ class SpaceBlockSerializer(serializers.ModelSerializer):
             "reason",
             "created_by",
             "created_at",
+            "cancelled_at",
+            "cancel_reason",
+            "cancelled_by",
             "cancelled_reservations",
         ]
 
     def get_created_by(self, block) -> str | None:
         return block.created_by.email if block.created_by else None
+
+    def get_cancelled_by(self, block) -> str | None:
+        if block.cancelled_at is None or block.updated_by is None:
+            return None
+        return block.updated_by.email
 
     @extend_schema_field(AffectedReservationSerializer(many=True))
     def get_cancelled_reservations(self, block):

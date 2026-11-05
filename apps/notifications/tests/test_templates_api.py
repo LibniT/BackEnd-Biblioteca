@@ -85,6 +85,25 @@ class TestTemplates:
         assert body["request_type_display"] == "Capacitación"
         assert len(admin_client.get(LIST_URL).json()["results"]) == 2
 
+    def test_search_by_text_event_or_service(self, admin_client):
+        make_template()
+        make_template(
+            name="Reserva aprobada",
+            event_type=EventType.REQUEST_APPROVED,
+            request_type=RequestType.SPACE_RESERVATION,
+            subject="Tu reserva",
+            body="Te esperamos en {space}.",
+        )
+
+        def names(term):
+            response = admin_client.get(LIST_URL, {"search": term})
+            return [template["name"] for template in response.json()["results"]]
+
+        assert names("pendiente") == ["Solicitud creada"]  # body
+        assert names("aprobada") == ["Reserva aprobada"]  # event label
+        assert names("reserva de espacio") == ["Reserva aprobada"]  # service label
+        assert len(names("")) == 2
+
     def test_generic_template_has_no_request_type(self, admin_client):
         response = admin_client.post(LIST_URL, valid_payload(request_type=""), format="json")
 
