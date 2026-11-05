@@ -37,3 +37,22 @@ def revoke_role(*, user: User, role: Role, revoked_by: User | None) -> None:
     deleted, _ = UserRole.objects.filter(user=user, role=role).delete()
     if not deleted:
         raise NotFound("El usuario no tiene este rol.")
+
+
+def set_user_active(*, user: User, is_active: bool, changed_by: User) -> User:
+    """Activate or deactivate an account (HU-07).
+
+    A deactivated user cannot log in or refresh a token, and their current access token
+    stops working too. Nobody can deactivate themselves (same reason as CA4), and a
+    superuser is only changed from the Django admin.
+    """
+    if user.pk == changed_by.pk:
+        raise ValidationError({"is_active": ["No puedes desactivar tu propia cuenta."]})
+    if user.is_superuser:
+        raise ValidationError(
+            {"is_active": ["Un superusuario solo se puede cambiar desde el admin de Django."]}
+        )
+    if user.is_active != is_active:
+        user.is_active = is_active
+        user.save(update_fields=["is_active", "updated_at"])
+    return user

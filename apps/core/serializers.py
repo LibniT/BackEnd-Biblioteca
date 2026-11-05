@@ -64,6 +64,19 @@ class UserWithRolesSerializer(serializers.ModelSerializer):
         return sorted(ur.role.name for ur in user.user_roles.all())
 
 
+class UserActiveSerializer(serializers.Serializer):
+    """Body of PATCH /api/v1/users/<id>/: only the account status can change."""
+
+    is_active = serializers.BooleanField(
+        help_text="false desactiva la cuenta (no puede iniciar sesión); true la reactiva.",
+        error_messages={
+            "required": "Envía `is_active` con true o false.",
+            "invalid": "`is_active` debe ser true o false.",
+            "null": "`is_active` debe ser true o false.",
+        },
+    )
+
+
 class AssignRoleSerializer(serializers.Serializer):
     role = serializers.PrimaryKeyRelatedField(
         queryset=Role.objects.all(),

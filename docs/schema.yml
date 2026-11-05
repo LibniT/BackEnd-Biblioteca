@@ -5425,6 +5425,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedUserWithRolesList'
           description: ''
+  /api/v1/users/{user_id}/:
+    patch:
+      operationId: users_partial_update
+      description: Solo cambia `is_active` (HU-07). Una cuenta desactivada no puede
+        iniciar sesión ni renovar su token, y su token actual deja de servir; sus
+        solicitudes y roles se conservan. Responde 400 si intentas desactivar tu propia
+        cuenta o cambiar un superusuario (eso se hace en el admin de Django), y 404
+        si el usuario no existe.
+      summary: Activar o desactivar un usuario
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - rbac
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedUserActive'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedUserActive'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedUserActive'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserWithRoles'
+          description: ''
   /api/v1/users/{user_id}/roles/:
     get:
       operationId: users_roles_list
@@ -8620,6 +8659,15 @@ components:
           format: date-time
           readOnly: true
           title: Actualizado
+    PatchedUserActive:
+      type: object
+      description: 'Body of PATCH /api/v1/users/<id>/: only the account status can
+        change.'
+      properties:
+        is_active:
+          type: boolean
+          description: false desactiva la cuenta (no puede iniciar sesión); true la
+            reactiva.
     Permission:
       type: object
       properties:
