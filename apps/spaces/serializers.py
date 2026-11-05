@@ -528,6 +528,9 @@ class ReservationHistorySerializer(serializers.ModelSerializer):
     changed_by = serializers.SerializerMethodField(
         help_text="Correo de quien hizo el cambio; null si lo hizo el sistema."
     )
+    changed_by_name = serializers.SerializerMethodField(
+        help_text="Nombre completo de quien hizo el cambio; null si lo hizo el sistema."
+    )
 
     class Meta:
         model = ServiceRequestHistory
@@ -537,12 +540,16 @@ class ReservationHistorySerializer(serializers.ModelSerializer):
             "new_status",
             "new_status_display",
             "changed_by",
+            "changed_by_name",
             "reason",
             "created_at",
         ]
 
     def get_changed_by(self, entry) -> str | None:
         return entry.changed_by.email if entry.changed_by else None
+
+    def get_changed_by_name(self, entry) -> str | None:
+        return entry.changed_by.get_full_name() if entry.changed_by else None
 
 
 class ReservationDetailSerializer(ReservationInboxSerializer):

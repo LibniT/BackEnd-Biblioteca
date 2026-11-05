@@ -4,7 +4,8 @@
 # (README > Despliegue); run only one scheduler per database.
 #
 # Every job can run again safely: reminders go out once per reservation, an overdue
-# loan is marked once and a closed request is not touched again.
+# loan is marked once, a closed request is not touched again and an e-mail that was
+# already sent is not retried.
 
 INTERVAL="${JOBS_INTERVAL:-900}"
 
@@ -20,5 +21,6 @@ while true; do
     python manage.py check_overdue_loans || echo "jobs: check_overdue_loans falló"
     python manage.py send_reminders || echo "jobs: send_reminders falló"
     python manage.py close_past_requests || echo "jobs: close_past_requests falló"
+    python manage.py retry_failed_notifications || echo "jobs: retry_failed_notifications falló"
     sleep "$INTERVAL"
 done

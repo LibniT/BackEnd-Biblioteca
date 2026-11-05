@@ -96,13 +96,14 @@ def notify(
         return None
 
 
-def send_notification(notification: Notification) -> None:
-    """Send the e-mail, trying up to MAX_ATTEMPTS times in total (HU-27, CA3).
+def send_notification(notification: Notification, tries: int = MAX_ATTEMPTS) -> None:
+    """Send the e-mail, trying up to `tries` times now (HU-27, CA3).
 
-    Every failure is kept in error_message; after the last one the notification
-    stays FAILED. Never raises: it runs after the caller's commit.
+    `attempts` keeps counting across calls (retry_failed_notifications tries once more
+    per run). Every failure is kept in error_message; after the last try the
+    notification stays FAILED. Never raises: it runs after the caller's commit.
     """
-    while notification.attempts < MAX_ATTEMPTS:
+    for _ in range(tries):
         notification.attempts += 1
         try:
             send_mail(notification.subject, notification.body, None, [notification.recipient_email])
@@ -111,11 +112,10 @@ def send_notification(notification: Notification) -> None:
         except Exception as exc:
             notification.error_message = f"{type(exc).__name__}: {exc}"
             logger.warning(
-                "E-mail %s to %s failed (attempt %s/%s): %s",
+                "E-mail %s to %s failed (attempt %s): %s",
                 notification.pk,
                 notification.recipient_email,
                 notification.attempts,
-                MAX_ATTEMPTS,
                 notification.error_message,
             )
             continue
@@ -128,7 +128,7 @@ def send_notification(notification: Notification) -> None:
             "E-mail %s to %s failed after %s attempts",
             notification.pk,
             notification.recipient_email,
-            MAX_ATTEMPTS,
+            notification.attempts,
         )
     try:
         notification.save(
