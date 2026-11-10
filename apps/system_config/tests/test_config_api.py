@@ -7,7 +7,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from apps.core.models import Role, User, UserRole, UserType
-from apps.core.rbac import ADMIN_ROLE_NAME
+from apps.core.rbac import ADMIN_ROLE_CODE
 from apps.system_config.business_days import int_parameter
 from apps.system_config.models import (
     AcademicPeriod,
@@ -73,7 +73,7 @@ def make_schedule(day, opening, closing, **extra):
 def admin():
     # The Administrador role gets system_config.manage_parameters from system_config.0002.
     user = make_user("admin@unicesar.edu.co", "9001", user_type=UserType.ADMINISTRATIVE)
-    UserRole.objects.create(user=user, role=Role.objects.get(name=ADMIN_ROLE_NAME))
+    UserRole.objects.create(user=user, role=Role.objects.get(code=ADMIN_ROLE_CODE))
     return user
 
 

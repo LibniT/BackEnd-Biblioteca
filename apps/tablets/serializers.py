@@ -3,6 +3,8 @@
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
+from apps.core.models import RequestStatus
+
 from .models import DeviceCondition, IncidentType, LoanIncident, Tablet, TabletLoan
 
 TERMS_MESSAGE = "Debes aceptar las condiciones de uso para solicitar el préstamo."
@@ -241,8 +243,28 @@ class StaffLoanQuerySerializer(serializers.Serializer):
     user = serializers.CharField(
         required=False, help_text="Correo, nombres o identificación del usuario."
     )
+    search = serializers.CharField(
+        required=False,
+        help_text="Radicado (TB-12 o 12, el `id` del préstamo), código de tablet, correo, "
+        "nombres o identificación.",
+    )
     date = serializers.DateField(required=False)
-    status = serializers.CharField(required=False)
+    status = serializers.CharField(
+        required=False, help_text="Uno o varios estados separados por coma: PENDING,APPROVED."
+    )
+    # allow_null: when absent it stays None (a plain BooleanField would read it as false).
+    has_incident = serializers.BooleanField(
+        required=False, allow_null=True, help_text="true: solo préstamos con novedades."
+    )
+
+    def validate_status(self, value: str) -> list[str]:
+        statuses = [part.strip() for part in value.split(",") if part.strip()]
+        unknown = [status for status in statuses if status not in RequestStatus.values]
+        if unknown:
+            raise serializers.ValidationError(
+                f"Estado no válido: {', '.join(unknown)}. Usa: {', '.join(RequestStatus.values)}."
+            )
+        return statuses
 
 
 class DeliverSerializer(serializers.Serializer):

@@ -4,7 +4,8 @@ from django.db import transaction
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
-from apps.core.models import DayOfWeek, RequestStatus, User
+from apps.core.models import DayOfWeek, RequestStatus, User, UserRole
+from apps.core.rbac import FACILITATOR_ROLE_CODE
 
 from . import services
 from .models import (
@@ -24,6 +25,7 @@ DAYS_MESSAGE = "Elige al menos un día de la semana."
 EXCEPTION_DATE_MESSAGE = "La fecha debe estar dentro de la vigencia de la jornada."
 FULL_DAY_TIMES_MESSAGE = "Una excepción de día completo no lleva horas."
 PARTIAL_TIMES_MESSAGE = "Una excepción por franja necesita hora de inicio y de fin."
+FACILITATOR_MESSAGE = "El facilitador debe ser un usuario activo con el rol Facilitador."
 
 
 class AppointmentToReviewSerializer(serializers.Serializer):
@@ -77,7 +79,16 @@ class AdvisoryScheduleSerializer(serializers.ModelSerializer):
     """A recurring schedule; saving a valid one generates its slots (HU-13, CA1)."""
 
     topic = serializers.PrimaryKeyRelatedField(queryset=AdvisoryTopic.objects.all())
-    facilitator = serializers.PrimaryKeyRelatedField(queryset=User.objects.filter(is_active=True))
+    facilitator = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.filter(
+            is_active=True,
+            pk__in=UserRole.objects.filter(
+                role__code=FACILITATOR_ROLE_CODE, role__is_active=True
+            ).values("user"),
+        ),
+        help_text="Usuario con el rol `facilitador` (GET /users/?role=facilitador).",
+        error_messages={"does_not_exist": FACILITATOR_MESSAGE},
+    )
     topic_name = serializers.CharField(source="topic.name", read_only=True)
     facilitator_name = serializers.CharField(source="facilitator.get_full_name", read_only=True)
     days = serializers.ListField(

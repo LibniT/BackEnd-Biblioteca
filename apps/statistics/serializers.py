@@ -81,12 +81,22 @@ class SummarySerializer(serializers.Serializer):
 
     to = serializers.DateField()
     total = serializers.IntegerField()
+    unique_users = serializers.IntegerField(help_text="Personas distintas que usaron servicios.")
     by_service = SeriesSerializer()
     by_month = SeriesSerializer()
     by_user_type = SeriesSerializer()
     by_program = SeriesSerializer()
+    by_department = SeriesSerializer(help_text="Dependencia (facultad) del perfil del usuario.")
     by_status = SeriesSerializer()
     by_modality = SeriesSerializer()
+    by_service_month = serializers.DictField(
+        child=SeriesSerializer(),
+        help_text="Por servicio (mismas etiquetas de `by_service`): usos por mes.",
+    )
+    by_service_department = serializers.DictField(
+        child=SeriesSerializer(),
+        help_text="Por servicio (mismas etiquetas de `by_service`): usos por dependencia.",
+    )
     message = serializers.CharField(allow_null=True)
 
     def get_fields(self):

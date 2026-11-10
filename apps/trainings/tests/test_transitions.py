@@ -246,7 +246,7 @@ class TestCA3AssignRecordAndClose:
         assert "responsible" in error.value.detail
 
     def test_inactive_staff_cannot_be_responsible(self, requester, staff):
-        former = make_user("antes@unicesar.edu.co", role="Personal autorizado", is_active=False)
+        former = make_user("antes@unicesar.edu.co", role="facilitador", is_active=False)
 
         with pytest.raises(ValidationError):
             transition(make_training(requester), ASSIGN, staff, responsible=former)
@@ -297,12 +297,12 @@ class TestCA4ProposedDateNeedsTheUser:
         assert status_of(training) == RequestStatus.REJECTED
 
 
-def test_manage_permission_goes_to_admin_and_authorized_staff():
+def test_manage_permission_goes_to_admin_and_facilitator():
     permission = Permission.objects.get(code="trainings.manage_requests")
     roles = set(
-        Role.objects.filter(role_permissions__permission=permission).values_list("name", flat=True)
+        Role.objects.filter(role_permissions__permission=permission).values_list("code", flat=True)
     )
-    assert roles == {"Administrador", "Personal autorizado"}
+    assert roles == {"administrador", "facilitador"}
 
 
 def test_desired_time_is_kept_when_the_proposal_is_declined(requester):

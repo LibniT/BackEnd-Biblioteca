@@ -51,7 +51,7 @@ def staff():
     user = make_user(
         "staff@unicesar.edu.co", "9002", first_name="Personal", user_type=UserType.ADMINISTRATIVE
     )
-    UserRole.objects.create(user=user, role=Role.objects.get(name="Personal de espacios"))
+    UserRole.objects.create(user=user, role=Role.objects.get(code="gestor_espacios"))
     return user
 
 

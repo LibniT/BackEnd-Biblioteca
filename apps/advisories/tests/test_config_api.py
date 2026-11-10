@@ -66,6 +66,18 @@ class TestTopics:
 
         assert [t["name"] for t in response.json()["results"]] == ["Normas APA"]
 
+    def test_search_by_description_or_facilitator(self, admin_client, topic, facilitator):
+        other = AdvisoryTopic.objects.create(name="Zotero", description="Gestor de referencias")
+        make_schedule(other, facilitator)  # facilitator: Luis Pérez
+
+        def names(term):
+            response = admin_client.get(TOPICS_URL, {"search": term})
+            return [t["name"] for t in response.json()["results"]]
+
+        assert names("citas") == ["Normas APA"]
+        assert names("gestor") == ["Zotero"]
+        assert names("luis") == ["Zotero"]
+
     def test_a_topic_with_schedules_cannot_be_deleted(self, admin_client, topic, facilitator):
         make_schedule(topic, facilitator)
         url = reverse("advisories:manage-topic-detail", args=[topic.pk])
@@ -109,6 +121,15 @@ class TestCA1SlotsAreGenerated:
         response = admin_client.post(SCHEDULES_URL, {**payload, **changes}, format="json")
         assert response.status_code == 400
         assert field in response.json()
+
+    def test_the_facilitator_needs_the_facilitator_role(self, admin_client, payload, student):
+        response = admin_client.post(
+            SCHEDULES_URL, {**payload, "facilitator": str(student.pk)}, format="json"
+        )
+        assert response.status_code == 400
+        assert response.json()["facilitator"] == [
+            "El facilitador debe ser un usuario activo con el rol Facilitador."
+        ]
 
 
 class TestCA2Overlap:

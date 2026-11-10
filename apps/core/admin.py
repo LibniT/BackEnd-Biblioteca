@@ -73,9 +73,9 @@ class RolePermissionInline(admin.TabularInline):
 
 @admin.register(Role)
 class RoleAdmin(admin.ModelAdmin):
-    list_display = ("name", "is_active", "updated_at")
+    list_display = ("code", "name", "is_active", "updated_at")
     list_filter = ("is_active",)
-    search_fields = ("name",)
+    search_fields = ("code", "name")
     inlines = (RolePermissionInline,)
 
 

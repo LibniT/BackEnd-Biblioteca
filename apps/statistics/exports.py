@@ -38,6 +38,7 @@ DIMENSION_TITLES = {
     "by_month": "Por mes",
     "by_user_type": "Por tipo de usuario",
     "by_program": "Por programa",
+    "by_department": "Por dependencia",
     "by_status": "Por estado",
     "by_modality": "Por modalidad",
 }

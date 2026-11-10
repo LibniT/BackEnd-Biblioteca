@@ -62,9 +62,11 @@ def test_advisories_demo():
 
 
 def test_tablets_demo():
-    """A user requests a tablet; the loans staff delivers it and receives it back."""
-    call_command("loaddata", "fixtures/tablets_demo.json", verbosity=0)
-    staff = login("prestamos.demo@unicesar.edu.co")
+    """A user requests a tablet; the library administrator delivers it and receives it back."""
+    call_command(
+        "loaddata", "fixtures/advisories_demo.json", "fixtures/tablets_demo.json", verbosity=0
+    )
+    staff = login("admin.demo@unicesar.edu.co")
     student = login("estudiante.demo@unicesar.edu.co")
 
     loan = student.post(

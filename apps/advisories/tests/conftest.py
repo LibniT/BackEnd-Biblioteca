@@ -47,9 +47,11 @@ def client_for(user):
 
 @pytest.fixture
 def facilitator():
-    return make_user(
+    user = make_user(
         "facilitador@unicesar.edu.co", "9001", first_name="Luis", user_type=UserType.TEACHER
     )
+    UserRole.objects.create(user=user, role=Role.objects.get(code="facilitador"))
+    return user
 
 
 @pytest.fixture
@@ -60,7 +62,7 @@ def student():
 @pytest.fixture
 def admin_user():
     user = make_user("admin@unicesar.edu.co", "9003", user_type=UserType.ADMINISTRATIVE)
-    UserRole.objects.create(user=user, role=Role.objects.get(name="Administrador"))
+    UserRole.objects.create(user=user, role=Role.objects.get(code="administrador"))
     return user
 
 

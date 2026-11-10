@@ -29,8 +29,10 @@ class SummaryView(ReportsMixin, APIView):
     @extend_schema(
         summary="Indicadores de uso",
         description=(
-            "Total de usos y series para graficar (`labels` y `values`) por servicio, mes, tipo "
-            "de usuario, programa, estado y modalidad (CA1). Las fechas `from` y `to` son las "
+            "Total de usos, usuarios distintos (`unique_users`) y series para graficar "
+            "(`labels` y `values`) por servicio, mes, tipo de usuario, programa, dependencia, "
+            "estado y modalidad (CA1), más los cruces servicio × mes (`by_service_month`) y "
+            "servicio × dependencia (`by_service_department`). Las fechas `from` y `to` son las "
             "del servicio, ambas incluidas. Un uso es un servicio que ya ocurrió o empezó: un "
             "`to` posterior a hoy se recorta a hoy (la respuesta trae el `to` aplicado) y un "
             "`from` futuro responde 400. Sin `from`, los 12 meses calendario hasta `to`, el "

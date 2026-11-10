@@ -14,12 +14,8 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         token["is_superuser"] = user.is_superuser
         token["is_active"] = user.is_active
 
-        # Roles y permisos del sistema RBAC (no del User por defecto)
-        token["roles"] = sorted(user.get_role_names()) if hasattr(user, "get_role_names") else []
-        token["permissions"] = (
-            sorted(user.get_role_permission_codes())
-            if hasattr(user, "get_role_permission_codes")
-            else []
-        )
+        # Roles (por código) y permisos del sistema RBAC, no los del User de Django.
+        token["roles"] = sorted(user.get_role_codes())
+        token["permissions"] = sorted(user.get_role_permission_codes())
 
         return token

@@ -157,15 +157,15 @@ class User(AbstractBaseUser, ActiveModel):
     # Permissions are granted through the system's own roles. Codes follow
     # Django's "app_label.action_model" format, so the admin understands them.
 
-    def get_role_names(self) -> set[str]:
+    def get_role_codes(self) -> set[str]:
         if not self.is_active:
             return set()
         return set(
-            self.user_roles.filter(role__is_active=True).values_list("role__name", flat=True)
+            self.user_roles.filter(role__is_active=True).values_list("role__code", flat=True)
         )
 
-    def has_role(self, role_name: str) -> bool:
-        return role_name in self.get_role_names()
+    def has_role(self, role_code: str) -> bool:
+        return role_code in self.get_role_codes()
 
     def get_role_permission_codes(self) -> set[str]:
         if not self.is_active:
@@ -195,17 +195,23 @@ class User(AbstractBaseUser, ActiveModel):
 
 
 class RoleManager(models.Manager):
-    def get_by_natural_key(self, name):
-        return self.get(name=name)
+    def get_by_natural_key(self, code):
+        return self.get(code=code)
 
 
 class Role(ActiveModel):
     """A function inside the system that groups permissions (RF-07)."""
 
+    code = models.SlugField(
+        "código",
+        max_length=50,
+        unique=True,
+        help_text="Identificador fijo del rol (p. ej. «facilitador»); el nombre puede cambiar.",
+    )
     name = models.CharField("nombre", max_length=50, unique=True)
     description = models.TextField("descripción", blank=True)
 
-    # Fixtures refer to the seeded roles by name (fixtures/*_demo.json).
+    # Fixtures refer to the seeded roles by code (fixtures/*_demo.json).
     objects = RoleManager()
 
     class Meta:
@@ -217,7 +223,7 @@ class Role(ActiveModel):
         return self.name
 
     def natural_key(self):
-        return (self.name,)
+        return (self.code,)
 
 
 class Permission(TimeStampedModel):

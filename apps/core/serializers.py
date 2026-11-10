@@ -18,7 +18,7 @@ class RoleSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Role
-        fields = ["id", "name", "description", "is_active", "permissions"]
+        fields = ["id", "code", "name", "description", "is_active", "permissions"]
 
     def get_permissions(self, role) -> list[str]:
         return sorted(rp.permission.code for rp in role.role_permissions.all())
@@ -27,7 +27,7 @@ class RoleSerializer(serializers.ModelSerializer):
 class RoleBriefSerializer(serializers.ModelSerializer):
     class Meta:
         model = Role
-        fields = ["id", "name"]
+        fields = ["id", "code", "name"]
 
 
 class UserRoleSerializer(serializers.ModelSerializer):
@@ -45,7 +45,7 @@ class UserRoleSerializer(serializers.ModelSerializer):
 
 
 class UserWithRolesSerializer(serializers.ModelSerializer):
-    roles = serializers.SerializerMethodField(help_text="Nombres de los roles del usuario.")
+    roles = serializers.SerializerMethodField(help_text="Códigos de los roles del usuario.")
 
     class Meta:
         model = User
@@ -61,7 +61,7 @@ class UserWithRolesSerializer(serializers.ModelSerializer):
         ]
 
     def get_roles(self, user) -> list[str]:
-        return sorted(ur.role.name for ur in user.user_roles.all())
+        return sorted(ur.role.code for ur in user.user_roles.all())
 
 
 class UserActiveSerializer(serializers.Serializer):
@@ -88,7 +88,9 @@ class AssignRoleSerializer(serializers.Serializer):
 class MyAccessSerializer(serializers.Serializer):
     """What the logged-in user can do. The frontend uses it to show or hide options."""
 
-    roles = serializers.ListField(child=serializers.CharField())
+    roles = serializers.ListField(
+        child=serializers.CharField(), help_text="Códigos de los roles activos."
+    )
     permissions = serializers.ListField(child=serializers.CharField())
     is_superuser = serializers.BooleanField()
 

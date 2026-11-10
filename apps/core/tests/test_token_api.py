@@ -29,7 +29,7 @@ def admin():
         last_name="Pérez",
         user_type=UserType.ADMINISTRATIVE,
     )
-    UserRole.objects.create(user=user, role=Role.objects.get(name="Administrador"))
+    UserRole.objects.create(user=user, role=Role.objects.get(code="administrador"))
     return user
 
 
@@ -43,7 +43,7 @@ def test_the_access_token_carries_roles_and_permissions(admin):
     tokens = login(admin)
 
     claims = jwt.decode(tokens["access"], settings.SECRET_KEY, algorithms=["HS256"])
-    assert claims["roles"] == ["Administrador"]
+    assert claims["roles"] == ["administrador"]
     assert "statistics.view_reports" in claims["permissions"]
     assert claims["is_active"] is True
 

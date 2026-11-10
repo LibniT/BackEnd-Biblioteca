@@ -8,7 +8,7 @@ appointments (HU-15).
 import datetime
 
 from django.db import transaction
-from django.db.models import ProtectedError
+from django.db.models import ProtectedError, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -72,7 +72,14 @@ def _destroy_or_400(instance, message):
 @extend_schema_view(
     get=extend_schema(
         summary="Temas de asesoría (administración)",
-        parameters=[OpenApiParameter("search", str, description="Texto a buscar en el nombre.")],
+        parameters=[
+            OpenApiParameter(
+                "search",
+                str,
+                description="Texto a buscar en el nombre, la descripción o el nombre del "
+                "facilitador de sus jornadas.",
+            )
+        ],
         tags=TAGS,
     ),
     post=extend_schema(summary="Crear tema de asesoría", tags=TAGS),
@@ -83,7 +90,14 @@ class TopicManageListView(ManageAdvisoriesMixin, ListCreateAPIView):
     def get_queryset(self):
         topics = AdvisoryTopic.objects.order_by("name")
         term = self.request.query_params.get("search", "").strip()
-        return topics.filter(name__icontains=term) if term else topics
+        if not term:
+            return topics
+        by_facilitator = AdvisorySchedule.objects.filter(
+            Q(facilitator__first_name__icontains=term) | Q(facilitator__last_name__icontains=term)
+        ).values("topic")
+        return topics.filter(
+            Q(name__icontains=term) | Q(description__icontains=term) | Q(pk__in=by_facilitator)
+        )
 
 
 @extend_schema_view(

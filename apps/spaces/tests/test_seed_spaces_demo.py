@@ -66,7 +66,7 @@ def test_creates_the_demo_data():
     assert SpaceSchedule.objects.count() == 3 * 6
     staff = User.objects.get(email="staff@unicesar.edu.co")
     assert staff.check_password(DEMO_PASSWORD)
-    assert staff.get_role_names() == {"Personal de espacios"}
+    assert staff.get_role_codes() == {"gestor_espacios"}
     assert User.objects.get(email="admin@unicesar.edu.co").has_perm("spaces.manage_reservations")
     statuses = sorted(SpaceReservation.objects.values_list("service_request__status", flat=True))
     assert statuses == [RequestStatus.APPROVED, RequestStatus.PENDING, RequestStatus.PENDING]

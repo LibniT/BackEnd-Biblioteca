@@ -1,6 +1,7 @@
 """Indicators of service use (RF-26 / HU-26). Every count is done by the database."""
 
 import datetime
+from collections import defaultdict
 
 from django.db.models import Count, QuerySet
 from django.db.models.functions import TruncMonth
@@ -16,6 +17,7 @@ DIMENSIONS = {
     "by_status": ("final_status", dict(RequestStatus.choices)),
     "by_user_type": ("user_type", dict(UserType.choices)),
     "by_program": ("program", None),
+    "by_department": ("department", None),
     "by_modality": ("modality", dict(Modality.choices)),
 }
 FILTER_FIELDS = {
@@ -42,8 +44,10 @@ def usage_records(filters: dict) -> QuerySet[StatisticalRecord]:
 
 
 def summary(records: QuerySet[StatisticalRecord]) -> dict:
-    """Total and one series per dimension, ready for a chart: {"labels", "values"}."""
-    result = {"total": records.count()}
+    """Total, distinct users and one series per dimension, ready for a chart:
+    {"labels", "values"}. The crosses by service are keyed by the labels of by_service."""
+    # Count(distinct) skips records without a user.
+    result = records.aggregate(total=Count("id"), unique_users=Count("user", distinct=True))
     for name, (field, labels) in DIMENSIONS.items():
         rows = records.values(field).annotate(count=Count("id")).order_by("-count", field)
         result[name] = _series((_label(row[field], labels), row["count"]) for row in rows)
@@ -54,7 +58,30 @@ def summary(records: QuerySet[StatisticalRecord]) -> dict:
         .order_by("month")
     )
     result["by_month"] = _series((f"{row['month']:%Y-%m}", row["count"]) for row in months)
+    result["by_service_month"] = _by_service(
+        records.annotate(month=TruncMonth("start_datetime")),
+        "month",
+        lambda month: f"{month:%Y-%m}",
+        order=("month",),
+    )
+    result["by_service_department"] = _by_service(
+        records, "department", lambda value: _label(value, None), order=("-count", "department")
+    )
     return result
+
+
+def _by_service(records, field: str, label, order: tuple) -> dict:
+    """{service label: series of `field`} in a single query."""
+    services = dict(RequestType.choices)
+    rows = (
+        records.values("request_type", field)
+        .annotate(count=Count("id"))
+        .order_by("request_type", *order)
+    )
+    crossed = defaultdict(list)
+    for row in rows:
+        crossed[_label(row["request_type"], services)].append((label(row[field]), row["count"]))
+    return {service: _series(pairs) for service, pairs in crossed.items()}
 
 
 def _series(pairs) -> dict:

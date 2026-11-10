@@ -73,8 +73,8 @@ def staff():
         last_name="Espacios",
         user_type=UserType.ADMINISTRATIVE,
     )
-    # "Personal de espacios" gets spaces.manage_reservations from migration spaces.0002.
-    UserRole.objects.create(user=user, role=Role.objects.get(name="Personal de espacios"))
+    # "gestor_espacios" gets spaces.manage_reservations from migration spaces.0002.
+    UserRole.objects.create(user=user, role=Role.objects.get(code="gestor_espacios"))
     return user
 
 
