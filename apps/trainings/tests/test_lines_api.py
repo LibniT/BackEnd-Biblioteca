@@ -71,9 +71,9 @@ class TestAccess:
         permission = Permission.objects.get(code="trainings.manage_lines")
         assert set(
             Role.objects.filter(role_permissions__permission=permission).values_list(
-                "name", flat=True
+                "code", flat=True
             )
-        ) == {"Administrador"}
+        ) == {"administrador"}
 
 
 class TestCA1CreatedLineIsAvailable:

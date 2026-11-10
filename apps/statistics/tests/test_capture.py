@@ -47,7 +47,7 @@ def student():
 
 @pytest.fixture
 def staff():
-    return make_user("personal@unicesar.edu.co", role="Administrador")
+    return make_user("personal@unicesar.edu.co", role="administrador")
 
 
 class TestSpaces:

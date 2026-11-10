@@ -591,7 +591,8 @@ paths:
         name: search
         schema:
           type: string
-        description: Texto a buscar en el nombre.
+        description: Texto a buscar en el nombre, la descripción o el nombre del facilitador
+          de sus jornadas.
       tags:
       - advisories
       security:
@@ -3989,13 +3990,15 @@ paths:
   /api/v1/statistics/summary/:
     get:
       operationId: statistics_summary_retrieve
-      description: 'Total de usos y series para graficar (`labels` y `values`) por
-        servicio, mes, tipo de usuario, programa, estado y modalidad (CA1). Las fechas
-        `from` y `to` son las del servicio, ambas incluidas. Un uso es un servicio
-        que ya ocurrió o empezó: un `to` posterior a hoy se recorta a hoy (la respuesta
-        trae el `to` aplicado) y un `from` futuro responde 400. Sin `from`, los 12
-        meses calendario hasta `to`, el mes en curso incluido; máximo dos años. Sin
-        datos responde 200 con `total` 0 y `message` (CA3).'
+      description: 'Total de usos, usuarios distintos (`unique_users`) y series para
+        graficar (`labels` y `values`) por servicio, mes, tipo de usuario, programa,
+        dependencia, estado y modalidad (CA1), más los cruces servicio × mes (`by_service_month`)
+        y servicio × dependencia (`by_service_department`). Las fechas `from` y `to`
+        son las del servicio, ambas incluidas. Un uso es un servicio que ya ocurrió
+        o empezó: un `to` posterior a hoy se recorta a hoy (la respuesta trae el `to`
+        aplicado) y un `from` futuro responde 400. Sin `from`, los 12 meses calendario
+        hasta `to`, el mes en curso incluido; máximo dos años. Sin datos responde
+        200 con `total` 0 y `message` (CA3).'
       summary: Indicadores de uso
       parameters:
       - in: query
@@ -4427,8 +4430,9 @@ paths:
   /api/v1/tablets/manage/loans/:
     get:
       operationId: tablets_manage_loans_list
-      description: Por código de tablet, usuario (correo, nombres o identificación)
-        o fecha.
+      description: 'Por código de tablet, usuario (correo, nombres o identificación),
+        texto libre (`search`: también el radicado TB-12), fecha, uno o varios estados
+        (`status=PENDING,APPROVED`) o si tienen novedades (`has_incident=true`).'
       summary: Buscar préstamos
       parameters:
       - in: query
@@ -4436,6 +4440,12 @@ paths:
         schema:
           type: string
           format: date
+      - in: query
+        name: has_incident
+        schema:
+          type: boolean
+          nullable: true
+        description: 'true: solo préstamos con novedades.'
       - name: page
         required: false
         in: query
@@ -4449,26 +4459,30 @@ paths:
         schema:
           type: integer
       - in: query
+        name: search
+        schema:
+          type: string
+          minLength: 1
+        description: Radicado (TB-12 o 12, el `id` del préstamo), código de tablet,
+          correo, nombres o identificación.
+      - in: query
         name: status
         schema:
           type: string
-          enum:
-          - APPROVED
-          - CANCELLED
-          - COMPLETED
-          - IN_PROGRESS
-          - OVERDUE
-          - PENDING
-          - REJECTED
-          - RESCHEDULE_PROPOSED
+          minLength: 1
+        description: 'Uno o varios estados separados por coma: PENDING,APPROVED.'
       - in: query
         name: tablet
         schema:
           type: string
+          minLength: 1
+        description: Código interno de la tablet.
       - in: query
         name: user
         schema:
           type: string
+          minLength: 1
+        description: Correo, nombres o identificación del usuario.
       tags:
       - tablets
       security:
@@ -5409,6 +5423,11 @@ paths:
         schema:
           type: integer
       - in: query
+        name: role
+        schema:
+          type: string
+        description: Solo usuarios con este rol, por código (p. ej. facilitador).
+      - in: query
         name: search
         schema:
           type: string
@@ -5493,7 +5512,8 @@ paths:
     post:
       operationId: users_roles_create
       description: Los permisos del rol quedan vigentes de inmediato (HU-07, CA1).
-        Responde 400 si el usuario ya tiene el rol o si el rol está inactivo.
+        Responde 400 si el usuario ya tiene el rol, si el rol está inactivo o si es
+        `administrador` (se nombra con el comando `set_library_admin`).
       summary: Asignar un rol a un usuario
       parameters:
       - in: path
@@ -5529,8 +5549,9 @@ paths:
   /api/v1/users/{user_id}/roles/{role_id}/:
     delete:
       operationId: users_roles_destroy
-      description: 'El usuario pierde los permisos del rol (HU-07, CA2). Un administrador
-        no puede retirarse su propio rol de Administrador: responde 400 (HU-07, CA4).'
+      description: 'El usuario pierde los permisos del rol (HU-07, CA2). El rol `administrador`
+        no se retira desde la app, ni siquiera a uno mismo: responde 400 (HU-07, CA4).
+        Se cambia con el comando `set_library_admin`.'
       summary: Retirar un rol a un usuario
       parameters:
       - in: path
@@ -5753,6 +5774,7 @@ components:
         facilitator:
           type: string
           format: uuid
+          description: Usuario con el rol `facilitador` (GET /users/?role=facilitador).
         facilitator_name:
           type: string
           readOnly: true
@@ -7069,6 +7091,7 @@ components:
           type: array
           items:
             type: string
+          description: Códigos de los roles activos.
         permissions:
           type: array
           items:
@@ -8072,6 +8095,7 @@ components:
         facilitator:
           type: string
           format: uuid
+          description: Usuario con el rol `facilitador` (GET /users/?role=facilitador).
         facilitator_name:
           type: string
           readOnly: true
@@ -9417,6 +9441,13 @@ components:
         id:
           type: integer
           readOnly: true
+        code:
+          type: string
+          title: Código
+          description: Identificador fijo del rol (p. ej. «facilitador»); el nombre
+            puede cambiar.
+          maxLength: 50
+          pattern: ^[-a-zA-Z0-9_]+$
         name:
           type: string
           title: Nombre
@@ -9434,6 +9465,7 @@ components:
           readOnly: true
           description: Códigos de los permisos que otorga el rol.
       required:
+      - code
       - id
       - name
       - permissions
@@ -9443,11 +9475,19 @@ components:
         id:
           type: integer
           readOnly: true
+        code:
+          type: string
+          title: Código
+          description: Identificador fijo del rol (p. ej. «facilitador»); el nombre
+            puede cambiar.
+          maxLength: 50
+          pattern: ^[-a-zA-Z0-9_]+$
         name:
           type: string
           title: Nombre
           maxLength: 50
       required:
+      - code
       - id
       - name
     SelfArchive:
@@ -10241,6 +10281,9 @@ components:
           format: date
         total:
           type: integer
+        unique_users:
+          type: integer
+          description: Personas distintas que usaron servicios.
         by_service:
           $ref: '#/components/schemas/Series'
         by_month:
@@ -10249,10 +10292,26 @@ components:
           $ref: '#/components/schemas/Series'
         by_program:
           $ref: '#/components/schemas/Series'
+        by_department:
+          allOf:
+          - $ref: '#/components/schemas/Series'
+          description: Dependencia (facultad) del perfil del usuario.
         by_status:
           $ref: '#/components/schemas/Series'
         by_modality:
           $ref: '#/components/schemas/Series'
+        by_service_month:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Series'
+          description: 'Por servicio (mismas etiquetas de `by_service`): usos por
+            mes.'
+        by_service_department:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Series'
+          description: 'Por servicio (mismas etiquetas de `by_service`): usos por
+            dependencia.'
         message:
           type: string
           nullable: true
@@ -10260,16 +10319,20 @@ components:
           type: string
           format: date
       required:
+      - by_department
       - by_modality
       - by_month
       - by_program
       - by_service
+      - by_service_department
+      - by_service_month
       - by_status
       - by_user_type
       - from
       - message
       - to
       - total
+      - unique_users
     Tablet:
       type: object
       description: A tablet of the inventory. Only OPERATIONAL ones are lent (CA3).
@@ -10613,7 +10676,7 @@ components:
           items:
             type: string
           readOnly: true
-          description: Nombres de los roles del usuario.
+          description: Códigos de los roles del usuario.
       required:
       - email
       - first_name

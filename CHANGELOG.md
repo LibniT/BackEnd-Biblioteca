@@ -4,12 +4,25 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
-Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_plan.md).
+Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_plan.md); parte 4/4 (roles, capacitaciones, estadísticas y filtros) en [`docs/plan_correcciones_sprint4_parte4.md`](docs/plan_correcciones_sprint4_parte4.md).
+
+### ⚠️ Cambios de contrato (roles)
+
+- Tres roles del personal en vez de seis (migraciones `core.0003` a `core.0005`): `administrador` («Administración de la biblioteca»), `facilitador` (gana `trainings.manage_requests`) y `gestor_espacios` (antes «Personal de espacios»; gana `spaces.manage_spaces`). Quien tenía «Personal autorizado» pasa a Facilitador. Se borran «Personal autorizado», «Responsable de préstamos» y «Usuario»: **quien tenía «Responsable de préstamos» pierde el acceso a tablets** (los préstamos los maneja el administrador) y la comunidad queda sin rol.
+- `Role.code` (identificador fijo). `roles` trae **códigos** en vez de nombres en el token JWT, `GET /api/v1/me/access/` y `GET /api/v1/users/`; `code` aparece también en `GET /api/v1/roles/` y en el rol de `GET|POST /api/v1/users/{id}/roles/`. Los fixtures referencian roles por código.
+- El rol `administrador` no se asigna ni se retira desde la app (400, también a uno mismo): se nombra con el comando `set_library_admin <correo>`, que deja un solo titular.
+- El facilitador de una jornada de asesoría debe tener el rol `facilitador` (400 al crear o editar la jornada).
+- `fixtures/tablets_demo.json` ya no trae `prestamos.demo`: las tablets las entrega `admin.demo` (cargar con `advisories_demo.json`).
 
 ### Agregado
 
+- `GET /api/v1/users/?role=<code>`: usuarios con ese rol (p. ej. `?role=facilitador` para el formulario de jornadas).
+- Servicio **Capacitaciones** (categoría `capacitaciones`, `access_url=/capacitaciones`) en el fixture `portal_services`. En una base ya cargada, repetir `loaddata portal_services`.
+- HU-26 · `GET /api/v1/statistics/summary/` trae `unique_users`, `by_department` y los cruces `by_service_month` y `by_service_department` (`{servicio: {labels, values}}`, con las etiquetas de `by_service`). La exportación XLSX suma la sección «Por dependencia».
+- HU-23 · `GET /api/v1/tablets/manage/loans/`: `status` acepta varios valores separados por coma (`PENDING,APPROVED`; 400 si alguno no existe), `search` busca por radicado (`TB-12`, el `id` del préstamo), código de tablet, correo, nombres o identificación, y `has_incident=true|false` filtra por novedades.
+
 - Paginación para la web y el móvil: todas las listas paginadas aceptan `?page_size=` (por defecto 20, máximo 100). Ver la convención en el README.
-- `search` en `GET /api/v1/notifications/templates/` (nombre, asunto, cuerpo y nombre del evento o del servicio) y en `GET /api/v1/advisories/manage/topics/` (nombre), para que el buscador de esas pantallas pagine en el servidor.
+- `search` en `GET /api/v1/notifications/templates/` (nombre, asunto, cuerpo y nombre del evento o del servicio) y en `GET /api/v1/advisories/manage/topics/` (nombre, descripción y nombre del facilitador de sus jornadas), para que el buscador de esas pantallas pagine en el servidor.
 - HU-20 · `GET /api/v1/spaces/blocks/`: bloqueos vigentes, paginados, filtrables por `space`, `date_from` y `date_to` (aparece todo bloqueo con algún día en el rango). Mismo permiso que crear bloqueos (`spaces.manage_reservations`).
 - HU-20 · `POST /api/v1/spaces/blocks/{id}/cancel/` con `reason` obligatorio: quita el bloqueo sin borrarlo (queda con `cancelled_at`, `cancel_reason` y `cancelled_by` para la auditoría) y sus franjas vuelven a estar disponibles. Las reservas que canceló al crearse no se restauran. 400 si ya estaba cancelado o ya terminó. Migración `spaces.0004`.
 - HU-16 · Tipo (`kind`: `STUDY_ROOM`, `MEETING_ROOM`, `MULTIMEDIA_ROOM`, `CUBICLE`, `LABORATORY`) y ubicación (`location`: `LIBRARY_FLOOR_1`, `LIBRARY_FLOOR_2`) del espacio, opcionales, con `kind_display` y `location_display`. Se editan en `/api/v1/spaces/manage/` y los ve el público en `/api/v1/spaces/`. Migración `spaces.0005`; `spaces.0006` copia los valores que el portal guardaba en el parámetro `space-catalog` (acepta códigos o nombres en español), que ya se puede borrar.

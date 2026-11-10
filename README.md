@@ -134,10 +134,15 @@ docker compose exec web python manage.py loaddata fixtures/advisories_demo.json 
 
 | Usuario | Rol | Para mostrar |
 |---|---|---|
-| `admin.demo@unicesar.edu.co` | Administrador | Configurar una jornada (HU-13) |
-| `facilitador.demo@unicesar.edu.co` | Facilitador | Agenda y resultado de citas (HU-15) |
-| `estudiante.demo@unicesar.edu.co` | Usuario | Agendar y cancelar una asesoría (HU-14) y pedir una tablet (HU-22) |
-| `prestamos.demo@unicesar.edu.co` | Responsable de préstamos | Entregar y recibir la tablet (HU-23) |
+| `admin.demo@unicesar.edu.co` | `administrador` | Configurar una jornada (HU-13) y entregar y recibir la tablet (HU-23) |
+| `facilitador.demo@unicesar.edu.co` | `facilitador` | Agenda y resultado de citas (HU-15) |
+| `estudiante.demo@unicesar.edu.co` | Sin rol | Agendar y cancelar una asesoría (HU-14) y pedir una tablet (HU-22) |
+
+**Roles**: hay tres roles del personal, identificados por `code`: `administrador` (Administración de la biblioteca: todos los permisos, incluidos los préstamos de tablets), `facilitador` (su agenda de asesorías y la bandeja de capacitaciones) y `gestor_espacios` (catálogo de espacios, reservas y bloqueos). La comunidad (estudiantes, docentes y administrativos) no tiene rol. El administrador no se asigna desde la app; se nombra con:
+
+```bash
+docker compose exec web python manage.py set_library_admin nombre.apellido@unicesar.edu.co
+```
 
 ## 6. Despliegue (Release 1.0)
 

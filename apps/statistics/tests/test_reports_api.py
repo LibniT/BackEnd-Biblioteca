@@ -50,7 +50,7 @@ def make_record(**fields):
 
 @pytest.fixture
 def admin():
-    return make_user("admin@unicesar.edu.co", role="Administrador")
+    return make_user("admin@unicesar.edu.co", role="administrador")
 
 
 @pytest.fixture
@@ -76,7 +76,7 @@ class TestAccess:
     def test_anonymous_gets_401(self, url):
         assert APIClient().get(url, PERIOD).status_code == 401
 
-    @pytest.mark.parametrize("role", [None, "Personal autorizado", "Facilitador"])
+    @pytest.mark.parametrize("role", [None, "facilitador", "gestor_espacios"])
     @pytest.mark.parametrize("url", [SUMMARY_URL, EXPORT_URL])
     def test_without_view_reports_gets_403(self, url, role):
         user = make_user(f"u{role or 'x'}@unicesar.edu.co".replace(" ", ""), role=role)
@@ -97,6 +97,27 @@ class TestCA1IndicatorsWithFilters:
         assert set(body["by_user_type"]["labels"]) == {"Estudiante", "Docente"}
         assert set(body["by_status"]["labels"]) == {"Finalizada", "Cancelada"}
         assert set(body["by_modality"]["labels"]) == {"Presencial", "Virtual"}
+
+    def test_unique_users_department_and_crosses_by_service(self, admin_client, admin):
+        law = "Facultad de Derecho"
+        make_record(user=admin, department=law)
+        make_record(
+            user=admin, department=law, start_datetime=at(DAY + datetime.timedelta(days=20), 9)
+        )
+        make_record(request_type=RequestType.ADVISORY)
+
+        body = admin_client.get(SUMMARY_URL, PERIOD).json()
+
+        assert body["unique_users"] == 1
+        assert body["by_department"] == {"labels": [law, NOT_INFORMED], "values": [2, 1]}
+        assert body["by_service_month"] == {
+            "Asesoría": {"labels": ["2026-10"], "values": [1]},
+            "Capacitación": {"labels": ["2026-10", "2026-11"], "values": [1, 1]},
+        }
+        assert body["by_service_department"] == {
+            "Asesoría": {"labels": [NOT_INFORMED], "values": [1]},
+            "Capacitación": {"labels": [law], "values": [2]},
+        }
 
     @pytest.mark.parametrize(
         ("params", "total"),
@@ -175,7 +196,8 @@ class TestCA1IndicatorsWithFilters:
         for _ in range(30):
             make_record()
 
-        with django_assert_max_num_queries(10):
+        # One query per series, whatever the number of records.
+        with django_assert_max_num_queries(12):
             response = admin_client.get(SUMMARY_URL, PERIOD)
 
         assert response.json()["total"] == 30

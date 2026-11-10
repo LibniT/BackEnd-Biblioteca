@@ -54,6 +54,41 @@ class TestSearch:
             rows = client.get(url, params).json()["results"]
             assert [row["id"] for row in rows] == [loan.pk], params
 
+    def test_free_text_search_includes_the_filing_number(self, staff, student, tablet):
+        loan = make_loan(tablet, student)
+        other = make_loan(make_tablet("T-02"), make_user("otra@unicesar.edu.co", "8300"))
+        url = reverse("tablets:manage-loan-list")
+        client = client_for(staff)
+
+        # A bare number would also match identification numbers, so the test uses TB-.
+        for term in (f"TB-{loan.pk}", f"tb-{loan.pk}", "T-01", "estudiante@"):
+            rows = client.get(url, {"search": term}).json()["results"]
+            assert [row["id"] for row in rows] == [loan.pk], term
+        assert client.get(url, {"search": "T-02"}).json()["results"][0]["id"] == other.pk
+
+    def test_several_statuses_and_incidents(self, staff, student, tablet):
+        pending = make_loan(tablet, student, status=RequestStatus.PENDING)
+        approved = make_loan(make_tablet("T-02"), student, day=YESTERDAY)
+        overdue = make_loan(make_tablet("T-03"), student, status=RequestStatus.OVERDUE)
+        LoanIncident.objects.create(
+            loan=overdue,
+            incident_type=IncidentType.OVERDUE,
+            description="No volvió.",
+            reported_by=staff,
+        )
+        url = reverse("tablets:manage-loan-list")
+        client = client_for(staff)
+
+        def ids(params):
+            return {row["id"] for row in client.get(url, params).json()["results"]}
+
+        assert ids({"status": "PENDING,APPROVED"}) == {pending.pk, approved.pk}
+        assert ids({"has_incident": "true"}) == {overdue.pk}
+        assert ids({"has_incident": "false"}) == {pending.pk, approved.pk}
+        response = client.get(url, {"status": "PENDING,NADA"})
+        assert response.status_code == 400
+        assert "NADA" in response.json()["status"][0]
+
     def test_only_loans_staff(self, student):
         assert client_for(student).get(reverse("tablets:manage-loan-list")).status_code == 403
 

@@ -35,7 +35,7 @@ def make_user(email, role=None):
         user_type=UserType.STUDENT,
     )
     if role:
-        UserRole.objects.create(user=user, role=Role.objects.get(name=role))
+        UserRole.objects.create(user=user, role=Role.objects.get(code=role))
     return user
 
 
@@ -152,7 +152,7 @@ class TestOwnCancellation:
 
 class TestStaffCannotCancelWhatAlreadyHappened:
     def test_ended_reservation_is_400_for_staff(self, owner, space):
-        staff = make_user("staff@unicesar.edu.co", role="Personal de espacios")
+        staff = make_user("staff@unicesar.edu.co", role="gestor_espacios")
         yesterday = timezone.localdate() - datetime.timedelta(days=1)
         reservation = make_reservation(space, owner, day=yesterday)
 

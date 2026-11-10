@@ -22,7 +22,7 @@ from apps.core.models import (
     UserRole,
     UserType,
 )
-from apps.core.rbac import ADMIN_ROLE_NAME
+from apps.core.rbac import ADMIN_ROLE_CODE
 from apps.spaces import serializers as space_serializers
 from apps.spaces.models import (
     Space,
@@ -106,7 +106,7 @@ def admin():
     permission, _ = Permission.objects.get_or_create(
         code=MANAGE_SPACES, defaults={"name": "Gestionar espacios"}
     )
-    role = Role.objects.get(name=ADMIN_ROLE_NAME)
+    role = Role.objects.get(code=ADMIN_ROLE_CODE)
     RolePermission.objects.get_or_create(role=role, permission=permission)
     user = make_user("admin@unicesar.edu.co", "9001", user_type=UserType.ADMINISTRATIVE)
     UserRole.objects.create(user=user, role=role)

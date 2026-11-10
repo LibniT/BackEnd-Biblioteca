@@ -46,7 +46,7 @@ def student():
 @pytest.fixture
 def staff():
     user = make_user("prestamos@unicesar.edu.co", "8002", user_type=UserType.ADMINISTRATIVE)
-    UserRole.objects.create(user=user, role=Role.objects.get(name="Responsable de préstamos"))
+    UserRole.objects.create(user=user, role=Role.objects.get(code="administrador"))
     return user
 
 

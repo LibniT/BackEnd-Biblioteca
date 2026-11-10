@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.core.models import Role, User, UserRole, UserType
-from apps.core.rbac import ADMIN_ROLE_NAME
+from apps.core.rbac import ADMIN_ROLE_CODE
 from apps.portal.models import Content, ContentKind, ContentStatus
 
 pytestmark = pytest.mark.django_db
@@ -73,7 +73,7 @@ def public_slugs(api_client, **params):
 def admin():
     # The Administrador role gets portal.manage_content from migration portal.0003.
     user = make_user("admin@unicesar.edu.co", "9001", user_type=UserType.ADMINISTRATIVE)
-    UserRole.objects.create(user=user, role=Role.objects.get(name=ADMIN_ROLE_NAME))
+    UserRole.objects.create(user=user, role=Role.objects.get(code=ADMIN_ROLE_CODE))
     return user
 
 

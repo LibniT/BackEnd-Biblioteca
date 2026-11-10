@@ -36,7 +36,7 @@ def make_user(email, *, role=None, **extra):
         **extra,
     )
     if role:
-        UserRole.objects.create(user=user, role=Role.objects.get(name=role))
+        UserRole.objects.create(user=user, role=Role.objects.get(code=role))
     return user
 
 
@@ -77,7 +77,7 @@ def requester():
 def staff():
     return make_user(
         "formacion@unicesar.edu.co",
-        role="Personal autorizado",
+        role="facilitador",
         first_name="Marta",
         user_type=UserType.ADMINISTRATIVE,
     )
@@ -86,5 +86,5 @@ def staff():
 @pytest.fixture
 def admin_user():
     return make_user(
-        "admin@unicesar.edu.co", role="Administrador", user_type=UserType.ADMINISTRATIVE
+        "admin@unicesar.edu.co", role="administrador", user_type=UserType.ADMINISTRATIVE
     )

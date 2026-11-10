@@ -15,7 +15,6 @@ from rest_framework.generics import ListAPIView, ListCreateAPIView, RetrieveUpda
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.core.models import RequestStatus
 from apps.core.permissions import HasPermissionCode
 
 from . import selectors, services
@@ -200,13 +199,12 @@ class StaffLoanListView(ManageLoansMixin, ListAPIView):
 
     @extend_schema(
         summary="Buscar préstamos",
-        description="Por código de tablet, usuario (correo, nombres o identificación) o fecha.",
-        parameters=[
-            OpenApiParameter("tablet", OpenApiTypes.STR),
-            OpenApiParameter("user", OpenApiTypes.STR),
-            OpenApiParameter("date", OpenApiTypes.DATE),
-            OpenApiParameter("status", OpenApiTypes.STR, enum=RequestStatus.values),
-        ],
+        description=(
+            "Por código de tablet, usuario (correo, nombres o identificación), texto libre "
+            "(`search`: también el radicado TB-12), fecha, uno o varios estados "
+            "(`status=PENDING,APPROVED`) o si tienen novedades (`has_incident=true`)."
+        ),
+        parameters=[StaffLoanQuerySerializer],
         tags=TAGS,
     )
     def get(self, request, *args, **kwargs):

@@ -209,7 +209,7 @@ class TestCA3AvailableForReports:
     def test_view_reports_permission_belongs_to_administrador(self):
         permission = Permission.objects.get(code="statistics.view_reports")
         assert Role.objects.filter(
-            name="Administrador", role_permissions__permission=permission
+            code="administrador", role_permissions__permission=permission
         ).exists()
 
 

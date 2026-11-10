@@ -3,7 +3,7 @@
 import datetime
 
 from django.conf import settings
-from django.db.models import Q, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from apps.core.models import RequestStatus, RequestType
@@ -94,7 +94,8 @@ def next_free_slots(
 
 
 def loan_search(filters: dict) -> QuerySet[TabletLoan]:
-    """Loans for the staff, by tablet code, user (e-mail, names, id) or date (HU-23)."""
+    """Loans for the staff, by tablet code, user (e-mail, names, id), free text, date,
+    one or more statuses, or whether they have incidents (HU-23)."""
     loans = (
         TabletLoan.objects.filter(service_request__request_type=RequestType.TABLET_LOAN)
         .select_related("tablet", "service_request__requester")
@@ -104,17 +105,31 @@ def loan_search(filters: dict) -> QuerySet[TabletLoan]:
         loans = loans.filter(tablet__internal_code__iexact=filters["tablet"].strip())
     term = (filters.get("user") or "").strip()
     if term:
-        loans = loans.filter(
-            Q(service_request__requester__email__icontains=term)
-            | Q(service_request__requester__first_name__icontains=term)
-            | Q(service_request__requester__last_name__icontains=term)
-            | Q(service_request__requester__institutional_id__icontains=term)
-        )
+        loans = loans.filter(_requester_matches(term))
+    term = (filters.get("search") or "").strip()
+    if term:
+        match = _requester_matches(term) | Q(tablet__internal_code__iexact=term)
+        number = term.upper().removeprefix("TB-")
+        if number.isdigit():
+            match |= Q(pk=int(number))
+        loans = loans.filter(match)
     if filters.get("date"):
         loans = loans.filter(reserved_date=filters["date"])
     if filters.get("status"):
-        loans = loans.filter(service_request__status=filters["status"])
+        loans = loans.filter(service_request__status__in=filters["status"])
+    if filters.get("has_incident") is not None:
+        with_incident = Exists(LoanIncident.objects.filter(loan=OuterRef("pk")))
+        loans = loans.filter(with_incident if filters["has_incident"] else ~with_incident)
     return loans
+
+
+def _requester_matches(term: str) -> Q:
+    return (
+        Q(service_request__requester__email__icontains=term)
+        | Q(service_request__requester__first_name__icontains=term)
+        | Q(service_request__requester__last_name__icontains=term)
+        | Q(service_request__requester__institutional_id__icontains=term)
+    )
 
 
 def incidents(filters: dict) -> QuerySet[LoanIncident]:
