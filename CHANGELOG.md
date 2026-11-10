@@ -17,7 +17,7 @@ Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_p
 ### Agregado
 
 - `GET /api/v1/users/?role=<code>`: usuarios con ese rol (p. ej. `?role=facilitador` para el formulario de jornadas).
-- Servicio **Capacitaciones** (categoría `capacitaciones`, `access_url=/capacitaciones`) en el fixture `portal_services`. En una base ya cargada, repetir `loaddata portal_services`.
+- Servicio **Capacitaciones** (categoría `capacitaciones`, `access_url=/capacitaciones`) en el fixture `portal_services`. En una base ya cargada, repetir `loaddata portal_services` sobrescribe los textos de los servicios editados desde el admin: ahí es mejor crear Capacitaciones a mano.
 - HU-26 · `GET /api/v1/statistics/summary/` trae `unique_users`, `by_department` y los cruces `by_service_month` y `by_service_department` (`{servicio: {labels, values}}`, con las etiquetas de `by_service`). La exportación XLSX suma la sección «Por dependencia».
 - HU-23 · `GET /api/v1/tablets/manage/loans/`: `status` acepta varios valores separados por coma (`PENDING,APPROVED`; 400 si alguno no existe), `search` busca por radicado (`TB-12`, el `id` del préstamo), código de tablet, correo, nombres o identificación, y `has_incident=true|false` filtra por novedades.
 

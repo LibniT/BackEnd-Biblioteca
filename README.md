@@ -34,12 +34,15 @@ Al arrancar, el contenedor aplica las migraciones solo. Cuando termine, abre:
 | Admin de Django | http://localhost:8000/admin/ |
 | Estado del servicio | http://localhost:8000/api/v1/health/ |
 
-Para crear tu usuario del admin y cargar los servicios iniciales del portal:
+Para crear tu usuario del admin, cargar los servicios iniciales del portal (incluida Capacitaciones) y nombrar al administrador de la biblioteca:
 
 ```bash
 docker compose exec web python manage.py createsuperuser
 docker compose exec web python manage.py loaddata portal_services
+docker compose exec web python manage.py set_library_admin nombre.apellido@unicesar.edu.co
 ```
+
+Ojo: repetir `loaddata portal_services` en una base que ya lo tenía **sobrescribe** los textos de esos servicios editados desde el admin. Para sumar solo Capacitaciones a una base existente, créala desde el admin de Django (Portal › Servicios). El superusuario es solo para el admin de Django; el administrador de la biblioteca es el rol `administrador` (ver «Roles» en la sección 5), y `set_library_admin` necesita que esa cuenta ya exista (que haya iniciado sesión o se haya creado en el admin).
 
 Los textos marcados `[PENDIENTE: confirmar con la Biblioteca]` se corrigen desde el admin, sin tocar código.
 
@@ -138,7 +141,7 @@ docker compose exec web python manage.py loaddata fixtures/advisories_demo.json 
 | `facilitador.demo@unicesar.edu.co` | `facilitador` | Agenda y resultado de citas (HU-15) |
 | `estudiante.demo@unicesar.edu.co` | Sin rol | Agendar y cancelar una asesoría (HU-14) y pedir una tablet (HU-22) |
 
-**Roles**: hay tres roles del personal, identificados por `code`: `administrador` (Administración de la biblioteca: todos los permisos, incluidos los préstamos de tablets), `facilitador` (su agenda de asesorías y la bandeja de capacitaciones) y `gestor_espacios` (catálogo de espacios, reservas y bloqueos). La comunidad (estudiantes, docentes y administrativos) no tiene rol. El administrador no se asigna desde la app; se nombra con:
+**Roles**: hay tres roles del personal, identificados por `code`: `administrador` (Administración de la biblioteca: todos los permisos, incluidos los préstamos de tablets), `facilitador` (su agenda de asesorías y la bandeja de capacitaciones) y `gestor_espacios` (catálogo de espacios, reservas y bloqueos). La comunidad (estudiantes, docentes, administrativos y egresados, que conservan su cuenta institucional con el mismo tipo de usuario) no tiene rol y usa todos los servicios. El administrador no se asigna desde la app; se nombra con:
 
 ```bash
 docker compose exec web python manage.py set_library_admin nombre.apellido@unicesar.edu.co
@@ -175,6 +178,12 @@ python manage.py check --deploy --settings=config.settings_production
 
 ```bash
 python manage.py backfill_usage
+```
+
+**Una sola vez, al desplegar el cambio de roles (`core.0004`):** antes de migrar, revisa quién tiene «Responsable de préstamos» (pierde el acceso a tablets, que pasan al administrador). Después de migrar, nombra al administrador de la biblioteca:
+
+```bash
+python manage.py set_library_admin nombre.apellido@unicesar.edu.co
 ```
 
 **Trabajos periódicos** (cron del servidor o Celery beat, desde un único programador):
