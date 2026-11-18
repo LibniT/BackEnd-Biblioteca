@@ -68,12 +68,15 @@ class TabletAvailabilityQuerySerializer(serializers.Serializer):
         required=False,
         error_messages={"invalid": "La fecha no es válida. Usa el formato AAAA-MM-DD."},
     )
+    hours = serializers.IntegerField(
+        required=False, min_value=1, help_text="Duración; por defecto `tablet-loan-hours` (3)."
+    )
 
 
 class TabletAvailabilityBlockSerializer(serializers.Serializer):
     start = serializers.TimeField()
     end = serializers.TimeField()
-    available = serializers.IntegerField(help_text="Tablets libres en esa franja.")
+    available = serializers.IntegerField(help_text="Tablets libres en ese horario.")
 
 
 class TabletAvailabilityResponseSerializer(serializers.Serializer):
@@ -92,11 +95,16 @@ class LoanRequestSerializer(serializers.Serializer):
         }
     )
     start_time = serializers.TimeField(
-        help_text="Hora de inicio de una de las franjas de GET /tablets/availability/.",
+        help_text="Hora de inicio, dentro del horario de la Biblioteca.",
         error_messages={
-            "required": "Elige la franja del préstamo.",
+            "required": "Elige la hora de inicio del préstamo.",
             "invalid": "La hora no es válida. Usa el formato HH:MM.",
         },
+    )
+    hours = serializers.IntegerField(
+        required=False,
+        min_value=1,
+        help_text="Duración en horas: por defecto 3 (`tablet-loan-hours`), máximo 4.",
     )
     accept_terms = serializers.BooleanField(
         help_text="Debe ser true: sin aceptar las condiciones no se registra nada (CA3).",
@@ -267,7 +275,7 @@ class StaffLoanQuerySerializer(serializers.Serializer):
         return statuses
 
 
-class DeliverSerializer(serializers.Serializer):
+class ConditionSerializer(serializers.Serializer):
     device_condition = serializers.ChoiceField(
         choices=DeviceCondition.choices,
         error_messages={"required": "Indica el estado del equipo."},
@@ -276,7 +284,19 @@ class DeliverSerializer(serializers.Serializer):
     observations = serializers.CharField(required=False, allow_blank=True)
 
 
-class ReturnSerializer(DeliverSerializer):
+class DeliverSerializer(ConditionSerializer):
+    tablet = serializers.SlugRelatedField(
+        slug_field="internal_code",
+        queryset=Tablet.objects.all(),
+        help_text="Código interno de la tablet que se entrega (el del código de barras).",
+        error_messages={
+            "required": "Escanea o escribe el código de la tablet que entregas.",
+            "does_not_exist": "No existe una tablet con ese código.",
+        },
+    )
+
+
+class ReturnSerializer(ConditionSerializer):
     damage_description = serializers.CharField(
         required=False, allow_blank=True, help_text="Obligatoria si el equipo vuelve dañado."
     )

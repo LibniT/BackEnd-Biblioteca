@@ -8,7 +8,7 @@ from django.core import mail
 from django.core.management import CommandError, call_command
 from django.urls import reverse
 
-from apps.core.models import RequestStatus
+from apps.core.models import RequestStatus, UserType
 from apps.spaces.models import Space, SpaceReservation, SpaceSchedule
 from apps.spaces.services import create_space_reservation
 from apps.statistics.models import StatisticalRecord
@@ -89,7 +89,7 @@ def test_full_flow_training_to_my_requests(django_capture_on_commit_callbacks):
 def test_a_statistics_failure_does_not_break_the_reservation(
     monkeypatch, django_capture_on_commit_callbacks
 ):
-    user = make_user("estudiante@unicesar.edu.co")
+    user = make_user("docente@unicesar.edu.co", user_type=UserType.TEACHER)
     space = Space.objects.create(name="Sala 1", capacity=10)
     for day in range(7):
         SpaceSchedule.objects.create(

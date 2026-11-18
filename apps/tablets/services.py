@@ -19,7 +19,6 @@ from apps.core.models import RequestStatus, RequestType, ServiceRequest, User
 from apps.core.services import change_status, close_each, open_request
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
-from apps.system_config.business_days import is_business_day
 
 from . import selectors
 from .models import (
@@ -37,15 +36,15 @@ logger = logging.getLogger(__name__)
 
 MANAGE_LOANS = "tablets.manage_loans"
 
-INVALID_SLOT_MESSAGE = "Elige una de las franjas de préstamo ofrecidas."
-PAST_SLOT_MESSAGE = "La franja elegida ya terminó."
+PAST_START_MESSAGE = "La hora de inicio ya pasó."
+TOO_FAR_MESSAGE = "Solo se puede apartar con hasta {days} días de anticipación."
+TOO_LONG_MESSAGE = "Un préstamo dura máximo {hours} horas."
+OUT_OF_HOURS_MESSAGE = "El préstamo debe empezar y terminar dentro del horario de la Biblioteca."
 CLOSED_DAY_MESSAGE = "La Biblioteca no presta tablets ese día."
-NO_TABLETS_MESSAGE = "No hay tablets disponibles en esa franja. Elige otra."
+NO_TABLETS_MESSAGE = "No hay tablets disponibles en ese horario. Elige otro."
 NOT_RESERVED_MESSAGE = "Solo se puede entregar un préstamo reservado."
-NO_REPLACEMENT_MESSAGE = (
-    "La tablet asignada no está operativa y no hay otra libre en esa franja; cancela el "
-    "préstamo o elige otra franja."
-)
+NOT_OPERATIONAL_MESSAGE = "Esa tablet no está operativa."
+TABLET_OUT_MESSAGE = "Esa tablet está prestada en este momento."
 NOT_DELIVERED_MESSAGE = "Solo se puede recibir un préstamo entregado."
 NO_TABLET_ASSIGNED_MESSAGE = "El préstamo no tiene una tablet asignada."
 ALREADY_HAS_LOAN_MESSAGE = "Ya tienes un préstamo de tablet en esa franja."
@@ -72,7 +71,7 @@ def _aware(day: datetime.date, time: datetime.time) -> datetime.datetime:
 
 def _loan_context(loan: TabletLoan) -> dict:
     return {
-        "tablet": loan.tablet.internal_code if loan.tablet_id else "sin asignar",
+        "tablet": loan.tablet.internal_code if loan.tablet_id else "se asigna al entregarla",
         "date": loan.reserved_date.strftime("%d/%m/%Y"),
         "start_time": loan.start_time.strftime("%H:%M"),
         "end_time": loan.due_time.strftime("%H:%M"),
@@ -80,23 +79,37 @@ def _loan_context(loan: TabletLoan) -> dict:
     }
 
 
-def request_loan(user, day: datetime.date, start_time: datetime.time) -> TabletLoan:
-    """Reserve a free tablet for one loan block (HU-22, CA1).
+def request_loan(user, day: datetime.date, start_time: datetime.time, hours=None) -> TabletLoan:
+    """Reserve a place for a loan of `hours` (3 by default, 4 at most; answer 1.8).
 
-    The due time is the end of the block. Raises ValidationError for a block that is
-    not offered, already ended or on a closed day, and NoTabletAvailable (409, CA2)
-    with the next free blocks when every tablet is taken. The caller checks that the
-    user accepted the terms (CA3).
+    It is reserved at once if a tablet is free; the specific tablet is assigned when it is
+    handed over (decision 8). Raises ValidationError for a past start, a day too far
+    ahead, a closed day or hours outside the opening hours, and NoTabletAvailable (409,
+    CA2) with the next free start times when every tablet is taken. The caller checks
+    that the user accepted the terms (CA3).
     """
-    end_time = dict(selectors.loan_slots()).get(start_time)
-    if end_time is None:
-        raise ValidationError({"start_time": [INVALID_SLOT_MESSAGE]})
-    if _aware(day, end_time) <= timezone.now():
-        raise ValidationError({"date": [PAST_SLOT_MESSAGE]})
-    if not is_business_day(day):
+    hours = hours or selectors.loan_hours()
+    maximum = selectors.max_loan_hours()
+    if hours > maximum:
+        raise ValidationError({"hours": [TOO_LONG_MESSAGE.format(hours=maximum)]})
+    start_time = start_time.replace(second=0, microsecond=0)
+    start = datetime.datetime.combine(day, start_time)
+    end = start + datetime.timedelta(hours=hours)
+    now = timezone.localtime().replace(tzinfo=None, second=0, microsecond=0)
+    if start < now:
+        raise ValidationError({"start_time": [PAST_START_MESSAGE]})
+    days = selectors.max_days_ahead()
+    if day > timezone.localdate() + datetime.timedelta(days=days):
+        raise ValidationError({"date": [TOO_FAR_MESSAGE.format(days=days)]})
+    ranges = selectors.opening_ranges(day)
+    if not ranges:
         raise ValidationError({"date": [CLOSED_DAY_MESSAGE]})
+    if end.date() != day or not any(
+        opening <= start_time and end.time() <= closing for opening, closing in ranges
+    ):
+        raise ValidationError({"start_time": [OUT_OF_HOURS_MESSAGE]})
 
-    loan = _reserve_tablet(user, day, start_time, end_time)
+    loan = _reserve(user, start, end)
     if loan is None:
         # Built after the transaction, so the inventory lock is not held meanwhile.
         raise NoTabletAvailable(
@@ -107,30 +120,23 @@ def request_loan(user, day: datetime.date, start_time: datetime.time) -> TabletL
                     "end": slot["end"].strftime("%H:%M"),
                     "available": slot["available"],
                 }
-                for slot in selectors.next_free_slots(day, start_time)
+                for slot in selectors.next_free_slots(day, start_time, hours)
             ]
         )
     return loan
 
 
 @transaction.atomic
-def _reserve_tablet(user, day, start_time, end_time) -> TabletLoan | None:
-    """The loan with a free tablet, or None when every tablet is taken."""
-    start = datetime.datetime.combine(day, start_time)
-    end = datetime.datetime.combine(day, end_time)
+def _reserve(user, start: datetime.datetime, end: datetime.datetime) -> TabletLoan | None:
+    """The reserved loan, or None when every tablet is taken in that range."""
     # Lock the operational tablets so two requests for the last one are served in turn.
     # shortcut: locks the whole inventory per request; fine for a few dozen tablets.
-    tablets = list(
-        Tablet.objects.select_for_update()
-        .filter(operational_status=OperationalStatus.OPERATIONAL)
-        .order_by("internal_code")
+    list(
+        Tablet.objects.select_for_update().filter(operational_status=OperationalStatus.OPERATIONAL)
     )
-    overlapping = selectors.overlapping_loans(start, end)
-    if overlapping.filter(service_request__requester=user).exists():
+    if selectors.overlapping_loans(start, end).filter(service_request__requester=user).exists():
         raise ValidationError({"start_time": [ALREADY_HAS_LOAN_MESSAGE]})
-    busy = set(overlapping.values_list("tablet_id", flat=True))
-    tablet = next((tablet for tablet in tablets if tablet.pk not in busy), None)
-    if tablet is None:
+    if not selectors.free_count(start, end):
         return None
 
     service_request = open_request(
@@ -138,15 +144,14 @@ def _reserve_tablet(user, day, start_time, end_time) -> TabletLoan | None:
         request_type=RequestType.TABLET_LOAN,
         status=RequestStatus.APPROVED,
         actor=user,
-        reason=f"Tablet {tablet.internal_code} reservada por el usuario.",
+        reason="Tablet apartada por el usuario; se asigna al entregarla.",
     )
     loan = TabletLoan.objects.create(
         service_request=service_request,
-        tablet=tablet,
-        reserved_date=day,
-        start_time=start_time,
-        due_date=day,
-        due_time=end_time,
+        reserved_date=start.date(),
+        start_time=start.time(),
+        due_date=end.date(),
+        due_time=end.time(),
         conditions_accepted=True,
         conditions_accepted_at=timezone.now(),
     )
@@ -154,41 +159,31 @@ def _reserve_tablet(user, day, start_time, end_time) -> TabletLoan | None:
     return loan
 
 
-def _replace_tablet(loan: TabletLoan) -> None:
-    """Give the loan another free operational tablet for its range, or raise 400.
-
-    For a reserved loan whose tablet broke (or was never assigned) since the request.
-    """
-    start = datetime.datetime.combine(loan.reserved_date, loan.start_time)
-    end = datetime.datetime.combine(loan.due_date, loan.due_time)
-    tablets = list(
-        Tablet.objects.select_for_update()
-        .filter(operational_status=OperationalStatus.OPERATIONAL)
-        .order_by("internal_code")
-    )
-    busy = set(
-        selectors.overlapping_loans(start, end)
-        .exclude(pk=loan.pk)
-        .values_list("tablet_id", flat=True)
-    )
-    tablet = next((tablet for tablet in tablets if tablet.pk not in busy), None)
-    if tablet is None:
-        raise ValidationError({"detail": [NO_REPLACEMENT_MESSAGE]})
-    loan.tablet = tablet
-    loan.save(update_fields=["tablet", "updated_at"])
+def _check_free(tablet: Tablet, loan: TabletLoan) -> None:
+    """The scanned tablet must be operational and not out on another loan."""
+    if tablet.operational_status != OperationalStatus.OPERATIONAL:
+        raise ValidationError({"tablet": [NOT_OPERATIONAL_MESSAGE]})
+    out = TabletLoan.objects.filter(
+        tablet=tablet,
+        service_request__status__in=(RequestStatus.IN_PROGRESS, RequestStatus.OVERDUE),
+    ).exclude(pk=loan.pk)
+    if out.exists():
+        raise ValidationError({"tablet": [TABLET_OUT_MESSAGE]})
 
 
 @transaction.atomic
-def deliver_loan(loan: TabletLoan, actor, *, condition: str, accessories="", observations=""):
-    """Hand the tablet over: only a reserved loan, and it becomes IN_PROGRESS (HU-23, CA1).
-
-    If the assigned tablet is no longer operational, another free one is assigned.
-    """
+def deliver_loan(
+    loan: TabletLoan, actor, *, tablet: Tablet, condition: str, accessories="", observations=""
+):
+    """Hand over `tablet` (scanned by its internal code): only a reserved loan, and it
+    becomes IN_PROGRESS (HU-23, CA1). The tablet is assigned here (decision 8)."""
     service_request = ServiceRequest.objects.select_for_update().get(pk=loan.service_request_id)
     if service_request.status != RequestStatus.APPROVED:
         raise ValidationError({"detail": [NOT_RESERVED_MESSAGE]})
-    if loan.tablet_id is None or loan.tablet.operational_status != OperationalStatus.OPERATIONAL:
-        _replace_tablet(loan)
+    tablet = Tablet.objects.select_for_update().get(pk=tablet.pk)
+    _check_free(tablet, loan)
+    loan.tablet = tablet
+    loan.save(update_fields=["tablet", "updated_at"])
 
     LoanDelivery.objects.create(
         loan=loan,
@@ -198,7 +193,8 @@ def deliver_loan(loan: TabletLoan, actor, *, condition: str, accessories="", obs
         observations=observations,
         responsible=actor,
     )
-    change_status(service_request, actor, RequestStatus.IN_PROGRESS, "Tablet entregada.")
+    reason = f"Tablet {tablet.internal_code} entregada."
+    change_status(service_request, actor, RequestStatus.IN_PROGRESS, reason)
     return loan
 
 
@@ -358,20 +354,20 @@ def _mark_overdue(loan: TabletLoan, staff: list[User]) -> bool:
 
 # --- Automatic closing of loans nobody picked up ---------------------------------------
 
-NOT_PICKED_UP_REASON = "Cancelado automáticamente: la tablet no se recogió en su franja."
+NOT_PICKED_UP_REASON = "Cancelado automáticamente: la tablet no se recogió en el tiempo de espera."
 
 
 def close_unclaimed_loans() -> tuple[int, int]:
-    """Cancel the reserved loans whose block ended without a delivery, and tell the user.
-
-    The tablet was already free for others after its block (overlapping_loans only
-    counts a reserved loan inside its range); this closes the request so it stops
-    showing as reserved. Running it again changes nothing. Returns (cancelled, failed).
+    """Cancel the reserved loans nobody picked up within `tablet-pickup-minutes` (1 hour
+    by default) after their start, and tell the user. Their place is free again for
+    others. Running it again changes nothing. Returns (cancelled, failed).
     """
-    now = timezone.localtime()
-    ended = Q(due_date__lt=now.date()) | Q(due_date=now.date(), due_time__lte=now.time())
+    late = timezone.localtime() - datetime.timedelta(minutes=selectors.pickup_minutes())
+    started = Q(reserved_date__lt=late.date()) | Q(
+        reserved_date=late.date(), start_time__lte=late.time()
+    )
     loans = (
-        TabletLoan.objects.filter(ended, service_request__status=RequestStatus.APPROVED)
+        TabletLoan.objects.filter(started, service_request__status=RequestStatus.APPROVED)
         .select_related("tablet")
         .order_by("pk")
     )
@@ -388,7 +384,10 @@ def _close_unclaimed_loan(loan: TabletLoan) -> str | None:
     )
     if service_request.status != RequestStatus.APPROVED:
         return None  # delivered or cancelled while the job was running
-    if _aware(loan.due_date, loan.due_time) > timezone.now():
+    deadline = _aware(loan.reserved_date, loan.start_time) + datetime.timedelta(
+        minutes=selectors.pickup_minutes()
+    )
+    if deadline > timezone.now():
         return None
     change_status(service_request, None, RequestStatus.CANCELLED, NOT_PICKED_UP_REASON, close=True)
     notify(

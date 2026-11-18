@@ -446,3 +446,40 @@ class RequestDocument(TimeStampedModel):
 
     def __str__(self) -> str:
         return self.file_name
+
+
+class AttendanceRecord(TimeStampedModel):
+    """Someone who scanned the attendance QR of an advisory or a training (decision 7).
+
+    The name, program and semester are copied from the profile when scanning, as the
+    librarian asked, so the list does not change if the profile changes later.
+    """
+
+    service_request = models.ForeignKey(
+        ServiceRequest,
+        verbose_name="solicitud",
+        on_delete=models.CASCADE,
+        related_name="attendance",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="asistente",
+        on_delete=models.PROTECT,
+        related_name="attendance_records",
+    )
+    full_name = models.CharField("nombre completo", max_length=201)
+    program = models.CharField("programa académico", max_length=150, blank=True)
+    semester = models.CharField("semestre", max_length=10, blank=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        verbose_name = "asistencia"
+        verbose_name_plural = "asistencias"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["service_request", "user"], name="unique_attendance_per_request"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.full_name} · #{self.service_request_id}"

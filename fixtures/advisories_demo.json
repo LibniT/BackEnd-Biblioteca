@@ -45,6 +45,7 @@
       "last_name": "Ríos",
       "user_type": "STUDENT",
       "program": "Ingeniería de Sistemas",
+      "semester": "8",
       "password": "pbkdf2_sha256$1000000$RC9y18u1fH0ZDfY4EYpawf$qBEtE9O1f92MWjwytQZp6OQwMQmCe130It2HdZhXCvc=",
       "is_active": true,
       "is_staff": false,

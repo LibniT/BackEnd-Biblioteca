@@ -8,10 +8,8 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
 from apps.advisories.models import (
-    AdvisorySchedule,
-    AdvisoryScheduleException,
+    AdvisoryAppointment,
     AdvisoryTopic,
-    ExceptionType,
 )
 from apps.core.models import Modality, RequestStatus, RequestType, ServiceRequest, UserType
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation
@@ -122,30 +120,33 @@ def test_tablet_code_and_serial_are_unique():
         Tablet.objects.create(internal_code="TAB-02", serial="SN001", model="Galaxy Tab A9")
 
 
-def test_advisory_schedule_dates_and_partial_exception(user):
+def test_advisory_rating_group_and_scheduled_times(user):
     topic = AdvisoryTopic.objects.create(name="Normas APA")
-    common = {
-        "topic": topic,
-        "facilitator": user,
-        "start_time": T(8),
-        "end_time": T(12),
-        "slot_duration": 30,
-        "modality": Modality.IN_PERSON,
-    }
-    with pytest.raises(IntegrityError), transaction.atomic():
-        AdvisorySchedule.objects.create(
-            start_date=D(2026, 11, 30), end_date=D(2026, 11, 1), **common
+
+    def appointment(**fields):
+        service_request = ServiceRequest.objects.create(
+            requester=user, request_type=RequestType.ADVISORY
         )
-    schedule = AdvisorySchedule.objects.create(
-        start_date=D(2026, 11, 1), end_date=D(2026, 11, 30), **common
-    )
-    with pytest.raises(IntegrityError), transaction.atomic():
-        AdvisoryScheduleException.objects.create(
-            schedule=schedule,
-            date=D(2026, 11, 10),
-            exception_type=ExceptionType.PARTIAL,
-            start_time=T(9),
+        values = {
+            "modality": Modality.IN_PERSON,
+            "need_description": "Tesis",
+            "desired_date": D(2026, 11, 30),
+            "desired_time": T(8),
+            **fields,
+        }
+        return AdvisoryAppointment.objects.create(
+            service_request=service_request, topic=topic, **values
         )
+
+    for invalid in (
+        {"quality_rating": 6},
+        {"group_size": 0},
+        {"scheduled_date": D(2026, 11, 30), "start_time": T(9), "end_time": T(8)},
+        {"scheduled_date": D(2026, 11, 30)},
+    ):
+        with pytest.raises(IntegrityError), transaction.atomic():
+            appointment(**invalid)
+    appointment(quality_rating=5, scheduled_date=D(2026, 11, 30), start_time=T(8), end_time=T(9))
 
 
 def test_academic_period_dates_and_unique_holiday():

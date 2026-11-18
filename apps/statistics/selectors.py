@@ -58,6 +58,7 @@ def summary(records: QuerySet[StatisticalRecord]) -> dict:
         .order_by("month")
     )
     result["by_month"] = _series((f"{row['month']:%Y-%m}", row["count"]) for row in months)
+    result["by_semester"] = _by_semester(months)
     result["by_service_month"] = _by_service(
         records.annotate(month=TruncMonth("start_datetime")),
         "month",
@@ -68,6 +69,16 @@ def summary(records: QuerySet[StatisticalRecord]) -> dict:
         records, "department", lambda value: _label(value, None), order=("-count", "department")
     )
     return result
+
+
+def _by_semester(months) -> dict:
+    """The monthly counts grouped by semester (table 2.7): 2026-1 is January to June,
+    2026-2 July to December."""
+    semesters: dict[str, int] = {}
+    for row in months:
+        label = f"{row['month']:%Y}-{1 if row['month'].month <= 6 else 2}"
+        semesters[label] = semesters.get(label, 0) + row["count"]
+    return _series(semesters.items())
 
 
 def _by_service(records, field: str, label, order: tuple) -> dict:

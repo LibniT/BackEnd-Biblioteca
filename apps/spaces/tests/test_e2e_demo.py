@@ -1,7 +1,7 @@
 """E2E · Flujo completo del módulo de espacios sobre los datos de demo (HU-16 a HU-20, HU-27).
 
 Recorre el guion de docs/GUION_DEMO_E2E.md contra la API con login JWT real:
-visitante → estudiante → personal de espacios → bloqueo → verificación final. Los casos
+visitante → docente → personal de espacios → bloqueo → verificación final. Los casos
 borde de cada historia viven en sus propias pruebas; aquí solo se comprueba que las
 piezas encajan entre sí.
 """
@@ -20,6 +20,8 @@ from apps.core.models import RequestStatus, ServiceRequestHistory
 from apps.notifications.models import EventType, Notification, NotificationStatus
 from apps.spaces.management.commands.seed_spaces_demo import DEMO_PASSWORD
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation
+from apps.system_config.business_days import MIN_NOTICE_PARAMETER
+from apps.system_config.models import GeneralParameter
 
 pytestmark = pytest.mark.django_db
 
@@ -59,6 +61,8 @@ def slots_of(availability, day):
 def demo(settings, monkeypatch):
     settings.DEBUG = True  # seed_spaces_demo refuses to run without it
     monkeypatch.setattr(timezone, "localdate", lambda *args, **kwargs: TODAY)
+    # The demo books for the next day; the 3-day notice is covered in test_reservation_api.
+    GeneralParameter.objects.filter(code=MIN_NOTICE_PARAMETER).update(value="0")
     call_command("seed_spaces_demo", stdout=StringIO())
     spaces = {space.name: space for space in Space.objects.all()}
     reservations = SpaceReservation.objects.order_by("date", "start_time")
@@ -94,10 +98,10 @@ def test_full_spaces_flow(demo, django_capture_on_commit_callbacks):
             {"view": "week", "date": MONDAY},
         )
         assert ("09:00", "11:00", "reserved") in slots_of(week, MONDAY)
-        assert "estudiante@unicesar.edu.co" not in str(week)  # no personal data (CA3)
+        assert "docente@unicesar.edu.co" not in str(week)  # no personal data (CA3)
 
         # --- 2. Student: requests a reservation (HU-18) --------------------------------
-        student = login("estudiante@unicesar.edu.co")
+        student = login("docente@unicesar.edu.co")
         created = call(
             student,
             "post",
@@ -165,7 +169,7 @@ def test_full_spaces_flow(demo, django_capture_on_commit_callbacks):
             inbox_url,
             201,
             {
-                "requester_email": "estudiante@unicesar.edu.co",
+                "requester_email": "docente@unicesar.edu.co",
                 "space": hemeroteca.pk,
                 "date": MONDAY,
                 "start_time": "08:00",
@@ -241,4 +245,4 @@ def test_full_spaces_flow(demo, django_capture_on_commit_callbacks):
     notifications = Notification.objects.all()
     assert {n.status for n in notifications} == {NotificationStatus.SENT}
     assert len(mail.outbox) == notifications.count() == 7
-    assert {m.to[0] for m in mail.outbox} == {"estudiante@unicesar.edu.co"}
+    assert {m.to[0] for m in mail.outbox} == {"docente@unicesar.edu.co"}

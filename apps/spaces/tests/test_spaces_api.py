@@ -180,7 +180,6 @@ class TestCA1CreateAndEdit:
         body = response.json()
         assert body["status"] == SpaceStatus.ACTIVE
         assert body["status_display"] == "Activo"
-        assert body["requires_approval"] is True
         assert body["photo"] is None
         assert Space.objects.get(name="Sala de Juntas").capacity == 12
 

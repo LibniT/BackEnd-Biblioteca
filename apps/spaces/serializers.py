@@ -137,7 +137,6 @@ class PublicSpaceSerializer(serializers.ModelSerializer):
             "location_display",
             "capacity",
             "photo",
-            "requires_approval",
             "schedules",
         ]
 
@@ -179,7 +178,6 @@ class SpaceWriteSerializer(serializers.ModelSerializer):
             "photo",
             "status",
             "status_display",
-            "requires_approval",
             "schedules",
             "created_at",
             "updated_at",
@@ -680,13 +678,13 @@ class ReservationCreateForThirdPartySerializer(serializers.Serializer):
 
 
 class ReservationErrorSerializer(serializers.Serializer):
-    """Shape of the 400 (capacity) and 409 (conflict) answers, as in HU-18
-    (documentation only)."""
+    """Shape of the 400, 403 and 409 (conflict) answers, as in HU-18 (documentation only)."""
 
     detail = serializers.CharField()
     error_code = serializers.ChoiceField(
         choices=[
-            "CAPACITY_EXCEEDED",
+            "TOO_SOON",
+            "USER_TYPE_NOT_ALLOWED",
             "SCHEDULE_CONFLICT",
             "SPACE_INACTIVE",
             "PAST_DATE",

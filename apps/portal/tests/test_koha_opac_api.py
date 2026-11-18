@@ -43,7 +43,12 @@ def test_ca1_returns_configured_url_when_opac_answers(api_client, opac_url, mock
     response = api_client.get(ENDPOINT)
 
     assert response.status_code == 200
-    assert response.json() == {"url": OPAC, "available": True, "message": None}
+    assert response.json() == {
+        "url": OPAC,
+        "available": True,
+        "staff_url": None,
+        "message": None,
+    }
     request = mock_urlopen.call_args.args[0]
     assert (request.full_url, request.get_method()) == (OPAC, "HEAD")
     assert mock_urlopen.call_args.kwargs["timeout"] == services.OPAC_TIMEOUT_SECONDS
@@ -56,6 +61,7 @@ def test_ca2_reports_temporary_unavailability(api_client, opac_url, mock_urlopen
     assert api_client.get(ENDPOINT).json() == {
         "url": OPAC,
         "available": False,
+        "staff_url": None,
         "message": KOHA_OPAC_UNAVAILABLE_MESSAGE,
     }
 
@@ -69,6 +75,7 @@ def test_ca2_missing_or_invalid_url_is_controlled(api_client, settings, mock_url
     assert body == {
         "url": value or None,
         "available": False,
+        "staff_url": None,
         "message": KOHA_OPAC_UNAVAILABLE_MESSAGE,
     }
     mock_urlopen.assert_not_called()
@@ -105,3 +112,13 @@ def test_is_url_available(mock_urlopen, side_effect, expected):
     mock_urlopen.side_effect = side_effect
 
     assert services.is_url_available(OPAC) is expected
+
+
+def test_staff_login_link_when_configured(api_client, settings, mock_urlopen):
+    """Answer 1.5: the library staff go straight to Koha's staff interface."""
+    settings.KOHA_OPAC_URL = ""  # no availability check: only the staff link matters here
+    settings.KOHA_STAFF_URL = "https://koha-staff.unicesar.edu.co/"
+
+    body = api_client.get(ENDPOINT).json()
+
+    assert body["staff_url"] == "https://koha-staff.unicesar.edu.co/"

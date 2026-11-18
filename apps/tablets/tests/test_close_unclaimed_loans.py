@@ -11,7 +11,7 @@ from apps.statistics.models import StatisticalRecord
 from apps.tablets import services
 from apps.tablets.services import NOT_PICKED_UP_REASON, close_unclaimed_loans
 
-from .conftest import EIGHT, NEXT_MONDAY, TEN, make_loan, make_tablet
+from .conftest import EIGHT, LOAN_DAY, TEN, make_loan, make_tablet
 
 pytestmark = pytest.mark.django_db
 
@@ -48,7 +48,7 @@ def test_a_loan_not_picked_up_is_cancelled_and_the_user_told(
     )
 
 
-def test_it_waits_until_the_block_ends(student, tablet, monkeypatch):
+def test_it_waits_one_hour_after_the_start(student, tablet, monkeypatch):
     today = timezone.localdate()
     loan = make_loan(tablet, student, day=today, start=EIGHT, end=TEN)
 
@@ -57,9 +57,9 @@ def test_it_waits_until_the_block_ends(student, tablet, monkeypatch):
         monkeypatch.setattr(timezone, "now", lambda: moment)
         monkeypatch.setattr(timezone, "localtime", lambda value=None: moment)
 
-    at(9, 59)  # still inside the block: the user may come late
+    at(8, 59)  # tablet-pickup-minutes (60): the user may still come
     assert close_unclaimed_loans() == (0, 0)
-    at(10)
+    at(9)
     assert close_unclaimed_loans() == (1, 0)
     assert status_of(loan) == RequestStatus.CANCELLED
 
@@ -81,7 +81,7 @@ def test_delivered_or_closed_loans_are_left_alone(student, tablet, status):
 
 
 def test_a_future_loan_is_left_alone(student, tablet):
-    loan = make_loan(tablet, student, day=NEXT_MONDAY)
+    loan = make_loan(tablet, student, day=LOAN_DAY)
 
     assert close_unclaimed_loans() == (0, 0)
     assert status_of(loan) == RequestStatus.APPROVED

@@ -92,11 +92,11 @@ USERS = [
         "gestor_espacios",
     ),
     (
-        "estudiante@unicesar.edu.co",
+        "docente@unicesar.edu.co",
         "1001",
-        "Estudiante",
+        "Docente",
         "Demo",
-        UserType.STUDENT,
+        UserType.TEACHER,
         None,
     ),
 ]
@@ -186,7 +186,6 @@ class Command(BaseCommand):
                     "capacity": capacity,
                     "description": description,
                     "status": SpaceStatus.ACTIVE,
-                    "requires_approval": True,
                 },
             )
             self.count("Espacios", created)

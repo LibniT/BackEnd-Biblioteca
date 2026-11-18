@@ -44,7 +44,7 @@ docker compose exec web python manage.py seed_spaces_demo
 | Actor | Correo | Rol | Puede |
 |---|---|---|---|
 | Visitante | — (sin sesión) | — | Ver el catálogo y la disponibilidad |
-| Estudiante | `estudiante@unicesar.edu.co` | Usuario | Solicitar reservas |
+| Docente | `docente@unicesar.edu.co` | Sin rol | Solicitar reservas (los estudiantes no reservan espacios) |
 | Personal de espacios | `staff@unicesar.edu.co` | Personal de espacios | Bandeja, decisiones, bloqueos (`spaces.manage_reservations`) |
 | Administrador | `admin@unicesar.edu.co` | Administrador | Todo lo anterior y la administración de espacios |
 
@@ -92,7 +92,7 @@ curl -s "$API/spaces/1/availability/?view=week&date=$DIA1" | jq ".days[] | selec
 | 2.5 | `GET /spaces/manage/reservations/` | **403** | El estudiante no tiene acceso a la bandeja |
 
 ```bash
-EST=$(login estudiante@unicesar.edu.co)
+EST=$(login docente@unicesar.edu.co)
 curl -s -X POST "$API/spaces/reservations/" -H "$J" -H "Authorization: Bearer $EST" \
   -d "{\"space\": 2, \"date\": \"$DIA1\", \"start_time\": \"09:00\", \"end_time\": \"10:00\",
        \"purpose\": \"Ensayo de sustentación\", \"estimated_attendees\": 6}" | jq '{id, status}'
@@ -126,7 +126,7 @@ curl -s -X POST "$API/spaces/manage/reservations/$R2/reject/" -H "$J" -H "Author
 curl -s -X POST "$API/spaces/manage/reservations/$R3/cancel/" -H "$J" -H "Authorization: Bearer $STAFF" \
   -d '{"reason": "El taller se reprogramó."}' | jq .status
 curl -s -X POST "$API/spaces/manage/reservations/" -H "$J" -H "Authorization: Bearer $STAFF" \
-  -d "{\"requester_email\": \"estudiante@unicesar.edu.co\", \"space\": 3, \"date\": \"$DIA1\",
+  -d "{\"requester_email\": \"docente@unicesar.edu.co\", \"space\": 3, \"date\": \"$DIA1\",
        \"start_time\": \"08:00\", \"end_time\": \"10:00\", \"purpose\": \"Consulta de prensa histórica\",
        \"estimated_attendees\": 5}" | jq '{id, status, created_by}'
 ```
@@ -163,7 +163,7 @@ curl -s -X POST "$API/spaces/blocks/" -H "$J" -H "Authorization: Bearer $STAFF" 
 | `R4` | CANCELLED | PENDING → CANCELLED ("Bloqueo institucional: …") | REQUEST_CREATED, REQUEST_CANCELLED |
 | `R5` | PENDING | PENDING → PENDING ("Reserva modificada: …") | REQUEST_CREATED, REQUEST_MODIFIED |
 
-En total son **7 correos** en el log, todos para `estudiante@unicesar.edu.co`. Para
+En total son **7 correos** en el log, todos para `docente@unicesar.edu.co`. Para
 verlos en la base de datos:
 
 ```bash
@@ -189,7 +189,7 @@ fueron `R1=6`, `R2=7`, `R3=8`, `R4=9` y `R5=10`.
 | 2.2 | Solicitar reserva | POST /spaces/reservations/ | 201 | 201 · id 9 PENDING | OK |
 | 2.3 | Solicitud con conflicto | POST /spaces/reservations/ | 409 | 409 · SCHEDULE_CONFLICT; 2 alternativas | OK |
 | 2.4 | Capacidad excedida | POST /spaces/reservations/ | 400 | 400 · CAPACITY_EXCEEDED | OK |
-| 2.5 | Estudiante no ve la bandeja | GET /spaces/manage/reservations/ | 403 | 403 | OK |
+| 2.5 | Docente sin rol no ve la bandeja | GET /spaces/manage/reservations/ | 403 | 403 | OK |
 | 3.1 | Login personal de espacios (JWT) | POST /token/ | 200 | 200 · access recibido | OK |
 | 3.2 | Bandeja completa | GET /spaces/manage/reservations/ | 200 | 200 · 4 reservas | OK |
 | 3.3 | Filtro status=PENDING | GET /spaces/manage/reservations/ | 200 | 200 · 3 pendientes | OK |

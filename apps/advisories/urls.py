@@ -7,23 +7,22 @@ from .views import (
     AppointmentCancelView,
     AppointmentListView,
     AppointmentRescheduleView,
-    ExceptionDetailView,
-    ExceptionListView,
-    ScheduleManageDetailView,
-    ScheduleManageListView,
+    ApproveView,
+    InboxView,
+    ManageCancelView,
+    ManageDetailView,
+    RejectView,
     TopicListView,
     TopicManageDetailView,
     TopicManageListView,
-    TopicSlotsView,
 )
 
 app_name = "advisories"
 
 # Mounted under /api/v1/advisories/ (see config/urls.py).
 urlpatterns = [
-    # Booking (HU-14)
+    # Requests (HU-14)
     path("topics/", TopicListView.as_view(), name="topic-list"),
-    path("topics/<int:pk>/slots/", TopicSlotsView.as_view(), name="topic-slots"),
     path("appointments/", AppointmentListView.as_view(), name="appointment-list"),
     path(
         "appointments/<int:pk>/cancel/",
@@ -34,6 +33,28 @@ urlpatterns = [
         "appointments/<int:pk>/reschedule/",
         AppointmentRescheduleView.as_view(),
         name="appointment-reschedule",
+    ),
+    # Approval by the librarian
+    path("manage/appointments/", InboxView.as_view(), name="manage-appointment-list"),
+    path(
+        "manage/appointments/<int:pk>/",
+        ManageDetailView.as_view(),
+        name="manage-appointment-detail",
+    ),
+    path(
+        "manage/appointments/<int:pk>/approve/",
+        ApproveView.as_view(),
+        name="manage-appointment-approve",
+    ),
+    path(
+        "manage/appointments/<int:pk>/reject/",
+        RejectView.as_view(),
+        name="manage-appointment-reject",
+    ),
+    path(
+        "manage/appointments/<int:pk>/cancel/",
+        ManageCancelView.as_view(),
+        name="manage-appointment-cancel",
     ),
     # Facilitator agenda (HU-15)
     path("agenda/", AgendaView.as_view(), name="agenda"),
@@ -47,23 +68,7 @@ urlpatterns = [
         AgendaRecordView.as_view(),
         name="agenda-record",
     ),
-    # Configuration (HU-13)
+    # Topics (HU-13)
     path("manage/topics/", TopicManageListView.as_view(), name="manage-topic-list"),
     path("manage/topics/<int:pk>/", TopicManageDetailView.as_view(), name="manage-topic-detail"),
-    path("manage/schedules/", ScheduleManageListView.as_view(), name="manage-schedule-list"),
-    path(
-        "manage/schedules/<int:pk>/",
-        ScheduleManageDetailView.as_view(),
-        name="manage-schedule-detail",
-    ),
-    path(
-        "manage/schedules/<int:schedule_pk>/exceptions/",
-        ExceptionListView.as_view(),
-        name="manage-exception-list",
-    ),
-    path(
-        "manage/schedules/<int:schedule_pk>/exceptions/<int:pk>/",
-        ExceptionDetailView.as_view(),
-        name="manage-exception-detail",
-    ),
 ]

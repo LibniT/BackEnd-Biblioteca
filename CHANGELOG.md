@@ -6,6 +6,21 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_plan.md); parte 4/4 (roles, capacitaciones, estadísticas y filtros) en [`docs/plan_correcciones_sprint4_parte4.md`](docs/plan_correcciones_sprint4_parte4.md).
 
+### ⚠️ Cambios de contrato (respuestas de la bibliotecóloga, noviembre de 2026)
+
+- **Asesorías como solicitud que se aprueba** (respuesta 1.1, decisión 2). Ya no hay jornadas ni franjas: se eliminan `manage/schedules/`, sus excepciones y `topics/{id}/slots/`, y las tablas de jornadas y franjas (`advisories.0004` a `0006`; las citas existentes conservan tema, modalidad, facilitador, fecha y horas). `POST /advisories/appointments/` recibe el formulario (tema, modalidad presencial o virtual, necesidad, fecha y hora deseadas, nivel de formación, facultad, programa, semestre, asignatura, `group_size` y `members`, teléfono, `accept_terms`) y queda **Pendiente**. La bibliotecóloga usa `GET /advisories/manage/appointments/` y `POST .../{id}/approve/` (fecha, horas, facilitador y enlace virtual), `.../reject/` y `.../cancel/` (no se aprueba si el facilitador ya tiene otra asesoría aprobada a esa hora: 400). Reprogramar (`.../reschedule/` con `desired_date` y `desired_time`) cancela la solicitud y crea otra Pendiente con `rescheduled_from`. Al cerrar la cita el facilitador registra `attended` y `quality_rating` (1 a 5, obligatoria si asistió).
+- **Plazos comunes** (tabla 2.5): `min-notice-days` = 3 para pedir espacios, asesorías y capacitaciones (reemplaza `training-min-notice-days`) y `cancel-min-hours` = 24 para que el usuario cancele los tres cuando ya están aprobados; una solicitud pendiente se puede retirar en cualquier momento (`system_config.0005`). El personal no tiene esos límites.
+- **Espacios**: la capacidad ya no limita (desaparece `CAPACITY_EXCEEDED`), los estudiantes no reservan (403 `USER_TYPE_NOT_ALLOWED`) y toda reserva queda Pendiente: se elimina `requires_approval` (`spaces.0007`). Pedir con menos anticipación responde 400 `TOO_SOON`.
+- **Tablets por horas** (respuesta 1.8, decisión 8): hora de inicio libre dentro del horario de la Biblioteca, `hours` 3 por defecto y 4 como máximo, hasta 7 días antes; la tablet se asigna al entregarla (`POST .../deliver/` exige `tablet` con su código interno) y se libera si no se recoge en 1 hora. `GET /tablets/availability/` devuelve horas de inicio cada 30 minutos. Se eliminan `TABLET_LOAN_SLOTS` y `ADVISORY_CANCEL_HOURS` de `config/settings.py` (`tablets.0003` siembra los parámetros).
+- **Recordatorios** 3 días y 1 día antes para espacios, asesorías y capacitaciones, con una plantilla genérica (`notifications.0008`).
+
+### Agregado (respuestas de la bibliotecóloga)
+
+- `python manage.py seed_library_data`: horario de atención, festivos de Colombia, 5 temas de asesoría y 4 líneas de formación.
+- Asistencia con QR (decisión 7): `GET /api/v1/attendance/{request_id}/qr/` da el `token` que el frontend dibuja como QR (sirve desde el inicio de la sesión y durante `attendance-qr-hours`, 4 h); `POST /api/v1/attendance/` con el `token` registra al asistente con nombre, programa y semestre; `GET /api/v1/attendance/{request_id}/` los lista. Migración `core.0007`.
+- Estadísticas: exportación `format=pdf` y la serie `by_semester` (AAAA-1 ene-jun, AAAA-2 jul-dic) en el resumen y en las exportaciones.
+- `staff_url` en `GET /api/v1/portal/koha-opac/` con la variable `KOHA_STAFF_URL` (ingreso de Koha para el personal).
+
 ### ⚠️ Cambios de contrato (roles)
 
 - Tres roles del personal en vez de seis (migraciones `core.0003` a `core.0005`): `administrador` («Administración de la biblioteca»), `facilitador` (gana `trainings.manage_requests`) y `gestor_espacios` (antes «Personal de espacios»; gana `spaces.manage_spaces`). Quien tenía «Personal autorizado» pasa a Facilitador. Se borran «Personal autorizado», «Responsable de préstamos» y «Usuario»: **quien tenía «Responsable de préstamos» pierde el acceso a tablets** (los préstamos los maneja el administrador) y la comunidad queda sin rol.

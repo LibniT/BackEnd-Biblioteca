@@ -1,6 +1,9 @@
 from django.urls import path
 
 from .views import (
+    AttendanceListView,
+    AttendanceQRView,
+    AttendanceScanView,
     HealthCheckView,
     MyAccessView,
     MyActivityView,
@@ -39,6 +42,10 @@ urlpatterns = [
     path("me/requests/", MyRequestListView.as_view(), name="my-request-list"),
     path("me/requests/<int:pk>/", MyRequestDetailView.as_view(), name="my-request-detail"),
     path("me/activity/", MyActivityView.as_view(), name="my-activity"),
+    # Attendance with QR (decision 7)
+    path("attendance/", AttendanceScanView.as_view(), name="attendance-scan"),
+    path("attendance/<int:pk>/", AttendanceListView.as_view(), name="attendance-list"),
+    path("attendance/<int:pk>/qr/", AttendanceQRView.as_view(), name="attendance-qr"),
     # User profile (HU-06)
     path("me/", MyProfileView.as_view(), name="my-profile"),
     path("me/privacy-acceptance/", MyPrivacyAcceptanceView.as_view(), name="my-privacy-acceptance"),

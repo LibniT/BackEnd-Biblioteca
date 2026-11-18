@@ -332,10 +332,16 @@ class SpaceScheduleDetailView(SpaceScheduleMixin, RetrieveUpdateDestroyAPIView):
 
 
 def _reservation_error_response(result: dict) -> Response:
-    """400 for capacity, schedule, past or inactive space; 409 with alternatives on a conflict.
+    """403 for a student; 400 for notice, schedule, past or inactive space; 409 with
+    alternatives on a conflict.
 
     Shared by the request (HU-18) and the staff actions (HU-19)."""
     error_code = result.get("error_code")
+    if error_code == "USER_TYPE_NOT_ALLOWED":
+        return Response(
+            {"detail": result["message"], "error_code": error_code},
+            status=status.HTTP_403_FORBIDDEN,
+        )
     if error_code == "SCHEDULE_CONFLICT":
         return Response(
             {
@@ -354,9 +360,10 @@ def _reservation_error_response(result: dict) -> Response:
 @extend_schema(
     summary="Crea una reserva de espacio",
     description=(
-        "Valida capacidad y disponibilidad. Debe responder 400 si se excede la "
-        "capacidad, 409 si hay conflicto de horario y 201 si se crea. Queda Pendiente "
-        "si el espacio requiere aprobación; si no, queda Aprobada de una vez."
+        "Solo docentes y administrativos (403 para estudiantes). Exige la anticipación "
+        "mínima del parámetro general `min-notice-days` (por defecto 3 días; si no, 400 "
+        "`TOO_SOON`). La capacidad no limita. 409 si hay conflicto de horario y 201 si se "
+        "crea. Siempre queda Pendiente: la aprueba el gestor de espacios."
     ),
     request=SpaceReservationCreateSerializer,
     responses={
@@ -396,7 +403,8 @@ class SpaceReservationCancelView(APIView):
         description=(
             "`request_id` es el id de la solicitud, el mismo de «Mis solicitudes» "
             "(`/api/v1/me/requests/`) y el `request_id` de la respuesta al reservar. Solo "
-            "reservas Pendientes o Aprobadas y antes de la hora de inicio; si no, 400. El "
+            "reservas Pendientes (antes del inicio) o Aprobadas (hasta las horas antes del "
+            "inicio que fija `cancel-min-hours`, por defecto 24); si no, 400. El "
             "motivo es opcional. Queda en el historial, se libera el horario y se notifica "
             "por correo. Una reserva de otra persona o inexistente responde 404."
         ),
@@ -462,10 +470,10 @@ ERROR_RESPONSES = {400: ReservationErrorSerializer, 409: ReservationErrorSeriali
         summary="Crear reserva para un tercero (administración)",
         description=(
             "El personal registra una reserva en nombre de `requester_email` (un usuario "
-            "activo). Queda Pendiente (o Aprobada si el espacio no requiere aprobación), "
+            "activo, docente o administrativo). Queda Pendiente, sin exigir anticipación, "
             "con el solicitante como dueño y el personal en "
             "`created_by`, y se notifica al solicitante. Responde 400 si el correo no "
-            "existe o se excede la capacidad, y 409 con `alternative_slots` si el horario "
+            "existe, 403 si es estudiante, y 409 con `alternative_slots` si el horario "
             "choca con otra reserva o un bloqueo."
         ),
         request=ReservationCreateForThirdPartySerializer,
@@ -513,7 +521,7 @@ class ReservationInboxView(ManageReservationsMixin, ListAPIView):
             "Cambia espacio, fecha, horas, propósito, asistentes o requerimientos (envía "
             "solo lo que cambia) de una reserva Pendiente, Aprobada, En curso o con nueva "
             "fecha propuesta; conserva su estado. Si cambia el espacio, la fecha, las horas "
-            "o los asistentes se valida de nuevo: 400 si se excede la capacidad, 409 con "
+            "o los asistentes se valida de nuevo el horario: 409 con "
             "`alternative_slots` si hay conflicto. Queda en el historial y se notifica al "
             "solicitante."
         ),
@@ -563,8 +571,8 @@ class ReservationActionView(ManageReservationsMixin, APIView):
     summary="Aprobar reserva (administración)",
     description=(
         "Pendiente o con nueva fecha propuesta → Aprobada. El motivo es opcional. Se valida "
-        "otra vez la capacidad y el horario (otra reserva o un bloqueo pudo ocuparlo): 400 "
-        "por capacidad, 409 por conflicto. Queda en el historial y se notifica al "
+        "otra vez el horario (otra reserva o un bloqueo pudo ocuparlo): 409 por conflicto. "
+        "Queda en el historial y se notifica al "
         "solicitante. Otro estado responde 400."
     ),
     request=ReservationActionSerializer,

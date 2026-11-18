@@ -7,7 +7,7 @@ paths:
   /api/v1/advisories/agenda/:
     get:
       operationId: advisories_agenda_retrieve
-      description: Citas agendadas o ya registradas de las jornadas del usuario, por
+      description: Asesorías aprobadas o ya registradas que el usuario atiende, por
         día o por semana (lunes a domingo). Sin `date` se usa hoy (CA1).
       summary: Mi agenda de facilitador
       parameters:
@@ -19,10 +19,15 @@ paths:
       - in: query
         name: view
         schema:
-          type: string
           enum:
           - day
           - week
+          type: string
+          default: day
+          minLength: 1
+        description: |-
+          * `day` - Día
+          * `week` - Semana
       tags:
       - advisories
       security:
@@ -38,7 +43,7 @@ paths:
   /api/v1/advisories/agenda/appointments/{id}/:
     get:
       operationId: advisories_agenda_appointments_retrieve
-      description: Nombre, correo, programa y necesidad del solicitante (CA2).
+      description: Datos del solicitante, integrantes y necesidad (CA2).
       summary: Detalle de una cita de mi agenda
       parameters:
       - in: path
@@ -61,9 +66,10 @@ paths:
   /api/v1/advisories/agenda/appointments/{id}/record/:
     post:
       operationId: advisories_agenda_appointments_record_create
-      description: '`attended: true` con las notas en `result`, o `attended: false`
-        para la inasistencia. Solo después de la hora de inicio (CA3).'
-      summary: Registrar resultado o inasistencia
+      description: '`attended: true` con `quality_rating` (1 a 5, obligatoria) y notas
+        en `result`, o `attended: false` para la inasistencia, que solo queda registrada.
+        Solo después de la hora de inicio (CA3); se puede corregir.'
+      summary: Registrar asistencia y calificación
       parameters:
       - in: path
         name: id
@@ -94,10 +100,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/AppointmentDetail'
           description: ''
+        '409':
+          description: La solicitud no permite esa acción (409).
   /api/v1/advisories/appointments/:
     get:
       operationId: advisories_appointments_list
-      summary: Mis citas de asesoría
+      summary: Mis solicitudes de asesoría
       parameters:
       - name: page
         required: false
@@ -125,23 +133,28 @@ paths:
           description: ''
     post:
       operationId: advisories_appointments_create
-      description: Reserva un cupo de la franja y envía el correo de confirmación
-        (CA1). Si la franja se ocupó mientras reservabas responde 409 pidiendo elegir
-        otra (CA2).
-      summary: Agendar una asesoría
+      description: 'Tema, modalidad (presencial o virtual), necesidad, fecha y hora
+        deseadas y los datos del formulario (respuesta 1.1). Programa y semestre se
+        toman del perfil si no se envían (obligatorios para estudiantes). `members`
+        lleva los nombres de los demás integrantes (group_size - 1; máximo `advisory-max-group`
+        personas). Exige `accept_terms: true`, la anticipación de `min-notice-days`
+        (por defecto 3 días), un día hábil, el horario de atención y, si hay periodos
+        académicos activos, que la fecha esté en uno. Queda Pendiente hasta que la
+        Biblioteca la apruebe.'
+      summary: Solicitar una asesoría
       tags:
       - advisories
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/BookAppointment'
+              $ref: '#/components/schemas/AppointmentRequest'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/BookAppointment'
+              $ref: '#/components/schemas/AppointmentRequest'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/BookAppointment'
+              $ref: '#/components/schemas/AppointmentRequest'
         required: true
       security:
       - jwtAuth: []
@@ -156,10 +169,10 @@ paths:
   /api/v1/advisories/appointments/{id}/cancel/:
     post:
       operationId: advisories_appointments_cancel_create
-      description: Libera el cupo y avisa por correo. Solo hasta las horas antes de
-        la cita que fija el parámetro general `cancel-min-hours` (por defecto 2);
-        después responde 400 (CA3).
-      summary: Cancelar mi cita
+      description: 'Pendiente: en cualquier momento. Aprobada: hasta las horas antes
+        de la fecha que fija `cancel-min-hours` (por defecto 24); después responde
+        400. El motivo es opcional. Se avisa por correo.'
+      summary: Cancelar mi asesoría
       parameters:
       - in: path
         name: id
@@ -168,6 +181,17 @@ paths:
         required: true
       tags:
       - advisories
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OptionalReason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OptionalReason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OptionalReason'
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -178,13 +202,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/Appointment'
           description: ''
+        '409':
+          description: La solicitud no permite esa acción (409).
   /api/v1/advisories/appointments/{id}/reschedule/:
     post:
       operationId: advisories_appointments_reschedule_create
-      description: 'Cancela la cita y reserva la nueva franja en una sola operación:
-        si la nueva no está disponible, la cita original se conserva (409 si se ocupó).
-        Aplica el mismo plazo que la cancelación.'
-      summary: Reprogramar mi cita
+      description: 'Decisión 2: la solicitud actual se cancela de inmediato y se crea
+        una nueva con la fecha y hora deseadas, marcada como reprogramación (`rescheduled_from`),
+        que debe aprobarse de nuevo. Mismo plazo que la cancelación y mismas reglas
+        de fecha que una solicitud nueva.'
+      summary: Reprogramar mi asesoría
       parameters:
       - in: path
         name: id
@@ -215,11 +242,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/Appointment'
           description: ''
-  /api/v1/advisories/manage/schedules/:
+        '409':
+          description: La solicitud no permite esa acción (409).
+  /api/v1/advisories/manage/appointments/:
     get:
-      operationId: advisories_manage_schedules_list
-      summary: Jornadas de asesoría (administración)
+      operationId: advisories_manage_appointments_list
+      description: 'La más reciente primero. Filtros: `status`, `topic`, `from` y
+        `to` (por la fecha asignada, o la deseada mientras está pendiente) y `search`
+        (nombre o correo del solicitante, o tema).'
+      summary: Bandeja de solicitudes de asesoría
       parameters:
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date
       - name: page
         required: false
         in: query
@@ -233,10 +270,41 @@ paths:
         schema:
           type: integer
       - in: query
+        name: search
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          enum:
+          - PENDING
+          - APPROVED
+          - REJECTED
+          - CANCELLED
+          - RESCHEDULE_PROPOSED
+          - IN_PROGRESS
+          - OVERDUE
+          - COMPLETED
+          type: string
+          minLength: 1
+        description: |-
+          * `PENDING` - Pendiente
+          * `APPROVED` - Aprobada
+          * `REJECTED` - Rechazada
+          * `CANCELLED` - Cancelada
+          * `RESCHEDULE_PROPOSED` - Nueva fecha propuesta
+          * `IN_PROGRESS` - En curso
+          * `OVERDUE` - Vencida
+          * `COMPLETED` - Finalizada
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date
+      - in: query
         name: topic
         schema:
           type: integer
-        description: Filtra por tema.
       tags:
       - advisories
       security:
@@ -247,65 +315,40 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaginatedAdvisoryScheduleList'
+                $ref: '#/components/schemas/PaginatedManageAppointmentList'
           description: ''
+  /api/v1/advisories/manage/appointments/{id}/:
+    get:
+      operationId: advisories_manage_appointments_retrieve
+      summary: Detalle de una solicitud de asesoría
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - advisories
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManageAppointmentDetail'
+          description: ''
+  /api/v1/advisories/manage/appointments/{id}/approve/:
     post:
-      operationId: advisories_manage_schedules_create
-      description: Al guardar una jornada válida se generan sus franjas (CA1). Si
-        se cruza con otra jornada activa del mismo facilitador responde 400 pidiendo
-        ajustarla (CA2).
-      summary: Crear jornada
-      tags:
-      - advisories
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AdvisorySchedule'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/AdvisorySchedule'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/AdvisorySchedule'
-        required: true
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
-      responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AdvisorySchedule'
-          description: ''
-  /api/v1/advisories/manage/schedules/{id}/:
-    get:
-      operationId: advisories_manage_schedules_retrieve
-      summary: Detalle de jornada (administración)
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        required: true
-      tags:
-      - advisories
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AdvisorySchedule'
-          description: ''
-    put:
-      operationId: advisories_manage_schedules_update
-      description: 'Regenera las franjas: solo cambian las que no tienen citas. Las
-        citas agendadas que quedan fuera vienen en `appointments_to_review`.'
-      summary: Editar jornada
+      operationId: advisories_manage_appointments_approve_create
+      description: Solo una solicitud pendiente. Fija fecha, hora de inicio y de fin
+        (por defecto dura `advisory-duration-minutes`), quién la atiende (por defecto,
+        quien aprueba) y, si es virtual, el enlace (obligatorio). La fecha debe ser
+        hábil, futura, en el horario de atención, en un periodo académico activo si
+        los hay y sin cruzarse con otra asesoría aprobada del mismo facilitador (400).
+        Se avisa por correo.
+      summary: Aprobar y asignar fecha
       parameters:
       - in: path
         name: id
@@ -318,13 +361,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AdvisorySchedule'
+              $ref: '#/components/schemas/Approve'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/AdvisorySchedule'
+              $ref: '#/components/schemas/Approve'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/AdvisorySchedule'
+              $ref: '#/components/schemas/Approve'
         required: true
       security:
       - jwtAuth: []
@@ -334,90 +377,18 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdvisorySchedule'
+                $ref: '#/components/schemas/ManageAppointmentDetail'
           description: ''
-    patch:
-      operationId: advisories_manage_schedules_partial_update
-      summary: Editar parcialmente una jornada
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        required: true
-      tags:
-      - advisories
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PatchedAdvisorySchedule'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/PatchedAdvisorySchedule'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/PatchedAdvisorySchedule'
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AdvisorySchedule'
-          description: ''
-    delete:
-      operationId: advisories_manage_schedules_destroy
-      description: 'Responde 400 si tiene citas: desactívala (`is_active: false`).'
-      summary: Eliminar jornada
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        required: true
-      tags:
-      - advisories
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
-  /api/v1/advisories/manage/schedules/{schedule_pk}/exceptions/:
-    get:
-      operationId: advisories_manage_schedules_exceptions_list
-      summary: Excepciones de una jornada
-      parameters:
-      - in: path
-        name: schedule_pk
-        schema:
-          type: integer
-        required: true
-      tags:
-      - advisories
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/AdvisoryException'
-          description: ''
+        '409':
+          description: La solicitud no permite esa acción (409).
+  /api/v1/advisories/manage/appointments/{id}/cancel/:
     post:
-      operationId: advisories_manage_schedules_exceptions_create
-      description: 'Las franjas libres de esa fecha (o de ese horario) dejan de ofrecerse.
-        Las que ya tienen citas no se tocan: vienen en `appointments_to_review` (CA3).'
-      summary: Agregar excepción a una jornada
+      operationId: advisories_manage_appointments_cancel_create
+      description: Pendiente o aprobada, en cualquier momento. El motivo es obligatorio.
+      summary: Cancelar una asesoría (personal)
       parameters:
       - in: path
-        name: schedule_pk
+        name: id
         schema:
           type: integer
         required: true
@@ -427,41 +398,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AdvisoryException'
+              $ref: '#/components/schemas/AdvisoryReason'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/AdvisoryException'
+              $ref: '#/components/schemas/AdvisoryReason'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/AdvisoryException'
+              $ref: '#/components/schemas/AdvisoryReason'
         required: true
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
-      responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AdvisoryException'
-          description: ''
-  /api/v1/advisories/manage/schedules/{schedule_pk}/exceptions/{id}/:
-    get:
-      operationId: advisories_manage_schedules_exceptions_retrieve
-      summary: Detalle de excepción
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        required: true
-      - in: path
-        name: schedule_pk
-        schema:
-          type: integer
-        required: true
-      tags:
-      - advisories
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -470,19 +414,19 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdvisoryException'
+                $ref: '#/components/schemas/ManageAppointmentDetail'
           description: ''
-    put:
-      operationId: advisories_manage_schedules_exceptions_update
-      summary: Editar excepción
+        '409':
+          description: La solicitud no permite esa acción (409).
+  /api/v1/advisories/manage/appointments/{id}/reject/:
+    post:
+      operationId: advisories_manage_appointments_reject_create
+      description: Solo una solicitud pendiente. El motivo es obligatorio y se envía
+        por correo.
+      summary: Rechazar una solicitud de asesoría
       parameters:
       - in: path
         name: id
-        schema:
-          type: integer
-        required: true
-      - in: path
-        name: schedule_pk
         schema:
           type: integer
         required: true
@@ -492,13 +436,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AdvisoryException'
+              $ref: '#/components/schemas/AdvisoryReason'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/AdvisoryException'
+              $ref: '#/components/schemas/AdvisoryReason'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/AdvisoryException'
+              $ref: '#/components/schemas/AdvisoryReason'
         required: true
       security:
       - jwtAuth: []
@@ -508,68 +452,10 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdvisoryException'
+                $ref: '#/components/schemas/ManageAppointmentDetail'
           description: ''
-    patch:
-      operationId: advisories_manage_schedules_exceptions_partial_update
-      summary: Editar parcialmente una excepción
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        required: true
-      - in: path
-        name: schedule_pk
-        schema:
-          type: integer
-        required: true
-      tags:
-      - advisories
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PatchedAdvisoryException'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/PatchedAdvisoryException'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/PatchedAdvisoryException'
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AdvisoryException'
-          description: ''
-    delete:
-      operationId: advisories_manage_schedules_exceptions_destroy
-      description: Las franjas vuelven a ofrecerse.
-      summary: Eliminar excepción
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        required: true
-      - in: path
-        name: schedule_pk
-        schema:
-          type: integer
-        required: true
-      tags:
-      - advisories
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
+        '409':
+          description: La solicitud no permite esa acción (409).
   /api/v1/advisories/manage/topics/:
     get:
       operationId: advisories_manage_topics_list
@@ -587,12 +473,6 @@ paths:
         description: Número de resultados a devolver por página.
         schema:
           type: integer
-      - in: query
-        name: search
-        schema:
-          type: string
-        description: Texto a buscar en el nombre, la descripción o el nombre del facilitador
-          de sus jornadas.
       tags:
       - advisories
       security:
@@ -721,7 +601,7 @@ paths:
           description: ''
     delete:
       operationId: advisories_manage_topics_destroy
-      description: 'Responde 400 si el tema tiene jornadas: desactívalo.'
+      description: 'Responde 400 si el tema tiene solicitudes: desactívalo.'
       summary: Eliminar tema
       parameters:
       - in: path
@@ -756,34 +636,28 @@ paths:
                 items:
                   $ref: '#/components/schemas/PublicTopic'
           description: ''
-  /api/v1/advisories/topics/{id}/slots/:
-    get:
-      operationId: advisories_topics_slots_retrieve
-      description: 'Franjas futuras activas con cupo entre `from` y `to` (por defecto,
-        los próximos 30 días; máximo 92). Si no hay ninguna, `slots` viene vacío con
-        `message` y `suggestions`: la próxima fecha con cupo de este tema y otros
-        temas con cupo (CA4).'
-      summary: Franjas con cupo de un tema
-      parameters:
-      - in: query
-        name: from
-        schema:
-          type: string
-          format: date
-        description: Desde (AAAA-MM-DD).
-      - in: path
-        name: id
-        schema:
-          type: integer
-        required: true
-      - in: query
-        name: to
-        schema:
-          type: string
-          format: date
-        description: Hasta (AAAA-MM-DD).
+  /api/v1/attendance/:
+    post:
+      operationId: attendance_create
+      description: El asistente envía el contenido del QR con su sesión iniciada.
+        Se guardan su nombre, programa y semestre del perfil. 201 la primera vez y
+        200 si ya estaba registrado; 400 si el código no es válido o la asistencia
+        no está abierta.
+      summary: Registrar mi asistencia
       tags:
-      - advisories
+      - attendance
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceScan'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AttendanceScan'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AttendanceScan'
+        required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -792,7 +666,66 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SlotListResponse'
+                $ref: '#/components/schemas/AttendanceRecord'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceRecord'
+          description: ''
+  /api/v1/attendance/{id}/:
+    get:
+      operationId: attendance_list
+      description: Quiénes escanearon el QR, con nombre, programa y semestre. Mismo
+        permiso que el código QR.
+      summary: Asistentes de una sesión
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - attendance
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AttendanceRecord'
+          description: ''
+  /api/v1/attendance/{id}/qr/:
+    get:
+      operationId: attendance_qr_retrieve
+      description: Para asesorías y capacitaciones aprobadas. Devuelve el `token`
+        que el frontend convierte en código QR; sirve desde el inicio de la sesión
+        hasta `attendance-qr-hours` (4) horas después. Lo pide quien atiende la asesoría
+        o quien gestiona asesorías o capacitaciones (403 si no). 404 si no existe
+        o no está aprobada.
+      summary: Código QR de asistencia de una sesión
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - attendance
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceQR'
           description: ''
   /api/v1/config/calendar/check/:
     get:
@@ -3610,11 +3543,11 @@ paths:
     post:
       operationId: spaces_manage_reservations_create
       description: El personal registra una reserva en nombre de `requester_email`
-        (un usuario activo). Queda Pendiente (o Aprobada si el espacio no requiere
-        aprobación), con el solicitante como dueño y el personal en `created_by`,
-        y se notifica al solicitante. Responde 400 si el correo no existe o se excede
-        la capacidad, y 409 con `alternative_slots` si el horario choca con otra reserva
-        o un bloqueo.
+        (un usuario activo, docente o administrativo). Queda Pendiente, sin exigir
+        anticipación, con el solicitante como dueño y el personal en `created_by`,
+        y se notifica al solicitante. Responde 400 si el correo no existe, 403 si
+        es estudiante, y 409 con `alternative_slots` si el horario choca con otra
+        reserva o un bloqueo.
       summary: Crear reserva para un tercero (administración)
       tags:
       - spaces
@@ -3680,9 +3613,8 @@ paths:
       description: 'Cambia espacio, fecha, horas, propósito, asistentes o requerimientos
         (envía solo lo que cambia) de una reserva Pendiente, Aprobada, En curso o
         con nueva fecha propuesta; conserva su estado. Si cambia el espacio, la fecha,
-        las horas o los asistentes se valida de nuevo: 400 si se excede la capacidad,
-        409 con `alternative_slots` si hay conflicto. Queda en el historial y se notifica
-        al solicitante.'
+        las horas o los asistentes se valida de nuevo el horario: 409 con `alternative_slots`
+        si hay conflicto. Queda en el historial y se notifica al solicitante.'
       summary: Modificar reserva (administración)
       parameters:
       - in: path
@@ -3729,9 +3661,9 @@ paths:
     post:
       operationId: spaces_manage_reservations_approve_create
       description: 'Pendiente o con nueva fecha propuesta → Aprobada. El motivo es
-        opcional. Se valida otra vez la capacidad y el horario (otra reserva o un
-        bloqueo pudo ocuparlo): 400 por capacidad, 409 por conflicto. Queda en el
-        historial y se notifica al solicitante. Otro estado responde 400.'
+        opcional. Se valida otra vez el horario (otra reserva o un bloqueo pudo ocuparlo):
+        409 por conflicto. Queda en el historial y se notifica al solicitante. Otro
+        estado responde 400.'
       summary: Aprobar reserva (administración)
       parameters:
       - in: path
@@ -3850,9 +3782,11 @@ paths:
   /api/v1/spaces/reservations/:
     post:
       operationId: spaces_reservations_create
-      description: Valida capacidad y disponibilidad. Debe responder 400 si se excede
-        la capacidad, 409 si hay conflicto de horario y 201 si se crea. Queda Pendiente
-        si el espacio requiere aprobación; si no, queda Aprobada de una vez.
+      description: 'Solo docentes y administrativos (403 para estudiantes). Exige
+        la anticipación mínima del parámetro general `min-notice-days` (por defecto
+        3 días; si no, 400 `TOO_SOON`). La capacidad no limita. 409 si hay conflicto
+        de horario y 201 si se crea. Siempre queda Pendiente: la aprueba el gestor
+        de espacios.'
       summary: Crea una reserva de espacio
       tags:
       - spaces
@@ -3883,9 +3817,10 @@ paths:
       operationId: spaces_reservations_cancel_create
       description: '`request_id` es el id de la solicitud, el mismo de «Mis solicitudes»
         (`/api/v1/me/requests/`) y el `request_id` de la respuesta al reservar. Solo
-        reservas Pendientes o Aprobadas y antes de la hora de inicio; si no, 400.
-        El motivo es opcional. Queda en el historial, se libera el horario y se notifica
-        por correo. Una reserva de otra persona o inexistente responde 404.'
+        reservas Pendientes (antes del inicio) o Aprobadas (hasta las horas antes
+        del inicio que fija `cancel-min-hours`, por defecto 24); si no, 400. El motivo
+        es opcional. Queda en el historial, se libera el horario y se notifica por
+        correo. Una reserva de otra persona o inexistente responde 404.'
       summary: Cancelar mi reserva de espacio
       parameters:
       - in: path
@@ -3937,12 +3872,14 @@ paths:
           enum:
           - xlsx
           - csv
+          - pdf
           type: string
           default: xlsx
           minLength: 1
         description: |-
           * `xlsx` - Excel
           * `csv` - CSV
+          * `pdf` - PDF
       - in: query
         name: from
         schema:
@@ -4151,16 +4088,22 @@ paths:
   /api/v1/tablets/availability/:
     get:
       operationId: tablets_availability_retrieve
-      description: Franjas del día (TABLET_LOAN_SLOTS) que aún no terminan, con cuántas
-        tablets quedan libres. Sin `date` se usa hoy. Vacío si la Biblioteca no presta
-        ese día.
-      summary: Franjas de préstamo de un día
+      description: Horas de inicio cada 30 minutos, dentro del horario de la Biblioteca,
+        para un préstamo de `hours` horas (por defecto 3), con cuántas tablets quedan
+        libres. Sin `date` se usa hoy. Vacío si la Biblioteca no presta ese día.
+      summary: Horas de inicio disponibles de un día
       parameters:
       - in: query
         name: date
         schema:
           type: string
           format: date
+      - in: query
+        name: hours
+        schema:
+          type: integer
+          minimum: 1
+        description: Duración; por defecto `tablet-loan-hours` (3).
       tags:
       - tablets
       security:
@@ -4255,9 +4198,11 @@ paths:
     post:
       operationId: tablets_loans_create
       description: 'Sin `accept_terms: true` responde 400 y no registra nada (CA3).
-        Asigna una tablet libre, el préstamo queda reservado hasta el fin de la franja
-        y se envía el correo (CA1). Si no quedan tablets responde 409 con las próximas
-        franjas libres (CA2).'
+        Si hay una tablet libre en ese horario queda apartada de una vez (decisión
+        8); la tablet concreta se asigna al entregarla. Dura `hours` horas (por defecto
+        3, máximo 4), dentro del horario de la Biblioteca, y se aparta con hasta `tablet-max-days-ahead`
+        días (7) de anticipación. Si no quedan tablets responde 409 con las próximas
+        horas libres (CA2).'
       summary: Solicitar préstamo de tablet
       tags:
       - tablets
@@ -4612,8 +4557,10 @@ paths:
   /api/v1/tablets/manage/loans/{id}/deliver/:
     post:
       operationId: tablets_manage_loans_deliver_create
-      description: Solo préstamos reservados. Guarda fecha y hora, estado y accesorios,
-        y el préstamo pasa a En curso (CA1).
+      description: Solo préstamos reservados. `tablet` es el código interno de la
+        tablet que se entrega (se escanea del código de barras); debe estar operativa
+        y no prestada. Guarda fecha y hora, estado y accesorios, y el préstamo pasa
+        a En curso (CA1).
       summary: Registrar entrega
       parameters:
       - in: path
@@ -5041,7 +4988,9 @@ paths:
   /api/v1/trainings/requests/{id}/cancel/:
     post:
       operationId: trainings_requests_cancel_create
-      description: Pendiente, con fecha propuesta o aprobada. El motivo es obligatorio.
+      description: Pendiente o con fecha propuesta, en cualquier momento; aprobada,
+        hasta las horas antes de la fecha que fija el parámetro general `cancel-min-hours`
+        (por defecto 24); después responde 400. El motivo es obligatorio.
       summary: Cancelar mi solicitud
       parameters:
       - in: path
@@ -5764,147 +5713,42 @@ components:
       - request_id
       - service
       - service_label
-    AdvisoryException:
-      type: object
+    AdvisoryModalityEnum:
+      enum:
+      - IN_PERSON
+      - VIRTUAL
+      type: string
       description: |-
-        A date (or part of it) without advisories; its free slots stop being offered and
-        the booked ones are listed for review (HU-13, CA3).
+        * `IN_PERSON` - Presencial
+        * `VIRTUAL` - Virtual
+    AdvisoryReason:
+      type: object
       properties:
-        id:
-          type: integer
-          readOnly: true
-        date:
-          type: string
-          format: date
-          title: Fecha
-        exception_type:
-          allOf:
-          - $ref: '#/components/schemas/ExceptionTypeEnum'
-          title: Tipo de excepción
-        start_time:
-          type: string
-          format: time
-          nullable: true
-          title: Hora de inicio
-        end_time:
-          type: string
-          format: time
-          nullable: true
-          title: Hora de fin
         reason:
           type: string
-          title: Motivo
-          maxLength: 255
-        appointments_to_review:
-          type: array
-          items:
-            type: object
-            additionalProperties: {}
-          readOnly: true
-          description: 'Citas agendadas en las franjas excluidas: hay que avisarles
-            o reprogramarlas.'
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
-          title: Creado
+          maxLength: 1000
       required:
-      - appointments_to_review
-      - created_at
-      - date
-      - id
-    AdvisorySchedule:
+      - reason
+    AdvisoryRequester:
       type: object
-      description: A recurring schedule; saving a valid one generates its slots (HU-13,
-        CA1).
       properties:
-        id:
-          type: integer
-          readOnly: true
-        topic:
-          type: integer
-        topic_name:
+        name:
           type: string
-          readOnly: true
-        facilitator:
+        email:
           type: string
-          format: uuid
-          description: Usuario con el rol `facilitador` (GET /users/?role=facilitador).
-        facilitator_name:
+          format: email
+        user_type:
           type: string
-          readOnly: true
-        days:
-          type: array
-          items:
-            $ref: '#/components/schemas/DayOfWeekEnum'
-          writeOnly: true
-          description: 'Días de la semana: 0 = lunes … 6 = domingo.'
-        start_date:
+        user_type_display:
           type: string
-          format: date
-          title: Inicio de vigencia
-        end_date:
+        phone:
           type: string
-          format: date
-          title: Fin de vigencia
-        start_time:
-          type: string
-          format: time
-          title: Hora de inicio
-        end_time:
-          type: string
-          format: time
-          title: Hora de fin
-        slot_duration:
-          type: integer
-          maximum: 32767
-          minimum: 5
-          title: Duración de franja (minutos)
-        capacity:
-          type: integer
-          maximum: 32767
-          minimum: 1
-          title: Cupos por franja
-        modality:
-          allOf:
-          - $ref: '#/components/schemas/ModalityEnum'
-          title: Modalidad
-        is_active:
-          type: boolean
-          title: Activo
-        appointments_to_review:
-          type: array
-          items:
-            type: object
-            additionalProperties: {}
-          readOnly: true
-          description: Citas agendadas que quedaron fuera de la jornada tras el cambio.
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
-          title: Creado
-        updated_at:
-          type: string
-          format: date-time
-          readOnly: true
-          title: Actualizado
       required:
-      - appointments_to_review
-      - created_at
-      - days
-      - end_date
-      - end_time
-      - facilitator
-      - facilitator_name
-      - id
-      - modality
-      - slot_duration
-      - start_date
-      - start_time
-      - topic
-      - topic_name
-      - updated_at
+      - email
+      - name
+      - phone
+      - user_type
+      - user_type_display
     AdvisoryTopic:
       type: object
       properties:
@@ -5990,17 +5834,37 @@ components:
         start_time:
           type: string
           format: time
+          nullable: true
+          title: Hora de inicio
         end_time:
           type: string
           format: time
+          nullable: true
+          title: Hora de fin
+        modality:
+          allOf:
+          - $ref: '#/components/schemas/ModalityEnum'
+          title: Modalidad
+        virtual_link:
+          title: Enlace de la sesión virtual
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
         requester:
           type: string
+        group_size:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          title: Cantidad de personas
       required:
       - date
-      - end_time
       - id
+      - modality
       - requester
-      - start_time
       - status
       - topic
     AgendaResponse:
@@ -6026,7 +5890,7 @@ components:
       - view
     Appointment:
       type: object
-      description: An appointment as its requester sees it.
+      description: A request as its requester sees it.
       properties:
         id:
           type: integer
@@ -6040,35 +5904,91 @@ components:
         status_display:
           type: string
           readOnly: true
-        slot:
+        topic_id:
           type: integer
           readOnly: true
-          title: Franja
         topic:
           type: string
           readOnly: true
-        facilitator:
-          type: string
-          readOnly: true
-        date:
-          type: string
-          format: date
-          readOnly: true
-        start_time:
-          type: string
-          format: time
-          readOnly: true
-        end_time:
-          type: string
-          format: time
-          readOnly: true
         modality:
-          type: string
+          allOf:
+          - $ref: '#/components/schemas/ModalityEnum'
           readOnly: true
+          title: Modalidad
         need_description:
           type: string
           readOnly: true
           title: Necesidad de atención
+        desired_date:
+          type: string
+          format: date
+          readOnly: true
+          title: Fecha deseada
+        desired_time:
+          type: string
+          format: time
+          readOnly: true
+          title: Hora deseada
+        scheduled_date:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+          title: Fecha asignada
+        start_time:
+          type: string
+          format: time
+          readOnly: true
+          nullable: true
+          title: Hora de inicio
+        end_time:
+          type: string
+          format: time
+          readOnly: true
+          nullable: true
+          title: Hora de fin
+        facilitator:
+          type: string
+          nullable: true
+          readOnly: true
+        virtual_link:
+          type: string
+          format: uri
+          readOnly: true
+          title: Enlace de la sesión virtual
+        education_level:
+          allOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          readOnly: true
+          title: Nivel de formación
+        faculty:
+          type: string
+          readOnly: true
+          title: Facultad
+        program:
+          type: string
+          readOnly: true
+          title: Programa académico
+        semester:
+          type: string
+          readOnly: true
+          title: Semestre
+        subject:
+          type: string
+          readOnly: true
+          title: Asignatura
+        group_size:
+          type: integer
+          readOnly: true
+          title: Cantidad de personas
+        members:
+          readOnly: true
+          title: Integrantes
+          description: Nombres de los demás integrantes.
+        contact_phone:
+          type: string
+          readOnly: true
+          title: Teléfono de contacto
         rescheduled_from:
           type: integer
           readOnly: true
@@ -6087,20 +6007,31 @@ components:
           title: Creado
       required:
       - cancelled_at
+      - contact_phone
       - created_at
-      - date
+      - desired_date
+      - desired_time
+      - education_level
       - end_time
       - facilitator
+      - faculty
+      - group_size
       - id
+      - members
       - modality
       - need_description
+      - program
       - request_id
       - rescheduled_from
-      - slot
+      - scheduled_date
+      - semester
       - start_time
       - status
       - status_display
+      - subject
       - topic
+      - topic_id
+      - virtual_link
     AppointmentDetail:
       type: object
       description: The appointment with its requester's data and need (HU-15, CA2).
@@ -6118,18 +6049,50 @@ components:
         start_time:
           type: string
           format: time
+          nullable: true
+          title: Hora de inicio
         end_time:
           type: string
           format: time
+          nullable: true
+          title: Hora de fin
+        modality:
+          allOf:
+          - $ref: '#/components/schemas/ModalityEnum'
+          title: Modalidad
+        virtual_link:
+          title: Enlace de la sesión virtual
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
         requester:
           type: string
-        modality:
-          type: string
+        group_size:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          title: Cantidad de personas
         requester_email:
           type: string
           format: email
-        requester_program:
+        program:
           type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
+        subject:
+          type: string
+          title: Asignatura
+          maxLength: 150
+        members:
+          title: Integrantes
+          description: Nombres de los demás integrantes.
         need_description:
           type: string
           title: Necesidad de atención
@@ -6138,21 +6101,126 @@ components:
           nullable: true
           title: Asistió
           description: Vacío hasta que el facilitador registra la cita.
+        quality_rating:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+          title: Calificación de la calidad
+          description: De 1 a 5.
         result:
           type: string
           title: Resultado de la cita
       required:
       - date
-      - end_time
       - id
       - modality
       - need_description
       - requester
       - requester_email
-      - requester_program
-      - start_time
       - status
       - topic
+    AppointmentRequest:
+      type: object
+      description: |-
+        The advisory form (answer 1.1, question 5). The requester's name and e-mail come
+        from the account; program and semester default to the profile.
+      properties:
+        topic:
+          type: integer
+        modality:
+          $ref: '#/components/schemas/AdvisoryModalityEnum'
+        need_description:
+          type: string
+          title: Necesidad de atención
+          maxLength: 2000
+        desired_date:
+          type: string
+          format: date
+          title: Fecha deseada
+        desired_time:
+          type: string
+          format: time
+          title: Hora deseada
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
+        subject:
+          type: string
+          title: Asignatura
+          maxLength: 150
+        group_size:
+          type: integer
+          minimum: 1
+          description: Cantidad de personas, incluido quien solicita.
+        members:
+          type: array
+          items:
+            type: string
+            maxLength: 150
+          description: Nombres completos de los demás integrantes (group_size - 1).
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        accept_terms:
+          type: boolean
+          writeOnly: true
+          description: 'Debe ser true: acepta los términos y el tratamiento de datos.'
+      required:
+      - accept_terms
+      - desired_date
+      - desired_time
+      - group_size
+      - modality
+      - need_description
+      - topic
+    Approve:
+      type: object
+      properties:
+        scheduled_date:
+          type: string
+          format: date
+        start_time:
+          type: string
+          format: time
+        end_time:
+          type: string
+          format: time
+          description: Sin ella, dura lo que fija `advisory-duration-minutes` (por
+            defecto 60).
+        facilitator:
+          type: string
+          format: uuid
+          description: Quién la atiende; por defecto, quien aprueba.
+        virtual_link:
+          description: Obligatorio si es virtual.
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        reason:
+          type: string
+          maxLength: 1000
+      required:
+      - scheduled_date
+      - start_time
     Assign:
       type: object
       properties:
@@ -6169,6 +6237,54 @@ components:
           description: id del rol que se asigna.
       required:
       - role
+    AttendanceQR:
+      type: object
+      description: 'What the frontend draws as a QR: `token`, valid from `valid_from`
+        to `valid_until`.'
+      properties:
+        request_id:
+          type: integer
+        token:
+          type: string
+        valid_from:
+          type: string
+          format: date-time
+        valid_until:
+          type: string
+          format: date-time
+      required:
+      - request_id
+      - token
+      - valid_from
+      - valid_until
+    AttendanceRecord:
+      type: object
+      properties:
+        request_id:
+          type: integer
+        full_name:
+          type: string
+        program:
+          type: string
+        semester:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - created_at
+      - full_name
+      - program
+      - request_id
+      - semester
+    AttendanceScan:
+      type: object
+      properties:
+        token:
+          type: string
+          description: El contenido del código QR escaneado.
+      required:
+      - token
     AttentionSchedule:
       type: object
       description: |-
@@ -6282,53 +6398,9 @@ components:
       - end
       - start
       - state
-    AvailableSlot:
-      type: object
-      properties:
-        id:
-          type: integer
-          readOnly: true
-        date:
-          type: string
-          format: date
-          title: Fecha
-        start_time:
-          type: string
-          format: time
-          title: Hora de inicio
-        end_time:
-          type: string
-          format: time
-          title: Hora de fin
-        facilitator:
-          type: string
-        modality:
-          type: string
-        free:
-          type: integer
-          description: Cupos libres.
-      required:
-      - date
-      - end_time
-      - facilitator
-      - free
-      - id
-      - modality
-      - start_time
     BlankEnum:
       enum:
       - ''
-    BookAppointment:
-      type: object
-      properties:
-        slot:
-          type: integer
-        need_description:
-          type: string
-          maxLength: 2000
-      required:
-      - need_description
-      - slot
     CalendarCheck:
       type: object
       description: Answer of GET /api/v1/config/calendar/check/ (documentation only).
@@ -6596,8 +6668,14 @@ components:
           type: string
         observations:
           type: string
+        tablet:
+          type: string
+          title: Código interno
+          description: Código interno de la tablet que se entrega (el del código de
+            barras).
       required:
       - device_condition
+      - tablet
     DeviceConditionEnum:
       enum:
       - GOOD
@@ -6608,16 +6686,28 @@ components:
         * `GOOD` - Buen estado
         * `MINOR_ISSUES` - Con novedades menores
         * `DAMAGED` - Dañada
+    EducationLevelEnum:
+      enum:
+      - UNDERGRADUATE
+      - POSTGRADUATE
+      - OTHER
+      type: string
+      description: |-
+        * `UNDERGRADUATE` - Pregrado
+        * `POSTGRADUATE` - Posgrado
+        * `OTHER` - Otro
     ErrorCodeEnum:
       enum:
-      - CAPACITY_EXCEEDED
+      - TOO_SOON
+      - USER_TYPE_NOT_ALLOWED
       - SCHEDULE_CONFLICT
       - SPACE_INACTIVE
       - PAST_DATE
       - OUT_OF_SCHEDULE
       type: string
       description: |-
-        * `CAPACITY_EXCEEDED` - CAPACITY_EXCEEDED
+        * `TOO_SOON` - TOO_SOON
+        * `USER_TYPE_NOT_ALLOWED` - USER_TYPE_NOT_ALLOWED
         * `SCHEDULE_CONFLICT` - SCHEDULE_CONFLICT
         * `SPACE_INACTIVE` - SPACE_INACTIVE
         * `PAST_DATE` - PAST_DATE
@@ -6646,14 +6736,6 @@ components:
         * `REMINDER` - Recordatorio previo
         * `LOAN_OVERDUE_USER` - Préstamo vencido (usuario)
         * `LOAN_OVERDUE_STAFF` - Préstamo vencido (responsable)
-    ExceptionTypeEnum:
-      enum:
-      - FULL_DAY
-      - PARTIAL
-      type: string
-      description: |-
-        * `FULL_DAY` - Día completo sin atención
-        * `PARTIAL` - Franja horaria sin atención
     GeneralParameter:
       type: object
       description: |-
@@ -6867,6 +6949,12 @@ components:
           type: boolean
           description: True si el OPAC respondió a la verificación; false si no está
             disponible.
+        staff_url:
+          type: string
+          format: uri
+          nullable: true
+          description: Ingreso de Koha para el personal de la biblioteca; null si
+            no está configurado.
         message:
           type: string
           nullable: true
@@ -6875,6 +6963,7 @@ components:
       required:
       - available
       - message
+      - staff_url
       - url
     Loan:
       type: object
@@ -6936,7 +7025,12 @@ components:
         start_time:
           type: string
           format: time
-          description: Hora de inicio de una de las franjas de GET /tablets/availability/.
+          description: Hora de inicio, dentro del horario de la Biblioteca.
+        hours:
+          type: integer
+          minimum: 1
+          description: 'Duración en horas: por defecto 3 (`tablet-loan-hours`), máximo
+            4.'
         accept_terms:
           type: boolean
           description: 'Debe ser true: sin aceptar las condiciones no se registra
@@ -6953,6 +7047,338 @@ components:
       description: |-
         * `LIBRARY_FLOOR_1` - Biblioteca piso 1
         * `LIBRARY_FLOOR_2` - Biblioteca piso 2
+    ManageAppointment:
+      type: object
+      description: A request as its requester sees it.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        request_id:
+          type: integer
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+        status_display:
+          type: string
+          readOnly: true
+        topic_id:
+          type: integer
+          readOnly: true
+        topic:
+          type: string
+          readOnly: true
+        modality:
+          allOf:
+          - $ref: '#/components/schemas/ModalityEnum'
+          readOnly: true
+          title: Modalidad
+        need_description:
+          type: string
+          readOnly: true
+          title: Necesidad de atención
+        desired_date:
+          type: string
+          format: date
+          readOnly: true
+          title: Fecha deseada
+        desired_time:
+          type: string
+          format: time
+          readOnly: true
+          title: Hora deseada
+        scheduled_date:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+          title: Fecha asignada
+        start_time:
+          type: string
+          format: time
+          readOnly: true
+          nullable: true
+          title: Hora de inicio
+        end_time:
+          type: string
+          format: time
+          readOnly: true
+          nullable: true
+          title: Hora de fin
+        facilitator:
+          type: string
+          nullable: true
+          readOnly: true
+        virtual_link:
+          type: string
+          format: uri
+          readOnly: true
+          title: Enlace de la sesión virtual
+        education_level:
+          allOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          readOnly: true
+          title: Nivel de formación
+        faculty:
+          type: string
+          readOnly: true
+          title: Facultad
+        program:
+          type: string
+          readOnly: true
+          title: Programa académico
+        semester:
+          type: string
+          readOnly: true
+          title: Semestre
+        subject:
+          type: string
+          readOnly: true
+          title: Asignatura
+        group_size:
+          type: integer
+          readOnly: true
+          title: Cantidad de personas
+        members:
+          readOnly: true
+          title: Integrantes
+          description: Nombres de los demás integrantes.
+        contact_phone:
+          type: string
+          readOnly: true
+          title: Teléfono de contacto
+        rescheduled_from:
+          type: integer
+          readOnly: true
+          nullable: true
+          title: Reprogramada desde
+        cancelled_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: Fecha de cancelación
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Creado
+        requester:
+          allOf:
+          - $ref: '#/components/schemas/AdvisoryRequester'
+          readOnly: true
+        attended:
+          type: boolean
+          readOnly: true
+          nullable: true
+        quality_rating:
+          type: integer
+          readOnly: true
+          nullable: true
+        result:
+          type: string
+          readOnly: true
+      required:
+      - attended
+      - cancelled_at
+      - contact_phone
+      - created_at
+      - desired_date
+      - desired_time
+      - education_level
+      - end_time
+      - facilitator
+      - faculty
+      - group_size
+      - id
+      - members
+      - modality
+      - need_description
+      - program
+      - quality_rating
+      - request_id
+      - requester
+      - rescheduled_from
+      - result
+      - scheduled_date
+      - semester
+      - start_time
+      - status
+      - status_display
+      - subject
+      - topic
+      - topic_id
+      - virtual_link
+    ManageAppointmentDetail:
+      type: object
+      description: A request as its requester sees it.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        request_id:
+          type: integer
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+        status_display:
+          type: string
+          readOnly: true
+        topic_id:
+          type: integer
+          readOnly: true
+        topic:
+          type: string
+          readOnly: true
+        modality:
+          allOf:
+          - $ref: '#/components/schemas/ModalityEnum'
+          readOnly: true
+          title: Modalidad
+        need_description:
+          type: string
+          readOnly: true
+          title: Necesidad de atención
+        desired_date:
+          type: string
+          format: date
+          readOnly: true
+          title: Fecha deseada
+        desired_time:
+          type: string
+          format: time
+          readOnly: true
+          title: Hora deseada
+        scheduled_date:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+          title: Fecha asignada
+        start_time:
+          type: string
+          format: time
+          readOnly: true
+          nullable: true
+          title: Hora de inicio
+        end_time:
+          type: string
+          format: time
+          readOnly: true
+          nullable: true
+          title: Hora de fin
+        facilitator:
+          type: string
+          nullable: true
+          readOnly: true
+        virtual_link:
+          type: string
+          format: uri
+          readOnly: true
+          title: Enlace de la sesión virtual
+        education_level:
+          allOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          readOnly: true
+          title: Nivel de formación
+        faculty:
+          type: string
+          readOnly: true
+          title: Facultad
+        program:
+          type: string
+          readOnly: true
+          title: Programa académico
+        semester:
+          type: string
+          readOnly: true
+          title: Semestre
+        subject:
+          type: string
+          readOnly: true
+          title: Asignatura
+        group_size:
+          type: integer
+          readOnly: true
+          title: Cantidad de personas
+        members:
+          readOnly: true
+          title: Integrantes
+          description: Nombres de los demás integrantes.
+        contact_phone:
+          type: string
+          readOnly: true
+          title: Teléfono de contacto
+        rescheduled_from:
+          type: integer
+          readOnly: true
+          nullable: true
+          title: Reprogramada desde
+        cancelled_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: Fecha de cancelación
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Creado
+        requester:
+          allOf:
+          - $ref: '#/components/schemas/AdvisoryRequester'
+          readOnly: true
+        attended:
+          type: boolean
+          readOnly: true
+          nullable: true
+        quality_rating:
+          type: integer
+          readOnly: true
+          nullable: true
+        result:
+          type: string
+          readOnly: true
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryEntry'
+          readOnly: true
+      required:
+      - attended
+      - cancelled_at
+      - contact_phone
+      - created_at
+      - desired_date
+      - desired_time
+      - education_level
+      - end_time
+      - facilitator
+      - faculty
+      - group_size
+      - history
+      - id
+      - members
+      - modality
+      - need_description
+      - program
+      - quality_rating
+      - request_id
+      - requester
+      - rescheduled_from
+      - result
+      - scheduled_date
+      - semester
+      - start_time
+      - status
+      - status_display
+      - subject
+      - topic
+      - topic_id
+      - virtual_link
     ManageTrainingRequest:
       type: object
       description: A row of the staff inbox. Staff see the requester's e-mail to contact
@@ -7385,6 +7811,12 @@ components:
         * `MAINTENANCE` - En mantenimiento
         * `DAMAGED` - Dañada
         * `RETIRED` - Dada de baja
+    OptionalReason:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 1000
     PaginatedAcademicPeriodList:
       type: object
       required:
@@ -7454,29 +7886,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Activity'
-    PaginatedAdvisoryScheduleList:
-      type: object
-      required:
-      - count
-      - results
-      properties:
-        count:
-          type: integer
-          example: 123
-        next:
-          type: string
-          nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?page=4
-        previous:
-          type: string
-          nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?page=2
-        results:
-          type: array
-          items:
-            $ref: '#/components/schemas/AdvisorySchedule'
     PaginatedAdvisoryTopicList:
       type: object
       required:
@@ -7661,6 +8070,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Loan'
+    PaginatedManageAppointmentList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ManageAppointment'
     PaginatedManageTrainingRequestList:
       type: object
       required:
@@ -8080,126 +8512,6 @@ components:
           maximum: 32767
           minimum: 0
           title: Orden
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
-          title: Creado
-        updated_at:
-          type: string
-          format: date-time
-          readOnly: true
-          title: Actualizado
-    PatchedAdvisoryException:
-      type: object
-      description: |-
-        A date (or part of it) without advisories; its free slots stop being offered and
-        the booked ones are listed for review (HU-13, CA3).
-      properties:
-        id:
-          type: integer
-          readOnly: true
-        date:
-          type: string
-          format: date
-          title: Fecha
-        exception_type:
-          allOf:
-          - $ref: '#/components/schemas/ExceptionTypeEnum'
-          title: Tipo de excepción
-        start_time:
-          type: string
-          format: time
-          nullable: true
-          title: Hora de inicio
-        end_time:
-          type: string
-          format: time
-          nullable: true
-          title: Hora de fin
-        reason:
-          type: string
-          title: Motivo
-          maxLength: 255
-        appointments_to_review:
-          type: array
-          items:
-            type: object
-            additionalProperties: {}
-          readOnly: true
-          description: 'Citas agendadas en las franjas excluidas: hay que avisarles
-            o reprogramarlas.'
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
-          title: Creado
-    PatchedAdvisorySchedule:
-      type: object
-      description: A recurring schedule; saving a valid one generates its slots (HU-13,
-        CA1).
-      properties:
-        id:
-          type: integer
-          readOnly: true
-        topic:
-          type: integer
-        topic_name:
-          type: string
-          readOnly: true
-        facilitator:
-          type: string
-          format: uuid
-          description: Usuario con el rol `facilitador` (GET /users/?role=facilitador).
-        facilitator_name:
-          type: string
-          readOnly: true
-        days:
-          type: array
-          items:
-            $ref: '#/components/schemas/DayOfWeekEnum'
-          writeOnly: true
-          description: 'Días de la semana: 0 = lunes … 6 = domingo.'
-        start_date:
-          type: string
-          format: date
-          title: Inicio de vigencia
-        end_date:
-          type: string
-          format: date
-          title: Fin de vigencia
-        start_time:
-          type: string
-          format: time
-          title: Hora de inicio
-        end_time:
-          type: string
-          format: time
-          title: Hora de fin
-        slot_duration:
-          type: integer
-          maximum: 32767
-          minimum: 5
-          title: Duración de franja (minutos)
-        capacity:
-          type: integer
-          maximum: 32767
-          minimum: 1
-          title: Cupos por franja
-        modality:
-          allOf:
-          - $ref: '#/components/schemas/ModalityEnum'
-          title: Modalidad
-        is_active:
-          type: boolean
-          title: Activo
-        appointments_to_review:
-          type: array
-          items:
-            type: object
-            additionalProperties: {}
-          readOnly: true
-          description: Citas agendadas que quedaron fuera de la jornada tras el cambio.
         created_at:
           type: string
           format: date-time
@@ -8639,6 +8951,8 @@ components:
           maximum: 32767
           minimum: 1
           title: Capacidad
+          description: 'Referencia: no limita la reserva; si hace falta, se agregan
+            sillas.'
         photo:
           type: string
           format: uri
@@ -8652,11 +8966,6 @@ components:
         status_display:
           type: string
           readOnly: true
-        requires_approval:
-          type: boolean
-          title: Requiere aprobación
-          description: Si es falso, la reserva queda aprobada al validar disponibilidad
-            (CU-18).
         schedules:
           type: array
           items:
@@ -8946,16 +9255,13 @@ components:
           maximum: 32767
           minimum: 0
           title: Capacidad
+          description: 'Referencia: no limita la reserva; si hace falta, se agregan
+            sillas.'
         photo:
           type: string
           format: uri
           nullable: true
           title: Fotografía
-        requires_approval:
-          type: boolean
-          title: Requiere aprobación
-          description: Si es falso, la reserva queda aprobada al validar disponibilidad
-            (CU-18).
         schedules:
           type: array
           items:
@@ -9035,6 +9341,11 @@ components:
         attended:
           type: boolean
           description: true = asistió; false = inasistencia.
+        quality_rating:
+          type: integer
+          maximum: 5
+          minimum: 1
+          description: Calificación de la calidad, de 1 a 5. Obligatoria si asistió.
         result:
           type: string
           maxLength: 4000
@@ -9225,10 +9536,15 @@ components:
     Reschedule:
       type: object
       properties:
-        slot:
-          type: integer
+        desired_date:
+          type: string
+          format: date
+        desired_time:
+          type: string
+          format: time
       required:
-      - slot
+      - desired_date
+      - desired_time
     ReservationAction:
       type: object
       description: |-
@@ -9364,9 +9680,8 @@ components:
       - status_display
     ReservationError:
       type: object
-      description: |-
-        Shape of the 400 (capacity) and 409 (conflict) answers, as in HU-18
-        (documentation only).
+      description: Shape of the 400, 403 and 409 (conflict) answers, as in HU-18 (documentation
+        only).
       properties:
         detail:
           type: string
@@ -9831,51 +10146,6 @@ components:
       - name
       - slug
       - summary
-    SlotListResponse:
-      type: object
-      description: Shape of GET /advisories/topics/<id>/slots/ (documentation only).
-      properties:
-        topic:
-          $ref: '#/components/schemas/PublicTopic'
-        start:
-          type: string
-          format: date
-        end:
-          type: string
-          format: date
-        slots:
-          type: array
-          items:
-            $ref: '#/components/schemas/AvailableSlot'
-        message:
-          type: string
-          nullable: true
-        suggestions:
-          allOf:
-          - $ref: '#/components/schemas/SlotSuggestions'
-          nullable: true
-      required:
-      - end
-      - message
-      - slots
-      - start
-      - suggestions
-      - topic
-    SlotSuggestions:
-      type: object
-      properties:
-        next_date:
-          type: string
-          format: date
-          nullable: true
-          description: Próxima fecha con cupo de este tema después del rango.
-        other_topics:
-          type: array
-          items:
-            $ref: '#/components/schemas/TopicSuggestion'
-      required:
-      - next_date
-      - other_topics
     SpaceBlock:
       type: object
       description: A block. Just created, it also lists the reservations it cancelled.
@@ -10018,6 +10288,8 @@ components:
           maximum: 32767
           minimum: 0
           title: Capacidad
+          description: 'Referencia: no limita la reserva; si hace falta, se agregan
+            sillas.'
       required:
       - capacity
       - id
@@ -10277,6 +10549,8 @@ components:
           maximum: 32767
           minimum: 1
           title: Capacidad
+          description: 'Referencia: no limita la reserva; si hace falta, se agregan
+            sillas.'
         photo:
           type: string
           format: uri
@@ -10290,11 +10564,6 @@ components:
         status_display:
           type: string
           readOnly: true
-        requires_approval:
-          type: boolean
-          title: Requiere aprobación
-          description: Si es falso, la reserva queda aprobada al validar disponibilidad
-            (CU-18).
         schedules:
           type: array
           items:
@@ -10427,6 +10696,10 @@ components:
           $ref: '#/components/schemas/Series'
         by_month:
           $ref: '#/components/schemas/Series'
+        by_semester:
+          allOf:
+          - $ref: '#/components/schemas/Series'
+          description: 'Usos por semestre: AAAA-1 (ene-jun), AAAA-2.'
         by_user_type:
           $ref: '#/components/schemas/Series'
         by_program:
@@ -10462,6 +10735,7 @@ components:
       - by_modality
       - by_month
       - by_program
+      - by_semester
       - by_service
       - by_service_department
       - by_service_month
@@ -10529,7 +10803,7 @@ components:
           format: time
         available:
           type: integer
-          description: Tablets libres en esa franja.
+          description: Tablets libres en ese horario.
       required:
       - available
       - end
@@ -10584,20 +10858,6 @@ components:
       required:
       - access
       - refresh
-    TopicSuggestion:
-      type: object
-      properties:
-        id:
-          type: integer
-        name:
-          type: string
-        next_date:
-          type: string
-          format: date
-      required:
-      - id
-      - name
-      - next_date
     TrainingLine:
       type: object
       description: Administration of training lines (HU-09).

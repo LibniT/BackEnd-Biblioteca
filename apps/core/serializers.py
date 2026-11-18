@@ -367,3 +367,27 @@ class MyRequestDetailSerializer(RequestSummarySerializer):
     details = serializers.DictField(help_text="Datos propios del servicio solicitado.")
     closed_at = serializers.DateTimeField(allow_null=True)
     history = HistoryEntrySerializer(many=True)
+
+
+# --- Attendance with QR (decision 7) ------------------------------------------------------
+
+
+class AttendanceQRSerializer(serializers.Serializer):
+    """What the frontend draws as a QR: `token`, valid from `valid_from` to `valid_until`."""
+
+    request_id = serializers.IntegerField()
+    token = serializers.CharField()
+    valid_from = serializers.DateTimeField()
+    valid_until = serializers.DateTimeField()
+
+
+class AttendanceScanSerializer(serializers.Serializer):
+    token = serializers.CharField(help_text="El contenido del código QR escaneado.")
+
+
+class AttendanceRecordSerializer(serializers.Serializer):
+    request_id = serializers.IntegerField(source="service_request_id")
+    full_name = serializers.CharField()
+    program = serializers.CharField()
+    semester = serializers.CharField()
+    created_at = serializers.DateTimeField()
