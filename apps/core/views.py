@@ -16,7 +16,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from . import rbac, requests
+from . import rbac, requests, services
 from .models import Permission, Role, RolePermission, ServiceRequestHistory, User, UserRole
 from .permissions import HasPermissionCode
 from .serializers import (
@@ -28,6 +28,7 @@ from .serializers import (
     PermissionSerializer,
     ProfileSerializer,
     ProfileUpdateSerializer,
+    RegisterSerializer,
     RequestSummarySerializer,
     RoleSerializer,
     UserActiveSerializer,
@@ -86,6 +87,31 @@ class TokenObtainView(AuthThrottleMixin, TokenObtainPairView):
 )
 class TokenRefreshThrottledView(AuthThrottleMixin, TokenRefreshView):
     pass
+
+
+class RegisterView(AuthThrottleMixin, APIView):
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+
+    @extend_schema(
+        summary="Crear mi cuenta",
+        description=(
+            "Registro de la comunidad con el correo institucional (@unicesar.edu.co). Solo se "
+            "comprueba el dominio; no se envía correo de verificación. La cuenta queda activa y "
+            "sin rol, y se registra la aceptación de la política de datos (`accept_privacy` "
+            "debe ser true). Programa y semestre son obligatorios para estudiantes. Después "
+            "se inicia sesión con POST /api/v1/token/. Comparte el límite de 10 intentos por "
+            "minuto de /token/ (429)."
+        ),
+        request=RegisterSerializer,
+        responses={201: ProfileSerializer, 429: THROTTLED_RESPONSE},
+        tags=["auth"],
+    )
+    def post(self, request):
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response(ProfileSerializer(user).data, status=status.HTTP_201_CREATED)
 
 
 class HealthCheckView(APIView):
@@ -346,6 +372,25 @@ class MyProfileView(APIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
         return Response(ProfileSerializer(user).data)
+
+
+class MyPrivacyAcceptanceView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Aceptar la política de datos",
+        description=(
+            "Registra que el usuario autenticado acepta la versión vigente de la política de "
+            "tratamiento de datos (parámetro general `privacy-policy-version`), con la fecha. "
+            "Úsalo cuando el perfil traiga `privacy_acceptance_required: true` (cuentas "
+            "anteriores al registro o cambio de versión). Devuelve el perfil."
+        ),
+        request=None,
+        responses=ProfileSerializer,
+        tags=["core"],
+    )
+    def post(self, request):
+        return Response(ProfileSerializer(services.accept_privacy_policy(request.user)).data)
 
 
 # --- «Mis solicitudes» (HU-08) -----------------------------------------------------------

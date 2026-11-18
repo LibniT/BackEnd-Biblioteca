@@ -67,6 +67,9 @@ class TestCA1ReadProfile:
             "semester": "5",
             "phone": "3001234567",
             "is_active": True,
+            "privacy_accepted_at": None,
+            "privacy_version": "",
+            "privacy_acceptance_required": True,
         }
 
     def test_each_user_sees_only_their_own_profile(self, student):

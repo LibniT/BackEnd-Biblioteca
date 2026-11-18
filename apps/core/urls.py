@@ -4,10 +4,12 @@ from .views import (
     HealthCheckView,
     MyAccessView,
     MyActivityView,
+    MyPrivacyAcceptanceView,
     MyProfileView,
     MyRequestDetailView,
     MyRequestListView,
     PermissionListView,
+    RegisterView,
     RoleListView,
     TokenObtainView,
     TokenRefreshThrottledView,
@@ -39,7 +41,9 @@ urlpatterns = [
     path("me/activity/", MyActivityView.as_view(), name="my-activity"),
     # User profile (HU-06)
     path("me/", MyProfileView.as_view(), name="my-profile"),
-    # JWT (HU-05 / Sprint 2)
+    path("me/privacy-acceptance/", MyPrivacyAcceptanceView.as_view(), name="my-privacy-acceptance"),
+    # Registration and JWT (HU-05 / Sprint 2)
+    path("register/", RegisterView.as_view(), name="register"),
     path("token/", TokenObtainView.as_view(), name="token-obtain-pair"),
     path("token/refresh/", TokenRefreshThrottledView.as_view(), name="token-refresh"),
 ]

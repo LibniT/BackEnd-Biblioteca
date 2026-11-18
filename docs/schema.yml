@@ -1632,6 +1632,26 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedActivityList'
           description: ''
+  /api/v1/me/privacy-acceptance/:
+    post:
+      operationId: me_privacy_acceptance_create
+      description: 'Registra que el usuario autenticado acepta la versión vigente
+        de la política de tratamiento de datos (parámetro general `privacy-policy-version`),
+        con la fecha. Úsalo cuando el perfil traiga `privacy_acceptance_required:
+        true` (cuentas anteriores al registro o cambio de versión). Devuelve el perfil.'
+      summary: Aceptar la política de datos
+      tags:
+      - core
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+          description: ''
   /api/v1/me/requests/:
     get:
       operationId: me_requests_list
@@ -2829,6 +2849,41 @@ paths:
               schema:
                 $ref: '#/components/schemas/ServiceDetail'
           description: ''
+  /api/v1/register/:
+    post:
+      operationId: register_create
+      description: Registro de la comunidad con el correo institucional (@unicesar.edu.co).
+        Solo se comprueba el dominio; no se envía correo de verificación. La cuenta
+        queda activa y sin rol, y se registra la aceptación de la política de datos
+        (`accept_privacy` debe ser true). Programa y semestre son obligatorios para
+        estudiantes. Después se inicia sesión con POST /api/v1/token/. Comparte el
+        límite de 10 intentos por minuto de /token/ (429).
+      summary: Crear mi cuenta
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Register'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Register'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Register'
+        required: true
+      security:
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+          description: ''
+        '429':
+          description: 'Demasiados intentos: espera un minuto.'
   /api/v1/roles/:
     get:
       operationId: roles_list
@@ -8782,6 +8837,21 @@ components:
           type: boolean
           readOnly: true
           title: Activo
+        privacy_accepted_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: Aceptó la política de datos
+        privacy_version:
+          type: string
+          readOnly: true
+          title: Versión de la política aceptada
+        privacy_acceptance_required:
+          type: boolean
+          readOnly: true
+          description: 'true si el usuario no ha aceptado la versión vigente de la
+            política de datos: el frontend debe mostrarla y enviar POST /api/v1/me/privacy-acceptance/.'
       required:
       - email
       - first_name
@@ -8789,6 +8859,9 @@ components:
       - institutional_id
       - is_active
       - last_name
+      - privacy_acceptance_required
+      - privacy_accepted_at
+      - privacy_version
       - user_type
       - user_type_display
     ProposeDate:
@@ -8967,6 +9040,72 @@ components:
           maxLength: 4000
       required:
       - attended
+    Register:
+      type: object
+      description: |-
+        Self-registration of the community with the institutional e-mail.
+
+        The account is active at once and has no role. Accepting the personal data policy
+        is mandatory and is recorded with its version. is_staff, is_superuser and roles
+        are not part of this serializer, so they cannot be set here.
+      properties:
+        email:
+          type: string
+          format: email
+          title: Correo electrónico
+          description: Debe terminar en @unicesar.edu.co.
+          maxLength: 254
+        password:
+          type: string
+          writeOnly: true
+        institutional_id:
+          type: string
+          title: Identificación institucional
+          maxLength: 20
+        first_name:
+          type: string
+          title: Nombres
+          maxLength: 100
+        last_name:
+          type: string
+          title: Apellidos
+          maxLength: 100
+        user_type:
+          allOf:
+          - $ref: '#/components/schemas/UserTypeEnum'
+          title: Tipo de usuario
+        phone:
+          type: string
+          title: Teléfono
+          description: Celular de 10 dígitos que empieza por 3; se aceptan espacios,
+            guiones y el prefijo +57. Se guardan solo los 10 dígitos.
+          maxLength: 20
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        department:
+          type: string
+          title: Dependencia
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          description: Número de semestre (p. ej. 5) o periodo académico (p. ej. 2026-1).
+          maxLength: 10
+        accept_privacy:
+          type: boolean
+          writeOnly: true
+          description: 'Debe ser true: acepta la política de tratamiento de datos
+            personales.'
+      required:
+      - accept_privacy
+      - email
+      - first_name
+      - institutional_id
+      - last_name
+      - password
+      - user_type
     RepositoryStatus:
       type: object
       description: Shape of GET /api/v1/portal/self-archive/repository-status/ (documentation

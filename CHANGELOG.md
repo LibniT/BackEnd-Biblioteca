@@ -16,6 +16,8 @@ Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_p
 
 ### Agregado
 
+- `POST /api/v1/register/` (público): la comunidad crea su cuenta con el correo `@unicesar.edu.co` (solo se comprueba el dominio, sin correo de verificación), contraseña, identificación, nombres, apellidos, `user_type` y los campos del perfil; programa y semestre son obligatorios para estudiantes. Exige `accept_privacy: true`. La cuenta queda activa y sin rol; responde 201 con el perfil y luego se inicia sesión con `/token/`. Comparte el límite de 10 intentos por minuto de `/token/` (429).
+- Aceptación de la política de datos (Ley 1581 de 2012): `GET /api/v1/me/` trae `privacy_accepted_at`, `privacy_version` y `privacy_acceptance_required`; `POST /api/v1/me/privacy-acceptance/` registra la aceptación de la versión vigente. La versión es el parámetro general `privacy-policy-version` (sembrado con «Acuerdo 019 de 2020»): al cambiarla, todos deben aceptar de nuevo. Migraciones `core.0006` y `system_config.0004`.
 - `GET /api/v1/users/?role=<code>`: usuarios con ese rol (p. ej. `?role=facilitador` para el formulario de jornadas).
 - Servicio **Capacitaciones** (categoría `capacitaciones`, `access_url=/capacitaciones`) en el fixture `portal_services`. En una base ya cargada, repetir `loaddata portal_services` sobrescribe los textos de los servicios editados desde el admin: ahí es mejor crear Capacitaciones a mano.
 - HU-26 · `GET /api/v1/statistics/summary/` trae `unique_users`, `by_department` y los cruces `by_service_month` y `by_service_department` (`{servicio: {labels, values}}`, con las etiquetas de `by_service`). La exportación XLSX suma la sección «Por dependencia».

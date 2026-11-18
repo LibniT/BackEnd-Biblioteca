@@ -477,8 +477,15 @@ class TestGeneralParameters:
 
         codes = [p["code"] for p in admin_client.get(PARAMETERS_URL).json()["results"]]
         # Besides the two above, the ones the migrations seed (repository-url: portal.0005,
-        # cancel-min-hours: system_config.0003).
-        assert codes == ["a", "b", "cancel-min-hours", "repository-url", MIN_NOTICE_PARAMETER]
+        # cancel-min-hours: system_config.0003, privacy-policy-version: system_config.0004).
+        assert codes == [
+            "a",
+            "b",
+            "cancel-min-hours",
+            "privacy-policy-version",
+            "repository-url",
+            MIN_NOTICE_PARAMETER,
+        ]
         assert admin_client.delete(parameter_url("a")).status_code == 204
         assert admin_client.get(parameter_url("a")).status_code == 404
 

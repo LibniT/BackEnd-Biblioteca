@@ -131,6 +131,11 @@ class User(AbstractBaseUser, ActiveModel):
     department = models.CharField("dependencia", max_length=150, blank=True)
     semester = models.CharField("semestre", max_length=10, blank=True)
     phone = models.CharField("teléfono", max_length=20, blank=True)
+    # Proof of the authorization to process personal data (Ley 1581 de 2012).
+    privacy_accepted_at = models.DateTimeField("aceptó la política de datos", null=True, blank=True)
+    privacy_version = models.CharField(
+        "versión de la política aceptada", max_length=100, blank=True
+    )
     is_staff = models.BooleanField("acceso al admin", default=False)
     is_superuser = models.BooleanField("superusuario", default=False)
 
