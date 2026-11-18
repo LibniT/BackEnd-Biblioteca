@@ -16,8 +16,10 @@ from apps.core.models import (
 from apps.tablets.models import Tablet, TabletLoan
 
 TODAY = timezone.localdate()
-# A Monday at least a week ahead: a business day whose loan blocks are all in the future.
-NEXT_MONDAY = TODAY + datetime.timedelta(days=7 - TODAY.weekday() + 7)
+# The next Monday-to-Friday: inside the 7 days a tablet can be requested in advance.
+LOAN_DAY = TODAY + datetime.timedelta(days=1)
+while LOAN_DAY.weekday() > 4:
+    LOAN_DAY += datetime.timedelta(days=1)
 EIGHT, TEN, NOON = datetime.time(8), datetime.time(10), datetime.time(12)
 
 
@@ -56,7 +58,7 @@ def make_tablet(code, **fields):
     )
 
 
-def make_loan(tablet, user, day=NEXT_MONDAY, start=EIGHT, end=TEN, status=RequestStatus.APPROVED):
+def make_loan(tablet, user, day=LOAN_DAY, start=EIGHT, end=TEN, status=RequestStatus.APPROVED):
     """A loan written directly, for states the services reach only over time."""
     service_request = ServiceRequest.objects.create(
         requester=user, request_type=RequestType.TABLET_LOAN, status=status

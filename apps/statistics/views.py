@@ -96,6 +96,9 @@ class ExportView(ReportsMixin, APIView):
             response = StreamingHttpResponse(
                 exports.csv_lines(records), content_type=exports.CSV_TYPE
             )
+        elif filters["format"] == "pdf":
+            content = exports.pdf_file(selectors.summary(records), period.replace("_", " a "))
+            response = HttpResponse(content, content_type=exports.PDF_TYPE)
         else:
             summary = selectors.summary(records)
             content = exports.xlsx_file(summary, records, period.replace("_", " a "))

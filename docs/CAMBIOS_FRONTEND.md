@@ -1,0 +1,251 @@
+# Cambios del backend para frontend (noviembre de 2026)
+
+Estos cambios salen de las respuestas de la bibliotecóloga. La referencia exacta de cada endpoint (campos, tipos y códigos de respuesta) está en `docs/schema.yml` y en Swagger, en `/api/docs/`. Todas las rutas empiezan por `/api/v1/`.
+
+Leyenda: 🔴 rompe algo que ya existe en el frontend · 🟢 nuevo · 🟡 cambia una regla, pero no el formato.
+
+---
+
+## 1. Registro y política de datos 🟢
+
+### `POST register/` (sin sesión)
+
+```json
+{
+  "email": "ana.perez@unicesar.edu.co",
+  "password": "…",
+  "institutional_id": "1065123456",
+  "first_name": "Ana",
+  "last_name": "Pérez",
+  "user_type": "STUDENT",
+  "program": "Ingeniería de Sistemas",
+  "semester": "7",
+  "phone": "3001234567",
+  "department": "",
+  "accept_privacy": true
+}
+```
+
+- **Campos obligatorios:** `email`, `password`, `institutional_id`, `first_name`, `last_name`, `user_type` y `accept_privacy: true`.
+- **Estudiantes (`STUDENT`):** además deben enviar `program` y `semester`.
+- **`user_type`:** acepta `STUDENT`, `TEACHER` o `ADMINISTRATIVE`. Los coordinadores, directores y decanos entran como docente o administrativo.
+- **Correo:** solo se acepta el dominio `@unicesar.edu.co` (400 con otro dominio). No se envía correo de verificación.
+- **Respuestas:**
+  - 201: la cuenta queda activa y sin rol, y después se inicia sesión con `POST token/`.
+  - 400: correo o cédula repetidos, o contraseña débil.
+  - 429: más de 10 intentos por minuto.
+
+### Aceptar la política de datos
+
+- `GET me/` trae `privacy_acceptance_required`, `privacy_accepted_at` y `privacy_version`.
+- Si `privacy_acceptance_required` es `true`, mostrar la política y llamar a `POST me/privacy-acceptance/`, sin cuerpo; responde con el perfil.
+- Pasa con las cuentas creadas antes del registro y cuando la administración cambia la versión de la política.
+
+---
+
+## 2. Asesorías: ahora son una solicitud que aprueba la bibliotecóloga 🔴
+
+Desaparecen las jornadas y las franjas. El usuario ya no elige una franja libre: pide una fecha y una hora deseadas, y la bibliotecóloga asigna la fecha real al aprobar.
+
+### Lo que se elimina
+
+- `GET advisories/topics/{id}/slots/`
+- Todo `advisories/manage/schedules/…` (jornadas y excepciones)
+- En la respuesta de una cita, los campos `slot` y `date`. En el detalle de la agenda, `requester_program`, que ahora es `program`.
+- En el cuerpo de reprogramar, el campo `slot`.
+
+### Flujo nuevo
+
+```
+Usuario solicita ──► PENDING ──(bibliotecóloga aprueba con fecha)──► APPROVED ──(facilitador registra)──► COMPLETED
+                        │                                                │
+                        ├──(rechaza, con motivo)──► REJECTED             └──(cancelación)──► CANCELLED
+                        └──(cancela el usuario o el personal)──► CANCELLED
+```
+
+### Usuario
+
+**`GET advisories/topics/`** lista los temas activos.
+
+**`POST advisories/appointments/`** crea la solicitud, que queda `PENDING`:
+
+```json
+{
+  "topic": 3,
+  "modality": "VIRTUAL",
+  "need_description": "Revisar normas APA de mi tesis",
+  "desired_date": "2026-11-24",
+  "desired_time": "10:00",
+  "education_level": "UNDERGRADUATE",
+  "faculty": "Ingenierías",
+  "program": "Ingeniería de Sistemas",
+  "semester": "7",
+  "subject": "Trabajo de grado",
+  "group_size": 2,
+  "members": ["Luis Gómez"],
+  "contact_phone": "3001234567",
+  "accept_terms": true
+}
+```
+
+- **Campos obligatorios:** `topic`, `modality`, `need_description`, `desired_date`, `desired_time`, `group_size` y `accept_terms: true`.
+- **`modality`:** solo `IN_PERSON` o `VIRTUAL`; ya no existe `HYBRID` en asesorías.
+- **`education_level`:** acepta `UNDERGRADUATE`, `POSTGRADUATE` u `OTHER`.
+- **`members`:** son los nombres de los **otros** integrantes, así que la lista debe tener `group_size - 1` elementos. El máximo es 5 personas en total; con más, el backend responde 400 y sugiere pedir una capacitación.
+- **`program` y `semester`:** si no se envían, se toman del perfil. Son obligatorios para estudiantes.
+- **Validación de la fecha (400 si no se cumple):**
+  - al menos 3 días de anticipación;
+  - un día hábil (no festivo);
+  - dentro del horario de atención;
+  - dentro de un periodo académico activo, si hay periodos configurados.
+
+**`GET advisories/appointments/`** lista las solicitudes del usuario. Cada una trae:
+
+- `status`, `desired_date` y `desired_time`.
+- `scheduled_date`, `start_time`, `end_time`, `facilitator` y `virtual_link`, que están en `null` o vacíos hasta que se aprueba.
+- `rescheduled_from`: el `id` de la solicitud anterior cuando viene de una reprogramación.
+
+**`POST advisories/appointments/{id}/cancel/`** acepta `{ "reason": "opcional" }`.
+
+- Una solicitud `PENDING` se puede cancelar en cualquier momento.
+- Una `APPROVED` solo hasta 24 h antes; después responde 400.
+
+**`POST advisories/appointments/{id}/reschedule/`** recibe `{ "desired_date": "…", "desired_time": "HH:MM" }`.
+
+- Cancela la solicitud actual y crea una **nueva** `PENDING`. Responde 201 con la nueva solicitud: hay que mostrar su `id`, no el anterior.
+- Tiene las mismas reglas de fecha que una solicitud nueva y el mismo plazo de 24 h que la cancelación.
+
+### Bibliotecóloga (permiso `advisories.manage_advisories`)
+
+| Acción | Endpoint | Cuerpo |
+|---|---|---|
+| Bandeja | `GET advisories/manage/appointments/` | filtros: `status`, `topic`, `from`, `to`, `search` |
+| Detalle con historial | `GET advisories/manage/appointments/{id}/` | — |
+| Aprobar | `POST advisories/manage/appointments/{id}/approve/` | `scheduled_date`, `start_time`; opcionales `end_time`, `facilitator` (id de usuario), `virtual_link`, `reason` |
+| Rechazar | `POST …/{id}/reject/` | `reason` (obligatorio) |
+| Cancelar | `POST …/{id}/cancel/` | `reason` (obligatorio; en cualquier momento) |
+
+- La bandeja trae los datos del solicitante en `requester` (nombre, correo, tipo y teléfono).
+- **Al aprobar:**
+  - Sin `end_time`, la asesoría dura 60 min.
+  - Sin `facilitator`, la atiende quien aprueba. Si se envía, debe ser un usuario con rol Facilitador.
+  - Si es virtual, `virtual_link` es obligatorio.
+  - La fecha debe ser futura, en un día hábil y dentro del horario.
+  - Responde 400 si el facilitador ya tiene otra asesoría aprobada a esa hora.
+- Responde 409 si la solicitud no está en un estado que permita la acción, por ejemplo al aprobar una ya rechazada.
+
+### Facilitador (agenda)
+
+- `GET advisories/agenda/?view=day|week&date=AAAA-MM-DD` devuelve las asesorías aprobadas que atiende el usuario. Ahora incluye `modality`, `virtual_link` y `group_size`.
+- `GET advisories/agenda/appointments/{id}/` devuelve el detalle, ahora con `program`, `semester`, `subject`, `members` y `quality_rating`.
+- `POST advisories/agenda/appointments/{id}/record/` registra el resultado:
+  - **cuerpo:** `{ "attended": true, "quality_rating": 5, "result": "notas" }`;
+  - **`quality_rating`:** va de 1 a 5 y es **obligatoria** cuando `attended` es `true`;
+  - **cuándo:** solo después de la hora de inicio, y se puede corregir.
+
+### Temas (sin cambios)
+
+`advisories/manage/topics/` sigue igual.
+
+---
+
+## 3. Asistencia con QR (asesorías y capacitaciones) 🟢
+
+El backend da un **token** y el frontend lo dibuja como QR, con cualquier librería de QR. El token sirve desde la hora de inicio de la sesión hasta 4 horas después.
+
+| Quién | Endpoint | Respuesta |
+|---|---|---|
+| Facilitador de la asesoría, o personal que gestiona asesorías o capacitaciones | `GET attendance/{request_id}/qr/` | `{ request_id, token, valid_from, valid_until }` |
+| Asistente con sesión iniciada (lo que hay al escanear) | `POST attendance/` con `{ "token": "…" }` | 201 la primera vez, 200 si ya estaba registrado |
+| Mismo personal que el QR | `GET attendance/{request_id}/` | `[ { full_name, program, semester, created_at, … } ]` |
+
+- `request_id` es el `request_id` de la asesoría o de la capacitación, no su `id`.
+- **Errores del QR (`GET attendance/{request_id}/qr/`):** 404 si la sesión no está aprobada y 403 si el usuario no es el facilitador ni el personal.
+- **Errores del escaneo (`POST attendance/`):** 400 si el token es inválido o si está fuera de su ventana; el frontend puede mostrar `valid_from` para explicarlo.
+- **Contenido del QR:** el texto del token tal cual, o una URL del frontend que lo lleve como parámetro y haga el `POST`.
+
+---
+
+## 4. Espacios 🔴
+
+- **Solo docentes y administrativos reservan.** Un estudiante recibe 403 con `error_code: "USER_TYPE_NOT_ALLOWED"`, así que conviene ocultar el botón a los usuarios con `user_type = STUDENT`.
+- **La capacidad ya no limita:** desaparece `CAPACITY_EXCEEDED`. `estimated_attendees` se sigue enviando, pero solo es informativo.
+- **Toda reserva queda `PENDING`:** se elimina `requires_approval` de los espacios, tanto en la lectura como al crear o editar un espacio.
+- **Anticipación:** se pide con al menos 3 días. Si no, responde 400 con `error_code: "TOO_SOON"`. Esto no aplica al personal que reserva a nombre de otro.
+- **Cancelación por el usuario:** una reserva pendiente se puede cancelar antes del inicio; una aprobada, solo hasta 24 h antes.
+- **Códigos de error posibles al reservar:** `TOO_SOON`, `USER_TYPE_NOT_ALLOWED`, `SCHEDULE_CONFLICT`, `SPACE_INACTIVE`, `PAST_DATE` y `OUT_OF_SCHEDULE`.
+
+---
+
+## 5. Tablets por horas 🔴
+
+### Pedir un préstamo
+
+- `POST tablets/loans/` ahora acepta `hours`, además de `date`, `start_time` y `accept_terms`. Por defecto son 3 horas y el máximo es 4.
+- La hora de inicio es libre, dentro del horario de la Biblioteca y hasta 7 días antes.
+- **Errores al pedir:**
+  - 400 si la hora ya pasó, si es más de 7 días antes, si es un día sin servicio, si queda fuera del horario o si pasa de 4 horas;
+  - 409 si no hay tablets libres, con `next_slots` (las 3 siguientes horas libres).
+- La respuesta trae `tablet: null`, porque la tablet concreta se asigna al entregarla. Hay que mostrar "se asigna al recogerla".
+
+### Disponibilidad
+
+- `GET tablets/availability/?date=AAAA-MM-DD&hours=3` devuelve `slots`, cada uno con `{ start, end, available }`.
+- Hay un horario de inicio cada 30 minutos.
+- Hay que enviar `hours` con la duración elegida por el usuario.
+
+### Entrega (personal)
+
+- `POST tablets/manage/loans/{id}/deliver/` **exige** `tablet` con el código interno de la tablet, por ejemplo `"TAB-01"`. Viene del escáner o se escribe.
+- **Errores al entregar:** 400 si la tablet no existe, si no está operativa o si ya está prestada.
+
+### Recogida
+
+- Si no se recoge la tablet en la hora siguiente al inicio, el préstamo se cancela solo y se avisa al usuario por correo.
+
+---
+
+## 6. Capacitaciones 🟡
+
+- La anticipación sigue siendo de 3 días; ahora la fija el parámetro común `min-notice-days`.
+- Cancelación por el usuario:
+  - pendiente o con fecha propuesta: en cualquier momento;
+  - aprobada: hasta 24 h antes.
+
+---
+
+## 7. Estadísticas 🟢
+
+- `GET statistics/export/?format=pdf` es nuevo; también siguen `xlsx` y `csv`. Usa los mismos filtros que las demás exportaciones.
+- `GET statistics/summary/` agrega `by_semester`, con la misma forma que `by_month`. Los semestres van como `AAAA-1` (enero a junio) y `AAAA-2` (julio a diciembre).
+
+---
+
+## 8. Koha 🟢
+
+`GET portal/koha-opac/` agrega `staff_url`, el enlace de Koha para el personal. Viene en `null` si no está configurado. Sirve para mostrar el botón "Koha (personal)" solo cuando trae un enlace.
+
+---
+
+## 9. Recordatorios (solo backend)
+
+Los correos de recordatorio salen 3 días y 1 día antes para espacios, asesorías y capacitaciones aprobados. Frontend no tiene que hacer nada.
+
+---
+
+## Valores que la administración puede cambiar
+
+No conviene dejar estos valores fijos en el código del frontend. Se leen en `GET config/parameters/`, una ruta de administración.
+
+| Parámetro | Valor | Para qué |
+|---|---|---|
+| `min-notice-days` | 3 | días de anticipación para espacios, asesorías y capacitaciones |
+| `cancel-min-hours` | 24 | horas antes para cancelar o reprogramar lo ya aprobado |
+| `advisory-duration-minutes` | 60 | duración de una asesoría aprobada sin hora de fin |
+| `advisory-max-group` | 5 | personas por asesoría |
+| `tablet-loan-hours` / `tablet-max-loan-hours` | 3 / 4 | duración de un préstamo de tablet |
+| `tablet-max-days-ahead` | 7 | días máximos de anticipación para una tablet |
+| `tablet-pickup-minutes` | 60 | tiempo para recoger la tablet |
+| `attendance-qr-hours` | 4 | vigencia del QR desde el inicio de la sesión |
+
+Si el formulario muestra textos como "mínimo 3 días", lo más seguro es mostrar el mensaje de error que devuelve el backend, que siempre usa el valor vigente.

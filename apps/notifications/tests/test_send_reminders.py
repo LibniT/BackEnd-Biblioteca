@@ -1,4 +1,4 @@
-"""HU-27 · CA2: reminder of the approved reservations that start within 24 hours."""
+"""HU-27 · CA2: reminders of approved services 3 days and 1 day before (decision 4)."""
 
 import datetime
 from unittest import mock
@@ -8,9 +8,18 @@ from django.core import mail
 from django.core.management import call_command
 from django.utils import timezone
 
-from apps.core.models import RequestStatus, RequestType, ServiceRequest, User, UserType
+from apps.advisories.models import AdvisoryAppointment, AdvisoryTopic
+from apps.core.models import (
+    Modality,
+    RequestStatus,
+    RequestType,
+    ServiceRequest,
+    User,
+    UserType,
+)
 from apps.notifications.models import EventType, Notification, NotificationStatus
 from apps.spaces.models import Space, SpaceReservation
+from apps.trainings.models import TrainingLine, TrainingRequest
 
 pytestmark = pytest.mark.django_db
 
@@ -98,7 +107,7 @@ def test_the_reminder_is_not_repeated(user, space, django_capture_on_commit_call
     [
         (3, RequestStatus.PENDING),  # not approved
         (3, RequestStatus.CANCELLED),
-        (25, RequestStatus.APPROVED),  # more than 24 hours away
+        (73, RequestStatus.APPROVED),  # more than 3 days away
         (-1, RequestStatus.APPROVED),  # already started
     ],
 )
@@ -111,3 +120,73 @@ def test_other_reservations_are_not_reminded(
 
     assert mail.outbox == []
     assert not Notification.objects.exists()
+
+
+def test_three_days_and_one_day_before(user, space, django_capture_on_commit_callbacks):
+    reservation = make_reservation(user, space, NOW + datetime.timedelta(hours=70))
+
+    send_reminders(django_capture_on_commit_callbacks)
+    send_reminders(django_capture_on_commit_callbacks)  # same window: nothing new
+    assert Notification.objects.filter(event_type=EventType.REMINDER).count() == 1
+
+    # Two days later the service is 22 hours away: the 1-day reminder goes out.
+    later = NOW + datetime.timedelta(hours=48)
+    with (
+        mock.patch("django.utils.timezone.now", return_value=later),
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        call_command("send_reminders")
+
+    reminders = Notification.objects.filter(
+        event_type=EventType.REMINDER, service_request=reservation.service_request
+    )
+    assert reminders.count() == 2
+
+
+def test_requested_within_a_day_gets_one_reminder(user, space, django_capture_on_commit_callbacks):
+    make_reservation(user, space, NOW + datetime.timedelta(hours=20))
+
+    send_reminders(django_capture_on_commit_callbacks)
+    send_reminders(django_capture_on_commit_callbacks)
+
+    assert Notification.objects.filter(event_type=EventType.REMINDER).count() == 1
+
+
+def test_advisories_and_trainings_are_reminded_too(user, django_capture_on_commit_callbacks):
+    start = NOW + datetime.timedelta(hours=30)
+    topic = AdvisoryTopic.objects.create(name="Normas APA")
+    advisory_request = ServiceRequest.objects.create(
+        requester=user, request_type=RequestType.ADVISORY, status=RequestStatus.APPROVED
+    )
+    AdvisoryAppointment.objects.create(
+        service_request=advisory_request,
+        topic=topic,
+        modality=Modality.IN_PERSON,
+        need_description="Tesis",
+        desired_date=start.date(),
+        desired_time=start.time(),
+        scheduled_date=start.date(),
+        start_time=start.time(),
+        end_time=(start + datetime.timedelta(hours=1)).time(),
+    )
+    training_request = ServiceRequest.objects.create(
+        requester=user, request_type=RequestType.TRAINING, status=RequestStatus.APPROVED
+    )
+    TrainingRequest.objects.create(
+        service_request=training_request,
+        training_line=TrainingLine.objects.create(name="Gestores bibliográficos"),
+        modality=Modality.IN_PERSON,
+        desired_date=start.date(),
+        desired_time=start.time(),
+        objective="Zotero",
+        group_or_subject="Grupo 1",
+        estimated_participants=22,
+    )
+
+    send_reminders(django_capture_on_commit_callbacks)
+
+    subjects = sorted(email.subject for email in mail.outbox)
+    assert subjects == [
+        "Recordatorio: Asesoría: Normas APA el 21/10/2026",
+        "Recordatorio: Capacitación: Gestores bibliográficos el 21/10/2026",
+    ]

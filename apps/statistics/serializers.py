@@ -65,9 +65,9 @@ def _months_back(day: datetime.date, months: int) -> datetime.date:
 
 class ExportQuerySerializer(StatisticsQuerySerializer):
     format = serializers.ChoiceField(
-        choices=[("xlsx", "Excel"), ("csv", "CSV")],
+        choices=[("xlsx", "Excel"), ("csv", "CSV"), ("pdf", "PDF")],
         default="xlsx",
-        error_messages={"invalid_choice": "Formato no válido. Usa xlsx o csv."},
+        error_messages={"invalid_choice": "Formato no válido. Usa xlsx, csv o pdf."},
     )
 
 
@@ -84,6 +84,7 @@ class SummarySerializer(serializers.Serializer):
     unique_users = serializers.IntegerField(help_text="Personas distintas que usaron servicios.")
     by_service = SeriesSerializer()
     by_month = SeriesSerializer()
+    by_semester = SeriesSerializer(help_text="Usos por semestre: AAAA-1 (ene-jun), AAAA-2.")
     by_user_type = SeriesSerializer()
     by_program = SeriesSerializer()
     by_department = SeriesSerializer(help_text="Dependencia (facultad) del perfil del usuario.")

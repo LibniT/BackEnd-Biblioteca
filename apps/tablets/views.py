@@ -104,12 +104,13 @@ class TabletManageDetailView(ManageLoansMixin, RetrieveUpdateAPIView):
 
 class AvailabilityView(APIView):
     @extend_schema(
-        summary="Franjas de préstamo de un día",
+        summary="Horas de inicio disponibles de un día",
         description=(
-            "Franjas del día (TABLET_LOAN_SLOTS) que aún no terminan, con cuántas tablets "
-            "quedan libres. Sin `date` se usa hoy. Vacío si la Biblioteca no presta ese día."
+            "Horas de inicio cada 30 minutos, dentro del horario de la Biblioteca, para un "
+            "préstamo de `hours` horas (por defecto 3), con cuántas tablets quedan libres. "
+            "Sin `date` se usa hoy. Vacío si la Biblioteca no presta ese día."
         ),
-        parameters=[OpenApiParameter("date", OpenApiTypes.DATE)],
+        parameters=[TabletAvailabilityQuerySerializer],
         responses=TabletAvailabilityResponseSerializer,
         tags=TAGS,
     )
@@ -117,7 +118,7 @@ class AvailabilityView(APIView):
         query = TabletAvailabilityQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         day = query.validated_data.get("date") or timezone.localdate()
-        blocks = selectors.day_availability(day)
+        blocks = selectors.day_availability(day, query.validated_data.get("hours"))
         return Response(
             {"date": day, "slots": blocks, "message": None if blocks else CLOSED_DAY_MESSAGE}
         )
@@ -134,9 +135,12 @@ def _my_loans(user):
     post=extend_schema(
         summary="Solicitar préstamo de tablet",
         description=(
-            "Sin `accept_terms: true` responde 400 y no registra nada (CA3). Asigna una tablet "
-            "libre, el préstamo queda reservado hasta el fin de la franja y se envía el correo "
-            "(CA1). Si no quedan tablets responde 409 con las próximas franjas libres (CA2)."
+            "Sin `accept_terms: true` responde 400 y no registra nada (CA3). Si hay una tablet "
+            "libre en ese horario queda apartada de una vez (decisión 8); la tablet concreta se "
+            "asigna al entregarla. Dura `hours` horas (por defecto 3, máximo 4), dentro del "
+            "horario de la Biblioteca, y se aparta con hasta `tablet-max-days-ahead` días (7) "
+            "de anticipación. Si no quedan tablets responde 409 con las próximas horas libres "
+            "(CA2)."
         ),
         request=LoanRequestSerializer,
         responses={201: LoanSerializer, 409: NoTabletSerializer},
@@ -153,7 +157,10 @@ class LoanListView(ListAPIView):
         data = LoanRequestSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         loan = services.request_loan(
-            request.user, data.validated_data["date"], data.validated_data["start_time"]
+            request.user,
+            data.validated_data["date"],
+            data.validated_data["start_time"],
+            data.validated_data.get("hours"),
         )
         return Response(LoanSerializer(loan).data, status=status.HTTP_201_CREATED)
 
@@ -226,8 +233,9 @@ class DeliverView(ManageLoansMixin, APIView):
     @extend_schema(
         summary="Registrar entrega",
         description=(
-            "Solo préstamos reservados. Guarda fecha y hora, estado y accesorios, y el "
-            "préstamo pasa a En curso (CA1)."
+            "Solo préstamos reservados. `tablet` es el código interno de la tablet que se "
+            "entrega (se escanea del código de barras); debe estar operativa y no prestada. "
+            "Guarda fecha y hora, estado y accesorios, y el préstamo pasa a En curso (CA1)."
         ),
         request=DeliverSerializer,
         responses=StaffLoanSerializer,
@@ -240,6 +248,7 @@ class DeliverView(ManageLoansMixin, APIView):
         services.deliver_loan(
             loan,
             request.user,
+            tablet=data.validated_data["tablet"],
             condition=data.validated_data["device_condition"],
             accessories=data.validated_data.get("accessories", ""),
             observations=data.validated_data.get("observations", ""),

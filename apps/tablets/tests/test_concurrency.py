@@ -5,7 +5,7 @@ import threading
 from django.db import connection
 
 from apps.tablets.services import NoTabletAvailable, request_loan
-from apps.tablets.tests.conftest import EIGHT, NEXT_MONDAY, make_tablet, make_user
+from apps.tablets.tests.conftest import EIGHT, LOAN_DAY, make_tablet, make_user
 
 
 def test_two_simultaneous_requests_for_the_last_tablet(committed_db):
@@ -18,7 +18,7 @@ def test_two_simultaneous_requests_for_the_last_tablet(committed_db):
     def request(user):
         try:
             barrier.wait()
-            request_loan(user, NEXT_MONDAY, EIGHT)
+            request_loan(user, LOAN_DAY, EIGHT)
             results.append("lent")
         except NoTabletAvailable:
             results.append("none")

@@ -2,84 +2,68 @@
 
 import datetime
 
-from django.db.models import Count, F, Min, Q, QuerySet
-from django.utils import timezone
+from django.db.models import Prefetch, Q, QuerySet
 
-from apps.core.models import RequestStatus
+from apps.core.models import RequestStatus, ServiceRequestHistory
 
-from .models import AdvisoryAppointment, AdvisorySlot, AdvisoryTopic, SlotStatus
-
-BOOKED = RequestStatus.APPROVED
+from .models import AdvisoryAppointment
 
 
-def _offered_slots() -> QuerySet[AdvisorySlot]:
-    """Future slots of active schedules and topics that still have a free place."""
-    now = timezone.localtime()
-    return (
-        AdvisorySlot.objects.filter(
-            status=SlotStatus.AVAILABLE,
-            schedule__is_active=True,
-            schedule__topic__is_active=True,
+def appointments() -> QuerySet[AdvisoryAppointment]:
+    return AdvisoryAppointment.objects.select_related(
+        "service_request__requester", "topic", "facilitator"
+    )
+
+
+def with_history(queryset: QuerySet[AdvisoryAppointment]) -> QuerySet[AdvisoryAppointment]:
+    return queryset.prefetch_related(
+        Prefetch(
+            "service_request__history",
+            ServiceRequestHistory.objects.select_related("changed_by"),
         )
-        .filter(Q(date__gt=now.date()) | Q(date=now.date(), start_time__gt=now.time()))
-        .annotate(
-            booked=Count("appointments", filter=Q(appointments__service_request__status=BOOKED))
+    )
+
+
+def inbox(filters: dict) -> QuerySet[AdvisoryAppointment]:
+    """The librarian's inbox, newest first. `from` and `to` filter by the request's date
+    (the assigned one, or the desired one while pending) and include both days."""
+    rows = appointments()
+    if filters.get("status"):
+        rows = rows.filter(service_request__status=filters["status"])
+    if filters.get("topic"):
+        rows = rows.filter(topic_id=filters["topic"])
+    if filters.get("from"):
+        rows = rows.filter(
+            Q(scheduled_date__gte=filters["from"])
+            | Q(scheduled_date__isnull=True, desired_date__gte=filters["from"])
         )
-        .annotate(free=F("capacity") - F("booked"))
-        .filter(free__gt=0)
-    )
-
-
-def available_slots(
-    topic: AdvisoryTopic, start: datetime.date, end: datetime.date
-) -> QuerySet[AdvisorySlot]:
-    """Slots of `topic` between two dates a user can book (HU-14)."""
-    return (
-        _offered_slots()
-        .filter(schedule__topic=topic, date__range=(start, end))
-        .select_related("schedule__facilitator")
-        .order_by("date", "start_time")
-    )
-
-
-def next_available_date(topic: AdvisoryTopic, after: datetime.date) -> datetime.date | None:
-    """First date after `after` with a bookable slot of `topic` (HU-14, CA4)."""
-    return (
-        _offered_slots()
-        .filter(schedule__topic=topic, date__gt=after)
-        .aggregate(first=Min("date"))["first"]
-    )
-
-
-def topics_with_places(exclude: AdvisoryTopic) -> list[dict]:
-    """Other active topics with a bookable slot and their first date (HU-14, CA4)."""
-    rows = (
-        _offered_slots()
-        .exclude(schedule__topic=exclude)
-        .values("schedule__topic_id", "schedule__topic__name")
-        .annotate(next_date=Min("date"))
-        .order_by("next_date", "schedule__topic__name")
-    )
-    return [
-        {
-            "id": row["schedule__topic_id"],
-            "name": row["schedule__topic__name"],
-            "next_date": row["next_date"],
-        }
-        for row in rows
-    ]
+    if filters.get("to"):
+        rows = rows.filter(
+            Q(scheduled_date__lte=filters["to"])
+            | Q(scheduled_date__isnull=True, desired_date__lte=filters["to"])
+        )
+    term = (filters.get("search") or "").strip()
+    if term:
+        person = "service_request__requester__"
+        rows = rows.filter(
+            Q(**{f"{person}first_name__icontains": term})
+            | Q(**{f"{person}last_name__icontains": term})
+            | Q(**{f"{person}email__icontains": term})
+            | Q(topic__name__icontains=term)
+        )
+    return rows.order_by("-service_request__created_at", "-pk")
 
 
 def facilitator_agenda(
     facilitator, start: datetime.date, end: datetime.date
 ) -> QuerySet[AdvisoryAppointment]:
-    """Booked or recorded appointments of the facilitator's slots in a range (HU-15)."""
+    """Approved or recorded appointments the facilitator attends in a range (HU-15)."""
     return (
-        AdvisoryAppointment.objects.filter(
-            slot__schedule__facilitator=facilitator,
-            slot__date__range=(start, end),
-            service_request__status__in=(BOOKED, RequestStatus.COMPLETED),
+        appointments()
+        .filter(
+            facilitator=facilitator,
+            scheduled_date__range=(start, end),
+            service_request__status__in=(RequestStatus.APPROVED, RequestStatus.COMPLETED),
         )
-        .select_related("slot__schedule__topic", "service_request__requester")
-        .order_by("slot__date", "slot__start_time", "pk")
+        .order_by("scheduled_date", "start_time", "pk")
     )

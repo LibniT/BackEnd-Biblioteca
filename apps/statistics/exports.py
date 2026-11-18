@@ -1,4 +1,4 @@
-"""Files of the statistics report (HU-26, CA2): Excel (XLSX) and CSV.
+"""Files of the statistics report (HU-26, CA2): Excel (XLSX), CSV and PDF.
 
 The detail has no e-mail, identity document or phone (Ley 1581 de 2012). Text
 that a spreadsheet would run as a formula is prefixed with an apostrophe.
@@ -17,6 +17,7 @@ from .selectors import DIMENSIONS
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 CSV_TYPE = "text/csv; charset=utf-8"
+PDF_TYPE = "application/pdf"
 # A cell starting with one of these runs as a formula in Excel or LibreOffice.
 FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 
@@ -36,6 +37,7 @@ DETAIL_COLUMNS = [
 DIMENSION_TITLES = {
     "by_service": "Por servicio",
     "by_month": "Por mes",
+    "by_semester": "Por semestre",
     "by_user_type": "Por tipo de usuario",
     "by_program": "Por programa",
     "by_department": "Por dependencia",
@@ -70,7 +72,7 @@ def detail_rows(records: QuerySet[StatisticalRecord]):
 def summary_rows(summary: dict, period: str):
     yield ["Periodo", period]
     yield ["Total de usos", summary["total"]]
-    for name in [*DIMENSIONS, "by_month"]:
+    for name in [*DIMENSIONS, "by_month", "by_semester"]:
         yield []
         yield [DIMENSION_TITLES[name], "Usos"]
         series = summary[name]
@@ -103,3 +105,72 @@ def csv_lines(records: QuerySet[StatisticalRecord]):
     yield "﻿"
     for row in detail_rows(records):
         yield writer.writerow(row)
+
+
+# --- PDF ---------------------------------------------------------------------------------
+
+PAGE_WIDTH, PAGE_HEIGHT = 595, 842  # A4 in points
+MARGIN, LEADING, FONT_SIZE = 50, 15, 10
+LINES_PER_PAGE = (PAGE_HEIGHT - 2 * MARGIN) // LEADING
+
+
+def _pdf_text(value) -> bytes:
+    """A PDF string in WinAnsi (Latin-1 covers Spanish), with ( ) and \\ escaped."""
+    text = str(value).encode("cp1252", "replace")
+    return text.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
+
+
+def pdf_file(summary: dict, period: str) -> bytes:
+    """The summary of the indicators as a plain PDF report, one row per line.
+
+    shortcut: text only, written by hand (no PDF library in the project); move to a
+    library such as reportlab if the report needs charts or a designed layout.
+    """
+    lines = ["Estadísticas de uso de servicios · Biblioteca UPC", ""]
+    for row in summary_rows(summary, period):
+        if not row:
+            lines.append("")
+        elif row[1] == "Usos":  # the title of a section
+            lines.append(row[0].upper())
+        else:
+            lines.append(f"{row[0]}: {row[1]}")
+    pages = [lines[i : i + LINES_PER_PAGE] for i in range(0, len(lines), LINES_PER_PAGE)]
+
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b""]  # the page tree is filled below
+    font = 3
+    objects.append(
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    )
+    kids = []
+    for page in pages:
+        stream = [b"BT", f"/F1 {FONT_SIZE} Tf {LEADING} TL".encode()]
+        stream.append(f"{MARGIN} {PAGE_HEIGHT - MARGIN} Td".encode())
+        stream += [b"(" + _pdf_text(line) + b") Tj T*" for line in page]
+        stream.append(b"ET")
+        content = b"\n".join(stream)
+        objects.append(b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream")
+        content_id = len(objects)
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] "
+            b"/Resources << /Font << /F1 %d 0 R >> >> /Contents %d 0 R >>"
+            % (PAGE_WIDTH, PAGE_HEIGHT, font, content_id)
+        )
+        kids.append(len(objects))
+    objects[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (
+        b" ".join(b"%d 0 R" % kid for kid in kids),
+        len(kids),
+    )
+
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(out.tell())
+        out.write(b"%d 0 obj\n" % number + body + b"\nendobj\n")
+    xref = out.tell()
+    out.write(b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1))
+    out.writelines(b"%010d 00000 n \n" % offset for offset in offsets)
+    out.write(
+        b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    )
+    return out.getvalue()

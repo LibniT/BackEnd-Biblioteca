@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 DETAIL_RELATIONS = (
     "training",
-    "advisory__slot__schedule",
+    "advisory",
     "space_reservation",
     "tablet_loan",
 )
@@ -109,12 +109,11 @@ def service_details(service_request: ServiceRequest) -> dict:
             )
         if service_request.request_type == RequestType.ADVISORY:
             appointment = service_request.advisory
-            slot = appointment.slot
             return _details(
                 appointment.need_description,
-                slot.schedule.modality,
-                _at(slot.date, slot.start_time),
-                _at(slot.date, slot.end_time),
+                appointment.modality,
+                _at(appointment.date, appointment.time),
+                _at(appointment.date, appointment.end_time) if appointment.end_time else None,
             )
         if service_request.request_type == RequestType.SPACE_RESERVATION:
             reservation = service_request.space_reservation

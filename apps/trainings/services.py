@@ -1,5 +1,7 @@
 """Training requests (RF-10 / HU-10) and their management (RF-12 / HU-12)."""
 
+import datetime
+
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
@@ -10,6 +12,7 @@ from apps.core.services import change_status, open_request
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
 from apps.system_config.business_days import (
+    cancel_error,
     is_business_day,
     is_within_attention_hours,
     next_business_day,
@@ -54,6 +57,7 @@ DECLINE_DATE = "decline_date"
 ASSIGN = "assign"
 CLOSE = "close"
 CANCEL = "cancel"
+CANCEL_OWN = "cancel_own"
 
 # action: (statuses it starts from, status it leads to; None keeps the current one)
 TRANSITIONS = {
@@ -69,9 +73,11 @@ TRANSITIONS = {
         RequestStatus.CANCELLED,
     ),
 }
+# The requester cancels like the staff, but only until the deadline (table 2.5).
+TRANSITIONS[CANCEL_OWN] = TRANSITIONS[CANCEL]
 FINAL_STATUSES = {RequestStatus.REJECTED, RequestStatus.COMPLETED, RequestStatus.CANCELLED}
 # Only the requester answers a proposed date (CA4).
-REQUESTER_ACTIONS = {ACCEPT_DATE, DECLINE_DATE}
+REQUESTER_ACTIONS = {ACCEPT_DATE, DECLINE_DATE, CANCEL_OWN}
 EVENTS = {
     APPROVE: EventType.REQUEST_APPROVED,
     REJECT: EventType.REQUEST_REJECTED,
@@ -79,6 +85,7 @@ EVENTS = {
     ACCEPT_DATE: EventType.REQUEST_APPROVED,
     CLOSE: EventType.REQUEST_COMPLETED,
     CANCEL: EventType.REQUEST_CANCELLED,
+    CANCEL_OWN: EventType.REQUEST_CANCELLED,
 }
 ACTION_NAMES = {
     APPROVE: "aprobar",
@@ -89,6 +96,7 @@ ACTION_NAMES = {
     ASSIGN: "asignar responsable a",
     CLOSE: "cerrar",
     CANCEL: "cancelar",
+    CANCEL_OWN: "cancelar",
 }
 
 
@@ -163,6 +171,18 @@ def _cancel(training, data) -> str:
     return _required_reason(data, "Indica el motivo de la cancelación.")
 
 
+def _cancel_own(training, data) -> str:
+    """The deadline binds an approved training; a request not approved yet can always be
+    withdrawn."""
+    start = timezone.make_aware(
+        datetime.datetime.combine(training.desired_date, training.desired_time)
+    )
+    approved = training.service_request.status == RequestStatus.APPROVED
+    if approved and (message := cancel_error(start)):
+        raise ValidationError({"detail": [message]})
+    return _cancel(training, data)
+
+
 def _propose_date(training, data) -> str:
     day, time = data["proposed_date"], data["proposed_time"]
     if day < timezone.localdate():
@@ -235,6 +255,7 @@ _APPLY = {
     ASSIGN: _assign,
     CLOSE: _close,
     CANCEL: _cancel,
+    CANCEL_OWN: _cancel_own,
 }
 
 

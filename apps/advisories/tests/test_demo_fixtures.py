@@ -27,37 +27,40 @@ def login(email):
 
 
 def test_advisories_demo():
-    """An admin configures a schedule; a user books and cancels an advisory."""
+    """A user requests an advisory, the administrator approves it with a date and the user
+    cancels it."""
     call_command("loaddata", "fixtures/advisories_demo.json", verbosity=0)
     admin = login("admin.demo@unicesar.edu.co")
     student = login("estudiante.demo@unicesar.edu.co")
     facilitator = User.objects.get(email="facilitador.demo@unicesar.edu.co")
 
-    schedule = admin.post(
-        reverse("advisories:manage-schedule-list"),
+    requested = student.post(
+        reverse("advisories:appointment-list"),
         {
             "topic": 900001,
-            "facilitator": str(facilitator.pk),
-            "days": [0, 2],
-            "start_date": NEXT_MONDAY.isoformat(),
-            "end_date": (NEXT_MONDAY + datetime.timedelta(days=13)).isoformat(),
-            "start_time": "14:00",
-            "end_time": "16:00",
-            "slot_duration": 60,
-            "capacity": 1,
             "modality": "IN_PERSON",
+            "need_description": "Normas APA para mi tesis",
+            "desired_date": NEXT_MONDAY.isoformat(),
+            "desired_time": "14:00",
+            "group_size": 1,
+            "accept_terms": True,
         },
         format="json",
     )
-    assert schedule.status_code == 201, schedule.json()
+    assert requested.status_code == 201, requested.json()
+    appointment_id = requested.json()["id"]
 
-    slots = student.get(reverse("advisories:topic-slots", args=[900001])).json()["slots"]
-    booked = student.post(
-        reverse("advisories:appointment-list"),
-        {"slot": slots[0]["id"], "need_description": "Normas APA para mi tesis"},
+    approved = admin.post(
+        reverse("advisories:manage-appointment-approve", args=[appointment_id]),
+        {
+            "scheduled_date": NEXT_MONDAY.isoformat(),
+            "start_time": "14:00",
+            "facilitator": str(facilitator.pk),
+        },
+        format="json",
     )
-    assert booked.status_code == 201
-    cancelled = student.post(reverse("advisories:appointment-cancel", args=[booked.json()["id"]]))
+    assert approved.json()["status"] == RequestStatus.APPROVED, approved.json()
+    cancelled = student.post(reverse("advisories:appointment-cancel", args=[appointment_id]))
     assert cancelled.json()["status"] == RequestStatus.CANCELLED
 
 
@@ -69,9 +72,13 @@ def test_tablets_demo():
     staff = login("admin.demo@unicesar.edu.co")
     student = login("estudiante.demo@unicesar.edu.co")
 
+    # Tablets are booked at most 7 days ahead: the next Monday to Friday.
+    day = TODAY + datetime.timedelta(days=1)
+    while day.weekday() > 4:
+        day += datetime.timedelta(days=1)
     loan = student.post(
         reverse("tablets:loan-list"),
-        {"date": NEXT_MONDAY.isoformat(), "start_time": "10:00", "accept_terms": True},
+        {"date": day.isoformat(), "start_time": "10:00", "accept_terms": True},
         format="json",
     )
     assert loan.status_code == 201, loan.json()
@@ -79,7 +86,7 @@ def test_tablets_demo():
 
     delivered = staff.post(
         reverse("tablets:manage-loan-deliver", args=[loan_id]),
-        {"device_condition": "GOOD", "accessories": "Cargador, funda"},
+        {"tablet": "DEMO-T01", "device_condition": "GOOD", "accessories": "Cargador, funda"},
     )
     assert delivered.json()["status"] == RequestStatus.IN_PROGRESS
     returned = staff.post(

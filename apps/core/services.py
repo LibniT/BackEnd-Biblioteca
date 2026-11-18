@@ -12,10 +12,35 @@ from collections.abc import Callable, Iterable
 from django.utils import timezone
 
 from apps.statistics.services import record_usage, update_usage_status
+from apps.system_config.models import GeneralParameter
 
-from .models import ServiceRequest, ServiceRequestHistory
+from .models import ServiceRequest, ServiceRequestHistory, User
 
 logger = logging.getLogger(__name__)
+
+# --- Personal data policy (Ley 1581 de 2012) ---------------------------------------------
+
+# General parameter with the version of the policy users accept (system_config.0004).
+PRIVACY_VERSION_PARAMETER = "privacy-policy-version"
+DEFAULT_PRIVACY_VERSION = "Acuerdo 019 de 2020"
+
+
+def privacy_policy_version() -> str:
+    """The version in force. Changing the parameter asks every user to accept again."""
+    value = (
+        GeneralParameter.objects.filter(code=PRIVACY_VERSION_PARAMETER)
+        .values_list("value", flat=True)
+        .first()
+    )
+    return (value or "").strip() or DEFAULT_PRIVACY_VERSION
+
+
+def accept_privacy_policy(user: User) -> User:
+    """Record that `user` accepted the version in force, and when."""
+    user.privacy_accepted_at = timezone.now()
+    user.privacy_version = privacy_policy_version()
+    user.save(update_fields=["privacy_accepted_at", "privacy_version", "updated_at"])
+    return user
 
 
 def open_request(

@@ -35,15 +35,12 @@ class Space(TimeStampedModel):
     location = models.CharField(
         "ubicación", max_length=20, choices=SpaceLocation.choices, blank=True
     )
-    capacity = models.PositiveSmallIntegerField("capacidad")
+    capacity = models.PositiveSmallIntegerField(
+        "capacidad", help_text="Referencia: no limita la reserva; si hace falta, se agregan sillas."
+    )
     photo = models.ImageField("fotografía", upload_to="spaces/", blank=True)
     status = models.CharField(
         "estado", max_length=20, choices=SpaceStatus.choices, default=SpaceStatus.ACTIVE
-    )
-    requires_approval = models.BooleanField(
-        "requiere aprobación",
-        default=True,
-        help_text="Si es falso, la reserva queda aprobada al validar disponibilidad (CU-18).",
     )
 
     class Meta:

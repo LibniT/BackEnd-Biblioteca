@@ -1,6 +1,5 @@
 import datetime
 
-from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.exceptions import APIException
 from rest_framework.validators import UniqueValidator
@@ -8,18 +7,14 @@ from rest_framework.validators import UniqueValidator
 from apps.core.models import RequestStatus, User
 from apps.core.serializers import HistoryEntrySerializer
 from apps.system_config.business_days import (
-    int_parameter,
     is_business_day,
     is_within_attention_hours,
     next_business_day,
+    notice_error,
 )
 
 from .models import TrainingLine, TrainingRequest
 from .selectors import active_requests_count
-
-# GeneralParameter (RF-28) that sets how many days in advance a training is requested.
-MIN_NOTICE_PARAMETER = "training-min-notice-days"
-DEFAULT_MIN_NOTICE_DAYS = 1
 
 LINE_IN_USE_MESSAGE = (
     "La línea tiene {count} solicitud(es) activa(s). Para desactivarla de todas formas, "
@@ -123,14 +118,8 @@ class TrainingRequestCreateSerializer(serializers.ModelSerializer):
         return line
 
     def validate_desired_date(self, day: datetime.date) -> datetime.date:
-        min_days = max(int_parameter(MIN_NOTICE_PARAMETER, DEFAULT_MIN_NOTICE_DAYS), 0)
-        earliest = timezone.localdate() + datetime.timedelta(days=min_days)
-        if day < earliest:
-            suggestion = next_business_day(earliest)
-            message = (
-                f"La capacitación debe solicitarse con al menos {min_days} día(s) de anticipación."
-            )
-            raise serializers.ValidationError(_with_suggestion(message, suggestion))
+        if message := notice_error(day):
+            raise serializers.ValidationError(message)
         if not is_business_day(day):
             suggestion = next_business_day(day)
             message = f"El {day.strftime('%d/%m/%Y')} no es un día hábil."

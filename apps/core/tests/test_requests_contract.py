@@ -6,7 +6,7 @@ import pytest
 from django.utils import timezone
 
 from apps.advisories.models import AdvisoryTopic
-from apps.advisories.tests.conftest import make_appointment, make_schedule, make_slot
+from apps.advisories.tests.conftest import make_appointment
 from apps.core.models import (
     RequestStatus,
     RequestType,
@@ -45,10 +45,10 @@ def make_space_reservation(user, status=RequestStatus.PENDING):
 
 
 def make_advisory(user, status=RequestStatus.APPROVED):
-    facilitator = make_user(f"facilitador{ServiceRequest.objects.count()}@unicesar.edu.co")
     topic, _ = AdvisoryTopic.objects.get_or_create(name="Normas APA")
-    slot = make_slot(make_schedule(topic, facilitator), DAY, datetime.time(14), datetime.time(15))
-    return make_appointment(slot, user, status=status)
+    return make_appointment(
+        user, topic, status, day=DAY, start=datetime.time(14), end=datetime.time(15)
+    )
 
 
 @pytest.fixture
