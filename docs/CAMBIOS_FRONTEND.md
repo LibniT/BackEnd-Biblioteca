@@ -104,6 +104,7 @@ Usuario solicita ──► PENDING ──(bibliotecóloga aprueba con fecha)─�
 - `status`, `desired_date` y `desired_time`.
 - `scheduled_date`, `start_time`, `end_time`, `facilitator` y `virtual_link`, que están en `null` o vacíos hasta que se aprueba.
 - `rescheduled_from`: el `id` de la solicitud anterior cuando viene de una reprogramación.
+- `attended`, `quality_rating` y `quality_comment`: la asistencia que registró el facilitador y la calificación del propio usuario.
 
 **`POST advisories/appointments/{id}/cancel/`** acepta `{ "reason": "opcional" }`.
 
@@ -114,6 +115,13 @@ Usuario solicita ──► PENDING ──(bibliotecóloga aprueba con fecha)─�
 
 - Cancela la solicitud actual y crea una **nueva** `PENDING`. Responde 201 con la nueva solicitud: hay que mostrar su `id`, no el anterior.
 - Tiene las mismas reglas de fecha que una solicitud nueva y el mismo plazo de 24 h que la cancelación.
+
+**`POST advisories/appointments/{id}/rate/`**: el usuario califica la asesoría.
+
+- **Cuerpo:** `{ "quality_rating": 4, "comment": "opcional" }`, con `quality_rating` de 1 a 5.
+- **Quién y cuándo:** solo quien la solicitó, cuando está `COMPLETED` y el facilitador registró `attended: true`. Se califica **una sola vez**.
+- **Respuestas:** 200 con la solicitud; 400 si no asistió, si ya calificó o si la nota está fuera de rango; 409 si todavía no está finalizada.
+- **Cuándo mostrar el botón "Calificar":** si `status` es `COMPLETED`, `attended` es `true` y `quality_rating` es `null`.
 
 ### Bibliotecóloga (permiso `advisories.manage_advisories`)
 
@@ -137,10 +145,10 @@ Usuario solicita ──► PENDING ──(bibliotecóloga aprueba con fecha)─�
 ### Facilitador (agenda)
 
 - `GET advisories/agenda/?view=day|week&date=AAAA-MM-DD` devuelve las asesorías aprobadas que atiende el usuario. Ahora incluye `modality`, `virtual_link` y `group_size`.
-- `GET advisories/agenda/appointments/{id}/` devuelve el detalle, ahora con `program`, `semester`, `subject`, `members` y `quality_rating`.
+- `GET advisories/agenda/appointments/{id}/` devuelve el detalle, ahora con `program`, `semester`, `subject` y `members`, más la calificación del usuario (`quality_rating` y `quality_comment`), que solo se puede leer.
 - `POST advisories/agenda/appointments/{id}/record/` registra el resultado:
-  - **cuerpo:** `{ "attended": true, "quality_rating": 5, "result": "notas" }`;
-  - **`quality_rating`:** va de 1 a 5 y es **obligatoria** cuando `attended` es `true`;
+  - **cuerpo:** `{ "attended": true, "result": "notas" }`;
+  - **calificación:** el facilitador **no** califica; la da el usuario con `rate/`;
   - **cuándo:** solo después de la hora de inicio, y se puede corregir.
 
 ### Temas (sin cambios)

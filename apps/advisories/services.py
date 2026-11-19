@@ -45,7 +45,8 @@ LINK_REQUIRED_MESSAGE = "Una asesoría virtual necesita el enlace de la sesión.
 FACILITATOR_BUSY_MESSAGE = "El facilitador ya tiene otra asesoría aprobada en ese horario."
 NOT_ACTIVE_MESSAGE = "La solicitud no está pendiente ni aprobada."
 RECORD_TOO_EARLY_MESSAGE = "Solo puedes registrar el resultado después de la hora de inicio."
-RATING_REQUIRED_MESSAGE = "Califica la calidad de la asesoría de 1 a 5."
+NOT_ATTENDED_MESSAGE = "Solo puedes calificar una asesoría a la que asististe."
+ALREADY_RATED_MESSAGE = "Ya calificaste esta asesoría."
 
 
 class InvalidTransition(APIException):
@@ -315,21 +316,17 @@ def reject_appointment(appointment: AdvisoryAppointment, actor, reason: str):
 
 
 @transaction.atomic
-def record_appointment(
-    appointment: AdvisoryAppointment, actor, *, attended: bool, quality_rating=None, result=""
-):
-    """Attendance and a quality rating at the end (answer 1.1), once it has started.
+def record_appointment(appointment: AdvisoryAppointment, actor, *, attended: bool, result=""):
+    """Attendance and notes at the end (answer 1.1), once it has started.
 
-    The rating is required when the person attended. It can be corrected later; a
-    no-show is only recorded and does not block new requests (decision 1).
+    It can be corrected later; a no-show is only recorded and does not block new
+    requests (decision 1). The quality rating is given by the requester (rate_appointment).
     """
     service_request = _lock(appointment)
     _check_status(service_request, (RequestStatus.APPROVED, RequestStatus.COMPLETED), "registrar")
     appointment = _reload(appointment)
     if timezone.now() < _aware(appointment.scheduled_date, appointment.start_time):
         raise ValidationError({"detail": [RECORD_TOO_EARLY_MESSAGE]})
-    if attended and quality_rating is None:
-        raise ValidationError({"quality_rating": [RATING_REQUIRED_MESSAGE]})
 
     reason = "Asistió." if attended else "No asistió."
     if service_request.status == RequestStatus.APPROVED:
@@ -337,9 +334,29 @@ def record_appointment(
     else:
         note_change(service_request, actor, f"Registro corregido: {reason}")
     appointment.attended = attended
-    appointment.quality_rating = quality_rating if attended else None
     appointment.result = result
-    appointment.save(update_fields=["attended", "quality_rating", "result", "updated_at"])
+    appointment.save(update_fields=["attended", "result", "updated_at"])
+    return appointment
+
+
+# --- Requester's rating (answer 1.1) -------------------------------------------------------
+
+
+@transaction.atomic
+def rate_appointment(appointment: AdvisoryAppointment, *, quality_rating: int, comment=""):
+    """The requester rates the quality from 1 to 5, once, after the facilitator recorded
+    that they attended."""
+    service_request = _lock(appointment)
+    _check_status(service_request, (RequestStatus.COMPLETED,), "calificar")
+    appointment = _reload(appointment)
+    if appointment.attended is not True:
+        raise ValidationError({"detail": [NOT_ATTENDED_MESSAGE]})
+    if appointment.quality_rating is not None:
+        raise ValidationError({"detail": [ALREADY_RATED_MESSAGE]})
+    appointment.quality_rating = quality_rating
+    appointment.quality_comment = (comment or "").strip()
+    appointment.save(update_fields=["quality_rating", "quality_comment", "updated_at"])
+    note_change(service_request, service_request.requester, f"Calificada con {quality_rating}/5.")
     return appointment
 
 

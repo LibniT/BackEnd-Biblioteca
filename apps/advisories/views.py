@@ -38,6 +38,7 @@ from .serializers import (
     ManageAppointmentSerializer,
     OptionalReasonSerializer,
     PublicTopicSerializer,
+    RateAppointmentSerializer,
     RecordAppointmentSerializer,
     RescheduleSerializer,
 )
@@ -176,6 +177,30 @@ class AppointmentRescheduleView(APIView):
         data.is_valid(raise_exception=True)
         new = services.reschedule_appointment(appointment, request.user, data.validated_data)
         return Response(AppointmentSerializer(new).data, status=status.HTTP_201_CREATED)
+
+
+class AppointmentRateView(APIView):
+    @extend_schema(
+        summary="Calificar mi asesoría",
+        description=(
+            "Quien la solicitó la califica de 1 a 5 (`quality_rating`), con un comentario "
+            "opcional, después de que el facilitador registra que asistió. Una sola vez: "
+            "400 si no asistió o si ya la calificó; 409 si aún no está finalizada."
+        ),
+        request=RateAppointmentSerializer,
+        responses={200: AppointmentSerializer, 409: INVALID_TRANSITION},
+        tags=TAGS,
+    )
+    def post(self, request, pk):
+        appointment = get_object_or_404(_mine(request.user), pk=pk)
+        data = RateAppointmentSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        services.rate_appointment(
+            appointment,
+            quality_rating=data.validated_data["quality_rating"],
+            comment=data.validated_data.get("comment", ""),
+        )
+        return Response(AppointmentSerializer(_mine(request.user).get(pk=pk)).data)
 
 
 # --- Librarian (approval) -----------------------------------------------------------------
@@ -322,11 +347,11 @@ class AgendaAppointmentView(APIView):
 
 class AgendaRecordView(APIView):
     @extend_schema(
-        summary="Registrar asistencia y calificación",
+        summary="Registrar asistencia",
         description=(
-            "`attended: true` con `quality_rating` (1 a 5, obligatoria) y notas en `result`, "
-            "o `attended: false` para la inasistencia, que solo queda registrada. Solo después "
-            "de la hora de inicio (CA3); se puede corregir."
+            "`attended: true` o `false` (la inasistencia solo queda registrada) y notas en "
+            "`result`. Solo después de la hora de inicio (CA3); se puede corregir. La "
+            "calificación la da quien solicitó la asesoría (`appointments/{id}/rate/`)."
         ),
         request=RecordAppointmentSerializer,
         responses={200: AppointmentDetailSerializer, 409: INVALID_TRANSITION},

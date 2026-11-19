@@ -6,6 +6,7 @@ from .views import (
     AgendaView,
     AppointmentCancelView,
     AppointmentListView,
+    AppointmentRateView,
     AppointmentRescheduleView,
     ApproveView,
     InboxView,
@@ -33,6 +34,11 @@ urlpatterns = [
         "appointments/<int:pk>/reschedule/",
         AppointmentRescheduleView.as_view(),
         name="appointment-reschedule",
+    ),
+    path(
+        "appointments/<int:pk>/rate/",
+        AppointmentRateView.as_view(),
+        name="appointment-rate",
     ),
     # Approval by the librarian
     path("manage/appointments/", InboxView.as_view(), name="manage-appointment-list"),

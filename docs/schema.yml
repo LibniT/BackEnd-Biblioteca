@@ -66,10 +66,10 @@ paths:
   /api/v1/advisories/agenda/appointments/{id}/record/:
     post:
       operationId: advisories_agenda_appointments_record_create
-      description: '`attended: true` con `quality_rating` (1 a 5, obligatoria) y notas
-        en `result`, o `attended: false` para la inasistencia, que solo queda registrada.
-        Solo después de la hora de inicio (CA3); se puede corregir.'
-      summary: Registrar asistencia y calificación
+      description: '`attended: true` o `false` (la inasistencia solo queda registrada)
+        y notas en `result`. Solo después de la hora de inicio (CA3); se puede corregir.
+        La calificación la da quien solicitó la asesoría (`appointments/{id}/rate/`).'
+      summary: Registrar asistencia
       parameters:
       - in: path
         name: id
@@ -192,6 +192,45 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/OptionalReason'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+          description: ''
+        '409':
+          description: La solicitud no permite esa acción (409).
+  /api/v1/advisories/appointments/{id}/rate/:
+    post:
+      operationId: advisories_appointments_rate_create
+      description: 'Quien la solicitó la califica de 1 a 5 (`quality_rating`), con
+        un comentario opcional, después de que el facilitador registra que asistió.
+        Una sola vez: 400 si no asistió o si ya la calificó; 409 si aún no está finalizada.'
+      summary: Calificar mi asesoría
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - advisories
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateAppointment'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RateAppointment'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RateAppointment'
+        required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -6005,7 +6044,20 @@ components:
           format: date-time
           readOnly: true
           title: Creado
+        attended:
+          type: boolean
+          readOnly: true
+          nullable: true
+        quality_rating:
+          type: integer
+          readOnly: true
+          nullable: true
+        quality_comment:
+          type: string
+          readOnly: true
+          title: Comentario de la calificación
       required:
+      - attended
       - cancelled_at
       - contact_phone
       - created_at
@@ -6021,6 +6073,8 @@ components:
       - modality
       - need_description
       - program
+      - quality_comment
+      - quality_rating
       - request_id
       - rescheduled_from
       - scheduled_date
@@ -6107,7 +6161,10 @@ components:
           minimum: 0
           nullable: true
           title: Calificación de la calidad
-          description: De 1 a 5.
+          description: De 1 a 5, la da quien solicitó la asesoría después de asistir.
+        quality_comment:
+          type: string
+          title: Comentario de la calificación
         result:
           type: string
           title: Resultado de la cita
@@ -7164,10 +7221,6 @@ components:
           format: date-time
           readOnly: true
           title: Creado
-        requester:
-          allOf:
-          - $ref: '#/components/schemas/AdvisoryRequester'
-          readOnly: true
         attended:
           type: boolean
           readOnly: true
@@ -7176,6 +7229,14 @@ components:
           type: integer
           readOnly: true
           nullable: true
+        quality_comment:
+          type: string
+          readOnly: true
+          title: Comentario de la calificación
+        requester:
+          allOf:
+          - $ref: '#/components/schemas/AdvisoryRequester'
+          readOnly: true
         result:
           type: string
           readOnly: true
@@ -7196,6 +7257,7 @@ components:
       - modality
       - need_description
       - program
+      - quality_comment
       - quality_rating
       - request_id
       - requester
@@ -7327,10 +7389,6 @@ components:
           format: date-time
           readOnly: true
           title: Creado
-        requester:
-          allOf:
-          - $ref: '#/components/schemas/AdvisoryRequester'
-          readOnly: true
         attended:
           type: boolean
           readOnly: true
@@ -7339,6 +7397,14 @@ components:
           type: integer
           readOnly: true
           nullable: true
+        quality_comment:
+          type: string
+          readOnly: true
+          title: Comentario de la calificación
+        requester:
+          allOf:
+          - $ref: '#/components/schemas/AdvisoryRequester'
+          readOnly: true
         result:
           type: string
           readOnly: true
@@ -7365,6 +7431,7 @@ components:
       - modality
       - need_description
       - program
+      - quality_comment
       - quality_rating
       - request_id
       - requester
@@ -9322,6 +9389,19 @@ components:
       required:
       - id
       - name
+    RateAppointment:
+      type: object
+      properties:
+        quality_rating:
+          type: integer
+          maximum: 5
+          minimum: 1
+          description: Calificación de la calidad de la asesoría, de 1 a 5.
+        comment:
+          type: string
+          maxLength: 1000
+      required:
+      - quality_rating
     ReadAllResult:
       type: object
       properties:
@@ -9341,11 +9421,6 @@ components:
         attended:
           type: boolean
           description: true = asistió; false = inasistencia.
-        quality_rating:
-          type: integer
-          maximum: 5
-          minimum: 1
-          description: Calificación de la calidad, de 1 a 5. Obligatoria si asistió.
         result:
           type: string
           maxLength: 4000

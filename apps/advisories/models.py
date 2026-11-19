@@ -81,8 +81,12 @@ class AdvisoryAppointment(TimeStampedModel):
         help_text="Vacío hasta que el facilitador registra la cita.",
     )
     quality_rating = models.PositiveSmallIntegerField(
-        "calificación de la calidad", null=True, blank=True, help_text="De 1 a 5."
+        "calificación de la calidad",
+        null=True,
+        blank=True,
+        help_text="De 1 a 5, la da quien solicitó la asesoría después de asistir.",
     )
+    quality_comment = models.TextField("comentario de la calificación", blank=True)
     result = models.TextField("resultado de la cita", blank=True)
     cancelled_at = models.DateTimeField("fecha de cancelación", null=True, blank=True)
     rescheduled_from = models.ForeignKey(
