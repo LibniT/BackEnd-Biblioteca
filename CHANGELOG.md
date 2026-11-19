@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+## [2.0.0] - 2026-11-19
+
+Versión mayor: cambia el contrato de la API (roles, asesorías, espacios y tablets; ver las secciones ⚠️). Guía para el frontend en [`docs/CAMBIOS_FRONTEND.md`](docs/CAMBIOS_FRONTEND.md). Al desplegar: respaldo de la base, `migrate` y `seed_library_data` (`advisories.0006` no se puede deshacer).
+
 Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_plan.md); parte 4/4 (roles, capacitaciones, estadísticas y filtros) en [`docs/plan_correcciones_sprint4_parte4.md`](docs/plan_correcciones_sprint4_parte4.md).
 
 ### ⚠️ Cambios de contrato (respuestas de la bibliotecóloga, noviembre de 2026)
