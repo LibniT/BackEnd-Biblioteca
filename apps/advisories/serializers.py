@@ -178,6 +178,8 @@ class AppointmentSerializer(serializers.ModelSerializer):
     topic = serializers.CharField(source="topic.name", read_only=True)
     topic_id = serializers.IntegerField(read_only=True)
     facilitator = serializers.SerializerMethodField()
+    attended = serializers.BooleanField(read_only=True, allow_null=True)
+    quality_rating = serializers.IntegerField(read_only=True, allow_null=True)
 
     class Meta:
         model = AdvisoryAppointment
@@ -208,6 +210,9 @@ class AppointmentSerializer(serializers.ModelSerializer):
             "rescheduled_from",
             "cancelled_at",
             "created_at",
+            "attended",
+            "quality_rating",
+            "quality_comment",
         ]
         read_only_fields = fields
 
@@ -239,18 +244,10 @@ class AdvisoryRequesterSerializer(serializers.Serializer):
 
 class ManageAppointmentSerializer(AppointmentSerializer):
     requester = AdvisoryRequesterSerializer(source="service_request.requester", read_only=True)
-    attended = serializers.BooleanField(read_only=True, allow_null=True)
-    quality_rating = serializers.IntegerField(read_only=True, allow_null=True)
     result = serializers.CharField(read_only=True)
 
     class Meta(AppointmentSerializer.Meta):
-        fields = [
-            *AppointmentSerializer.Meta.fields,
-            "requester",
-            "attended",
-            "quality_rating",
-            "result",
-        ]
+        fields = [*AppointmentSerializer.Meta.fields, "requester", "result"]
         read_only_fields = fields
 
 
@@ -362,6 +359,7 @@ class AppointmentDetailSerializer(AgendaAppointmentSerializer):
             "need_description",
             "attended",
             "quality_rating",
+            "quality_comment",
             "result",
         ]
 
@@ -371,10 +369,14 @@ class RecordAppointmentSerializer(serializers.Serializer):
         help_text="true = asistió; false = inasistencia.",
         error_messages={"required": "Indica si la persona asistió."},
     )
+    result = serializers.CharField(required=False, allow_blank=True, max_length=4000)
+
+
+class RateAppointmentSerializer(serializers.Serializer):
     quality_rating = serializers.IntegerField(
-        required=False,
         min_value=1,
         max_value=5,
-        help_text="Calificación de la calidad, de 1 a 5. Obligatoria si asistió.",
+        help_text="Calificación de la calidad de la asesoría, de 1 a 5.",
+        error_messages={"required": "Califica la asesoría de 1 a 5."},
     )
-    result = serializers.CharField(required=False, allow_blank=True, max_length=4000)
+    comment = serializers.CharField(required=False, allow_blank=True, max_length=1000)

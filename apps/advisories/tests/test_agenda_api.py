@@ -33,7 +33,7 @@ def test_week_shows_only_what_the_facilitator_attends(facilitator, admin_user, s
 
 
 class TestRecord:
-    def test_attendance_and_rating(self, facilitator, student, topic):
+    def test_attendance_and_notes_without_a_rating(self, facilitator, student, topic):
         appointment = make_appointment(
             student, topic, RequestStatus.APPROVED, day=YESTERDAY, facilitator=facilitator
         )
@@ -45,34 +45,12 @@ class TestRecord:
         )
 
         assert response.status_code == 200, response.json()
-        assert response.json()["quality_rating"] == 5
+        # The facilitator does not rate: the requester does.
+        assert response.json()["quality_rating"] is None
+        assert response.json()["result"] == "Se revisaron las citas."
         assert ServiceRequest.objects.get(pk=appointment.service_request_id).status == (
             RequestStatus.COMPLETED
         )
-
-    def test_rating_is_required_when_attended(self, facilitator, student, topic):
-        appointment = make_appointment(
-            student, topic, RequestStatus.APPROVED, day=YESTERDAY, facilitator=facilitator
-        )
-
-        response = client_for(facilitator).post(
-            record_url(appointment), {"attended": True}, format="json"
-        )
-
-        assert response.status_code == 400
-        assert "quality_rating" in response.json()
-
-    @pytest.mark.parametrize("rating", [0, 6])
-    def test_rating_from_1_to_5(self, facilitator, student, topic, rating):
-        appointment = make_appointment(
-            student, topic, RequestStatus.APPROVED, day=YESTERDAY, facilitator=facilitator
-        )
-
-        response = client_for(facilitator).post(
-            record_url(appointment), {"attended": True, "quality_rating": rating}, format="json"
-        )
-
-        assert response.status_code == 400
 
     def test_a_no_show_is_only_recorded(self, facilitator, student, topic):
         appointment = make_appointment(
@@ -80,12 +58,11 @@ class TestRecord:
         )
 
         response = client_for(facilitator).post(
-            record_url(appointment), {"attended": False, "quality_rating": 3}, format="json"
+            record_url(appointment), {"attended": False}, format="json"
         )
 
         assert response.status_code == 200
         assert response.json()["attended"] is False
-        assert response.json()["quality_rating"] is None
 
     def test_not_before_it_starts(self, facilitator, student, topic):
         appointment = make_appointment(

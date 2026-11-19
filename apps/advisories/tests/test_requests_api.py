@@ -212,6 +212,62 @@ class TestCancel:
         assert client_for(student).post(cancel_url(appointment)).status_code == 404
 
 
+def rate_url(appointment):
+    return reverse("advisories:appointment-rate", args=[appointment.pk])
+
+
+class TestRate:
+    def test_the_requester_rates_once_after_attending(self, student, topic):
+        appointment = make_appointment(student, topic, RequestStatus.COMPLETED, attended=True)
+        client = client_for(student)
+
+        response = client.post(
+            rate_url(appointment), {"quality_rating": 4, "comment": " Muy útil "}, format="json"
+        )
+        again = client.post(rate_url(appointment), {"quality_rating": 5}, format="json")
+
+        assert response.status_code == 200, response.json()
+        assert (response.json()["quality_rating"], response.json()["quality_comment"]) == (
+            4,
+            "Muy útil",
+        )
+        assert again.status_code == 400
+        appointment.refresh_from_db()
+        assert appointment.quality_rating == 4
+
+    @pytest.mark.parametrize("rating", [0, 6, None])
+    def test_from_1_to_5(self, student, topic, rating):
+        appointment = make_appointment(student, topic, RequestStatus.COMPLETED, attended=True)
+        body = {} if rating is None else {"quality_rating": rating}
+
+        response = client_for(student).post(rate_url(appointment), body, format="json")
+
+        assert response.status_code == 400
+
+    @pytest.mark.parametrize("attended", [False, None])
+    def test_only_if_the_facilitator_recorded_the_attendance(self, student, topic, attended):
+        appointment = make_appointment(student, topic, RequestStatus.COMPLETED, attended=attended)
+
+        response = client_for(student).post(rate_url(appointment), {"quality_rating": 5})
+
+        assert response.status_code == 400
+
+    def test_not_before_it_is_finished(self, student, topic):
+        appointment = make_appointment(student, topic, RequestStatus.APPROVED)
+
+        response = client_for(student).post(rate_url(appointment), {"quality_rating": 5})
+
+        assert response.status_code == 409
+
+    def test_someone_elses_is_404(self, student, topic):
+        appointment = make_appointment(student, topic, RequestStatus.COMPLETED, attended=True)
+        other = make_user("otro@unicesar.edu.co", "9999")
+
+        response = client_for(other).post(rate_url(appointment), {"quality_rating": 5})
+
+        assert response.status_code == 404
+
+
 class TestReschedule:
     def test_cancels_at_once_and_opens_a_new_pending_request(
         self, student, topic, facilitator, django_capture_on_commit_callbacks
