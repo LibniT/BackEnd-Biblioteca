@@ -128,6 +128,7 @@ class KohaOpacView(APIView):
             {
                 "url": url,
                 "available": available,
+                "staff_url": settings.KOHA_STAFF_URL or None,
                 "message": None if available else KOHA_OPAC_UNAVAILABLE_MESSAGE,
             }
         )

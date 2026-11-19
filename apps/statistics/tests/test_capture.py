@@ -6,8 +6,11 @@ import pytest
 from django.utils import timezone
 
 from apps.advisories.models import AdvisoryTopic
-from apps.advisories.services import book_appointment, cancel_appointment, generate_slots
-from apps.advisories.tests.conftest import make_schedule
+from apps.advisories.services import (
+    approve_appointment,
+    cancel_appointment,
+    request_appointment,
+)
 from apps.core.models import Modality, RequestStatus, RequestType, UserType
 from apps.spaces.models import Space, SpaceSchedule
 from apps.spaces.services import (
@@ -17,9 +20,9 @@ from apps.spaces.services import (
     modify_space_reservation,
 )
 from apps.statistics.models import StatisticalRecord
-from apps.tablets.models import DeviceCondition
+from apps.tablets.models import DeviceCondition, Tablet
 from apps.tablets.services import deliver_loan, request_loan, return_loan
-from apps.tablets.tests.conftest import EIGHT, NEXT_MONDAY, make_tablet
+from apps.tablets.tests.conftest import EIGHT, LOAN_DAY, make_tablet
 from apps.trainings.tests.conftest import a_business_day, make_user
 
 pytestmark = pytest.mark.django_db
@@ -47,10 +50,17 @@ def student():
 
 @pytest.fixture
 def staff():
-    return make_user("personal@unicesar.edu.co", role="Administrador")
+    return make_user("personal@unicesar.edu.co", role="administrador")
 
 
 class TestSpaces:
+    @pytest.fixture
+    def student(self):
+        """Students do not reserve spaces (answer 1.3): the requester here is a teacher."""
+        return make_user(
+            "docente@unicesar.edu.co", user_type=UserType.TEACHER, program="Derecho", semester="4"
+        )
+
     @pytest.fixture
     def reservation(self, run, student):
         space = Space.objects.create(name="Sala 1", capacity=10)
@@ -79,25 +89,6 @@ class TestSpaces:
         assert record.modality == Modality.IN_PERSON
         assert record.final_status == RequestStatus.PENDING
 
-    def test_space_without_approval_is_recorded_as_approved(self, run, student):
-        space = Space.objects.create(name="Sala libre", capacity=10, requires_approval=False)
-        for day in range(7):
-            SpaceSchedule.objects.create(
-                space=space, day_of_week=day, start_time="08:00", end_time="20:00"
-            )
-
-        result = run(
-            create_space_reservation,
-            student,
-            space,
-            a_business_day(),
-            datetime.time(10),
-            datetime.time(12),
-            2,
-        )
-
-        assert record_of(result["service_request"]).final_status == RequestStatus.APPROVED
-
     def test_approval_updates_the_status(self, run, reservation, staff):
         run(approve_reservation, reservation, staff)
 
@@ -123,22 +114,38 @@ class TestSpaces:
 class TestAdvisories:
     @pytest.fixture
     def appointment(self, run, student):
-        facilitator = make_user("facilitador@unicesar.edu.co", user_type=UserType.TEACHER)
-        schedule = make_schedule(
-            AdvisoryTopic.objects.create(name="Normas APA"), facilitator, modality=Modality.VIRTUAL
-        )
-        generate_slots(schedule)
-        return run(book_appointment, schedule.slots.first(), student, "Citar mi tesis")
+        data = {
+            "topic": AdvisoryTopic.objects.create(name="Normas APA"),
+            "modality": Modality.VIRTUAL,
+            "need_description": "Citar mi tesis",
+            "desired_date": a_business_day(),
+            "desired_time": datetime.time(10),
+        }
+        return run(request_appointment, student, data)
 
-    def test_booking_is_recorded(self, appointment):
+    def test_request_is_recorded(self, appointment):
         record = record_of(appointment.service_request)
         assert record.request_type == RequestType.ADVISORY
         assert record.purpose == "Citar mi tesis"
         assert record.modality == Modality.VIRTUAL
+        assert record.final_status == RequestStatus.PENDING
+
+    def test_approval_updates_status_and_hours(self, run, appointment, staff):
+        run(
+            approve_appointment,
+            appointment,
+            staff,
+            scheduled_date=appointment.desired_date,
+            start_time=datetime.time(14),
+            virtual_link="https://meet.example.com/x",
+        )
+
+        record = record_of(appointment.service_request)
         assert record.final_status == RequestStatus.APPROVED
+        assert timezone.localtime(record.start_datetime).hour == 14
 
     def test_cancellation_updates_the_status(self, run, appointment, student):
-        run(cancel_appointment, appointment, student)
+        run(cancel_appointment, appointment, student, by_requester=True)
 
         assert record_of(appointment.service_request).final_status == RequestStatus.CANCELLED
 
@@ -147,7 +154,7 @@ class TestTablets:
     @pytest.fixture
     def loan(self, run, student):
         make_tablet("T-01")
-        return run(request_loan, student, NEXT_MONDAY, EIGHT)
+        return run(request_loan, student, LOAN_DAY, EIGHT)
 
     def test_request_is_recorded(self, loan):
         record = record_of(loan.service_request)
@@ -156,7 +163,8 @@ class TestTablets:
         assert record.final_status == RequestStatus.APPROVED
 
     def test_delivery_and_return_update_the_status(self, run, loan, staff):
-        run(deliver_loan, loan, staff, condition=DeviceCondition.GOOD)
+        tablet = Tablet.objects.get(internal_code="T-01")
+        run(deliver_loan, loan, staff, tablet=tablet, condition=DeviceCondition.GOOD)
         assert record_of(loan.service_request).final_status == RequestStatus.IN_PROGRESS
 
         run(return_loan, loan, staff, condition=DeviceCondition.GOOD)

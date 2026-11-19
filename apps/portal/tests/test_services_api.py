@@ -147,4 +147,7 @@ def test_initial_fixture_loads_the_real_services(api_client):
         "Hemeroteca",
         "Repositorio Institucional",
         "Asesorías",
+        "Capacitaciones",
     }
+    training = next(s for c in categories if c["slug"] == "capacitaciones" for s in c["services"])
+    assert training["access_url"] == "/capacitaciones"

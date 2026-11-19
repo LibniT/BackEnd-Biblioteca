@@ -24,7 +24,7 @@ def make_user(email, institutional_id):
         institutional_id=institutional_id,
         first_name="Ana",
         last_name="Pérez",
-        user_type=UserType.STUDENT,
+        user_type=UserType.TEACHER,
     )
 
 

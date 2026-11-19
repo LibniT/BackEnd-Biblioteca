@@ -366,8 +366,10 @@ TrainingDeclineDateView = _action_view(
 TrainingCancelView = _action_view(
     "TrainingCancelView",
     OwnTrainingActionView,
-    services.CANCEL,
+    services.CANCEL_OWN,
     RequiredReasonSerializer,
     "Cancelar mi solicitud",
-    "Pendiente, con fecha propuesta o aprobada. El motivo es obligatorio.",
+    "Pendiente o con fecha propuesta, en cualquier momento; aprobada, hasta las horas antes "
+    "de la fecha que fija el parámetro general `cancel-min-hours` (por defecto 24); después "
+    "responde 400. El motivo es obligatorio.",
 )

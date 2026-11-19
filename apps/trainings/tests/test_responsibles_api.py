@@ -15,17 +15,17 @@ URL = reverse("trainings:request-responsibles")
 
 @pytest.fixture
 def staff():
-    return make_user("personal@unicesar.edu.co", role="Personal autorizado", first_name="Bea")
+    return make_user("personal@unicesar.edu.co", role="facilitador", first_name="Bea")
 
 
 class TestEligibleResponsibles:
     def test_lists_only_people_who_can_manage_trainings(self, staff):
-        colleague = make_user("colega@unicesar.edu.co", role="Personal autorizado")
-        admin = make_user("admin@unicesar.edu.co", role="Administrador")
+        colleague = make_user("colega@unicesar.edu.co", role="facilitador")
+        admin = make_user("admin@unicesar.edu.co", role="administrador")
         superuser = User.objects.create_superuser("root@unicesar.edu.co", institutional_id="0")
         make_user("estudiante@unicesar.edu.co")
-        make_user("facilitador@unicesar.edu.co", role="Facilitador")
-        make_user("inactivo@unicesar.edu.co", role="Personal autorizado", is_active=False)
+        make_user("espacios@unicesar.edu.co", role="gestor_espacios")
+        make_user("inactivo@unicesar.edu.co", role="facilitador", is_active=False)
 
         response = client_for(staff).get(URL)
 
@@ -34,11 +34,11 @@ class TestEligibleResponsibles:
         assert ids == {str(user.pk) for user in (staff, colleague, admin, superuser)}
 
     def test_a_deactivated_role_does_not_count(self, staff):
-        role = Role.objects.create(name="Temporal")
+        role = Role.objects.create(code="temporal", name="Temporal")
         role.role_permissions.create(
             permission=Permission.objects.get(code="trainings.manage_requests")
         )
-        user = make_user("temporal@unicesar.edu.co", role="Temporal")
+        user = make_user("temporal@unicesar.edu.co", role="temporal")
         role.is_active = False
         role.save()
 
@@ -53,12 +53,12 @@ class TestEligibleResponsibles:
 
     def test_every_listed_person_can_be_assigned(self, staff):
         """The list and services._check_responsible() follow the same rule."""
-        colleague = make_user("colega@unicesar.edu.co", role="Personal autorizado")
+        colleague = make_user("colega@unicesar.edu.co", role="facilitador")
         for row in client_for(staff).get(URL).json():
             assert User.objects.get(pk=row["id"]).has_perm("trainings.manage_requests")
         assert colleague.has_perm("trainings.manage_requests")
 
-    @pytest.mark.parametrize("role", [None, "Facilitador", "Responsable de préstamos"])
+    @pytest.mark.parametrize("role", [None, "gestor_espacios"])
     def test_without_manage_requests_is_403(self, role):
         user = make_user("x@unicesar.edu.co", role=role, user_type=UserType.STUDENT)
         assert client_for(user).get(URL).status_code == 403

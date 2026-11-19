@@ -6,7 +6,7 @@ from rest_framework.request import Request
 from rest_framework.test import APIClient, APIRequestFactory
 
 from apps.core.models import Role, User, UserRole, UserType
-from apps.core.rbac import ADMIN_ROLE_NAME
+from apps.core.rbac import ADMIN_ROLE_CODE
 from config.pagination import StandardPagination
 
 USERS_URL = reverse("core:user-search")
@@ -38,7 +38,7 @@ def test_pages_do_not_repeat_or_skip_users_with_the_same_name():
         last_name="Biblioteca",
         user_type=UserType.ADMINISTRATIVE,
     )
-    UserRole.objects.create(user=admin, role=Role.objects.get(name=ADMIN_ROLE_NAME))
+    UserRole.objects.create(user=admin, role=Role.objects.get(code=ADMIN_ROLE_CODE))
     for number in range(14):  # same name: only the pk keeps the order stable
         User.objects.create_user(
             email=f"ana{number}@unicesar.edu.co",

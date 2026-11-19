@@ -131,6 +131,11 @@ class User(AbstractBaseUser, ActiveModel):
     department = models.CharField("dependencia", max_length=150, blank=True)
     semester = models.CharField("semestre", max_length=10, blank=True)
     phone = models.CharField("teléfono", max_length=20, blank=True)
+    # Proof of the authorization to process personal data (Ley 1581 de 2012).
+    privacy_accepted_at = models.DateTimeField("aceptó la política de datos", null=True, blank=True)
+    privacy_version = models.CharField(
+        "versión de la política aceptada", max_length=100, blank=True
+    )
     is_staff = models.BooleanField("acceso al admin", default=False)
     is_superuser = models.BooleanField("superusuario", default=False)
 
@@ -157,15 +162,15 @@ class User(AbstractBaseUser, ActiveModel):
     # Permissions are granted through the system's own roles. Codes follow
     # Django's "app_label.action_model" format, so the admin understands them.
 
-    def get_role_names(self) -> set[str]:
+    def get_role_codes(self) -> set[str]:
         if not self.is_active:
             return set()
         return set(
-            self.user_roles.filter(role__is_active=True).values_list("role__name", flat=True)
+            self.user_roles.filter(role__is_active=True).values_list("role__code", flat=True)
         )
 
-    def has_role(self, role_name: str) -> bool:
-        return role_name in self.get_role_names()
+    def has_role(self, role_code: str) -> bool:
+        return role_code in self.get_role_codes()
 
     def get_role_permission_codes(self) -> set[str]:
         if not self.is_active:
@@ -195,17 +200,23 @@ class User(AbstractBaseUser, ActiveModel):
 
 
 class RoleManager(models.Manager):
-    def get_by_natural_key(self, name):
-        return self.get(name=name)
+    def get_by_natural_key(self, code):
+        return self.get(code=code)
 
 
 class Role(ActiveModel):
     """A function inside the system that groups permissions (RF-07)."""
 
+    code = models.SlugField(
+        "código",
+        max_length=50,
+        unique=True,
+        help_text="Identificador fijo del rol (p. ej. «facilitador»); el nombre puede cambiar.",
+    )
     name = models.CharField("nombre", max_length=50, unique=True)
     description = models.TextField("descripción", blank=True)
 
-    # Fixtures refer to the seeded roles by name (fixtures/*_demo.json).
+    # Fixtures refer to the seeded roles by code (fixtures/*_demo.json).
     objects = RoleManager()
 
     class Meta:
@@ -217,7 +228,7 @@ class Role(ActiveModel):
         return self.name
 
     def natural_key(self):
-        return (self.name,)
+        return (self.code,)
 
 
 class Permission(TimeStampedModel):
@@ -435,3 +446,40 @@ class RequestDocument(TimeStampedModel):
 
     def __str__(self) -> str:
         return self.file_name
+
+
+class AttendanceRecord(TimeStampedModel):
+    """Someone who scanned the attendance QR of an advisory or a training (decision 7).
+
+    The name, program and semester are copied from the profile when scanning, as the
+    librarian asked, so the list does not change if the profile changes later.
+    """
+
+    service_request = models.ForeignKey(
+        ServiceRequest,
+        verbose_name="solicitud",
+        on_delete=models.CASCADE,
+        related_name="attendance",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="asistente",
+        on_delete=models.PROTECT,
+        related_name="attendance_records",
+    )
+    full_name = models.CharField("nombre completo", max_length=201)
+    program = models.CharField("programa académico", max_length=150, blank=True)
+    semester = models.CharField("semestre", max_length=10, blank=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        verbose_name = "asistencia"
+        verbose_name_plural = "asistencias"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["service_request", "user"], name="unique_attendance_per_request"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.full_name} · #{self.service_request_id}"

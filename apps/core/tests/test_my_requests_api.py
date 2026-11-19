@@ -31,7 +31,7 @@ class TestAccess:
         assert APIClient().get(LIST_URL).status_code == 401
         assert APIClient().get(detail_url(1)).status_code == 401
 
-    @pytest.mark.parametrize("role", [None, "Personal autorizado", "Administrador"])
+    @pytest.mark.parametrize("role", [None, "facilitador", "administrador"])
     def test_everyone_only_sees_their_own(self, role):
         owner = make_user("duena@unicesar.edu.co")
         make_training(owner)
@@ -102,7 +102,7 @@ class TestCA1EveryRequestWithItsStatus:
 
 class TestCA2DetailWithHistory:
     def test_training_detail(self, user):
-        staff = make_user("formacion@unicesar.edu.co", role="Personal autorizado")
+        staff = make_user("formacion@unicesar.edu.co", role="facilitador")
         training = make_training(user)
         transition(
             training,
@@ -126,7 +126,7 @@ class TestCA2DetailWithHistory:
         assert body["history"][0]["changed_by"] == "Ana Pérez"
 
     def test_closed_request_shows_when_it_closed(self, user):
-        staff = make_user("formacion@unicesar.edu.co", role="Personal autorizado")
+        staff = make_user("formacion@unicesar.edu.co", role="facilitador")
         training = make_training(user)
         transition(training, APPROVE, staff)
 

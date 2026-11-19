@@ -31,11 +31,11 @@ def reservation_url():
 @pytest.fixture
 def user():
     return User.objects.create_user(
-        email="estudiante@unicesar.edu.co",
+        email="docente@unicesar.edu.co",
         institutional_id="3001",
         first_name="Juan",
         last_name="Pérez",
-        user_type=UserType.STUDENT,
+        user_type=UserType.TEACHER,
     )
 
 
@@ -108,57 +108,43 @@ class TestApprovalRule:
         events = Notification.objects.filter(service_request=service_request)
         assert list(events.values_list("event_type", flat=True)) == [EventType.REQUEST_CREATED]
 
-    def test_space_without_approval_is_approved_at_once(self, auth_client, user, space, payload):
-        space.requires_approval = False
-        space.save()
+
+class TestWhoAndWhen:
+    """Answers 1.3 and table 2.5: no students, 3 days in advance, capacity does not limit."""
+
+    def test_students_cannot_reserve(self, payload):
+        student = User.objects.create_user(
+            email="estudiante@unicesar.edu.co",
+            institutional_id="3002",
+            first_name="Ana",
+            last_name="Ruiz",
+            user_type=UserType.STUDENT,
+        )
+        api = APIClient()
+        api.force_authenticate(user=student)
+
+        response = api.post(reservation_url(), payload, format="json")
+
+        assert response.status_code == 403
+        assert response.json()["error_code"] == "USER_TYPE_NOT_ALLOWED"
+        assert not ServiceRequest.objects.exists()
+
+    def test_less_than_three_days_in_advance_is_rejected(self, auth_client, payload):
+        payload["date"] = (timezone.localdate() + datetime.timedelta(days=2)).isoformat()
+
+        response = auth_client.post(reservation_url(), payload, format="json")
+
+        assert response.status_code == 400
+        assert response.json()["error_code"] == "TOO_SOON"
+        assert not ServiceRequest.objects.exists()
+
+    def test_more_attendees_than_the_capacity_is_accepted(self, auth_client, space, payload):
+        payload["estimated_attendees"] = space.capacity + 10
 
         response = auth_client.post(reservation_url(), payload, format="json")
 
         assert response.status_code == 201
-        body = response.json()
-        assert body["status"] == RequestStatus.APPROVED
-        assert body["status_display"] == "Aprobada"
-        service_request = ServiceRequest.objects.get(requester=user)
-        assert service_request.status == RequestStatus.APPROVED
-        history = ServiceRequestHistory.objects.get(request=service_request)
-        assert history.previous_status == ""
-        assert history.new_status == RequestStatus.APPROVED
-        assert history.changed_by == user
-        assert history.reason == (
-            "Solicitud creada por el usuario. "
-            "Aprobada automáticamente: el espacio no requiere aprobación."
-        )
-        events = Notification.objects.filter(service_request=service_request)
-        assert list(events.values_list("event_type", flat=True)) == [EventType.REQUEST_APPROVED]
-
-    def test_approved_at_once_still_holds_its_time(self, auth_client, space, payload):
-        space.requires_approval = False
-        space.save()
-        assert auth_client.post(reservation_url(), payload, format="json").status_code == 201
-
-        response = auth_client.post(reservation_url(), payload, format="json")
-
-        assert response.status_code == 409
-        assert response.json()["error_code"] == "SCHEDULE_CONFLICT"
-
-    def test_conflict_saves_nothing_even_without_approval(self, auth_client, space, payload):
-        space.requires_approval = False
-        space.save()
-        payload["estimated_attendees"] = 15
-
-        response = auth_client.post(reservation_url(), payload, format="json")
-
-        assert response.status_code == 400
-        assert not ServiceRequest.objects.exists()
-        assert not Notification.objects.exists()
-
-
-class TestCA2:
-    def test_capacity_exceeded_returns_400(self, auth_client, space, payload):
-        payload["estimated_attendees"] = 15
-        response = auth_client.post(reservation_url(), payload, format="json")
-        assert response.status_code == 400
-        assert response.json().get("error_code") == "CAPACITY_EXCEEDED"
+        assert response.json()["status"] == RequestStatus.PENDING
 
 
 class TestCA3:

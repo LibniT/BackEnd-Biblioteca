@@ -12,7 +12,7 @@ from apps.notifications.models import EventType, Notification
 from apps.statistics.models import StatisticalRecord
 from apps.tablets import selectors
 
-from .conftest import EIGHT, NEXT_MONDAY, TEN, client_for, make_loan, make_tablet, make_user
+from .conftest import EIGHT, LOAN_DAY, TEN, client_for, make_loan, make_tablet, make_user
 
 pytestmark = pytest.mark.django_db
 
@@ -62,13 +62,13 @@ class TestRequesterCancels:
 
     def test_the_tablet_is_free_again(self, student, tablet):
         loan = make_loan(tablet, student)
-        start = datetime.datetime.combine(NEXT_MONDAY, EIGHT)
-        end = datetime.datetime.combine(NEXT_MONDAY, TEN)
-        assert not selectors.available_tablets(start, end).exists()
+        start = datetime.datetime.combine(LOAN_DAY, EIGHT)
+        end = datetime.datetime.combine(LOAN_DAY, TEN)
+        assert selectors.free_count(start, end) == 0
 
         client_for(student).post(own_url(loan))
 
-        assert list(selectors.available_tablets(start, end)) == [tablet]
+        assert selectors.free_count(start, end) == 1
 
     def test_someone_elses_loan_is_404(self, student, tablet):
         loan = make_loan(tablet, student)

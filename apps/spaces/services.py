@@ -7,13 +7,17 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from apps.core.models import RequestStatus, RequestType, ServiceRequest
+from apps.core.models import RequestStatus, RequestType, ServiceRequest, UserType
 from apps.core.services import change_status, close_each, note_change, open_request
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
 from apps.spaces.availability import ACTIVE_REQUEST_STATUSES, _merge, get_availability
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation, SpaceStatus
 from apps.spaces.selectors import affected_reservations
+from apps.system_config.business_days import cancel_error, notice_error
+
+# Who can request a space (answer 1.3): coordinators, directors and deans are one of these.
+RESERVING_USER_TYPES = (UserType.TEACHER, UserType.ADMINISTRATIVE)
 
 
 def find_conflicts(space, start_dt, end_dt, exclude_id=None):
@@ -78,12 +82,12 @@ def validate_reservation(
     date: datetime.date,
     start_time: datetime.time,
     end_time: datetime.time,
-    estimated_attendees: int,
     exclude_id: int | None = None,
 ) -> dict:
     """
-    Valida la capacidad y la disponibilidad de un espacio para una fecha y hora dadas.
-    Si hay conflicto de capacidad o de horario, retorna los detalles y hasta 3 alternativas.
+    Valida la disponibilidad de un espacio para una fecha y hora dadas. Si hay conflicto de
+    horario, retorna los detalles y hasta 3 alternativas. La capacidad es solo una
+    referencia: no limita la reserva (tabla 2.3; si hace falta, se agregan sillas).
     """
     if space.status != SpaceStatus.ACTIVE:
         return {
@@ -105,17 +109,7 @@ def validate_reservation(
             "error_code": "OUT_OF_SCHEDULE",
             "message": "El espacio no está disponible en esa fecha.",
         }
-    # 1. Validar capacidad de asistentes
-    if estimated_attendees > space.capacity:
-        return {
-            "valid": False,
-            "error_code": "CAPACITY_EXCEEDED",
-            "message": (
-                f"El número de asistentes ({estimated_attendees}) "
-                f"excede la capacidad máxima del espacio ({space.capacity})."
-            ),
-        }
-    # 2. Detectar conflictos con reservas existentes
+    # 1. Detectar conflictos con reservas existentes
     start_dt = datetime.datetime.combine(date, start_time)
     end_dt = datetime.datetime.combine(date, end_time)
     conflict_data = find_conflicts(space, start_dt, end_dt, exclude_id=exclude_id)
@@ -148,7 +142,7 @@ def validate_reservation(
             "alternative_slots": alternative_slots,
         }
 
-    # 3. The request must fit the opening hours. Pieces of any state count: conflicts were
+    # 2. The request must fit the opening hours. Pieces of any state count: conflicts were
     # checked above, and the excluded reservation still shows as "reserved" here.
     open_ranges = _merge((slot.start, slot.end) for slot in day_availability.slots)
     if not any(start <= start_time and end_time <= end for start, end in open_ranges):
@@ -161,9 +155,6 @@ def validate_reservation(
     return {
         "valid": True,
     }
-
-
-AUTO_APPROVED_REASON = "Aprobada automáticamente: el espacio no requiere aprobación."
 
 
 def _lock_spaces(*spaces: Space) -> dict[int, Space]:
@@ -195,42 +186,46 @@ def create_space_reservation(
     additional_requirements: str = "",
     created_by=None,
 ) -> dict:
-    """Crea una nueva reserva de espacio y valida capacidad y disponibilidad.
+    """Crea una nueva reserva de espacio y valida quién la pide y la disponibilidad.
 
     `created_by` es el personal que la registra en nombre de `user` (HU-19); sin él,
-    la crea el propio usuario (HU-18).
+    la crea el propio usuario (HU-18) y debe respetar la anticipación mínima.
 
-    La reserva queda Pendiente si el espacio requiere aprobación; si no, queda Aprobada
-    de una vez y se notifica con REQUEST_APPROVED en lugar de REQUEST_CREATED (CU-18,
-    postcondición: "pendiente o confirmada según la regla del espacio").
+    Los estudiantes no reservan espacios (respuesta 1.3). La reserva siempre queda
+    Pendiente: la aprueba el gestor de espacios (decisión 3).
 
     El espacio queda bloqueado hasta el final de la transacción: dos solicitudes
     simultáneas para la misma franja no pueden quedar ambas registradas.
     """
+    if user.user_type not in RESERVING_USER_TYPES:
+        return {
+            "valid": False,
+            "error_code": "USER_TYPE_NOT_ALLOWED",
+            "message": "Los espacios los reservan docentes y administrativos, no estudiantes.",
+        }
+    # Before the conflicts, which matter less; a past date keeps its own PAST_DATE error.
+    if created_by is None and date >= timezone.localdate() and (message := notice_error(date)):
+        return {"valid": False, "error_code": "TOO_SOON", "message": message}
     space = _lock_spaces(space)[space.pk]
     validation = validate_reservation(
         space=space,
         date=date,
         start_time=start_time,
         end_time=end_time,
-        estimated_attendees=estimated_attendees,
         exclude_id=exclude_id,
     )
     if not validation["valid"]:
         return validation
 
-    initial_status = RequestStatus.PENDING if space.requires_approval else RequestStatus.APPROVED
     reason = (
         "Solicitud creada por el personal en nombre del usuario."
         if created_by
         else "Solicitud creada por el usuario."
     )
-    if initial_status == RequestStatus.APPROVED:
-        reason += " " + AUTO_APPROVED_REASON
     service_request = open_request(
         requester=user,
         request_type=RequestType.SPACE_RESERVATION,
-        status=initial_status,
+        status=RequestStatus.PENDING,
         actor=created_by or user,
         reason=reason,
         created_by=created_by,
@@ -246,11 +241,7 @@ def create_space_reservation(
         service_request=service_request,
     )
     notify(
-        (
-            EventType.REQUEST_APPROVED
-            if initial_status == RequestStatus.APPROVED
-            else EventType.REQUEST_CREATED
-        ),
+        EventType.REQUEST_CREATED,
         user,
         _reservation_context(reservation, attendees=estimated_attendees),
         service_request,
@@ -342,13 +333,19 @@ def cancel_reservation(
 
 
 def cancel_own_reservation(reservation: SpaceReservation, user, reason: str = ""):
-    """The requester cancels their own pending or approved reservation before it starts.
+    """The requester cancels their own pending reservation before it starts, or an
+    approved one until the deadline (`cancel-min-hours`, table 2.5).
 
     The caller already checked that `user` is the requester (404 otherwise). The reason
     is optional; the rest (lock, history, statistics, e-mail) is cancel_reservation().
     """
     if datetime.datetime.combine(reservation.date, reservation.start_time) <= _local_now():
         raise ValidationError({"detail": [ALREADY_STARTED_MESSAGE]})
+    start = timezone.make_aware(datetime.datetime.combine(reservation.date, reservation.start_time))
+    # A pending request can always be withdrawn; the deadline binds approved bookings.
+    approved = reservation.service_request.status == RequestStatus.APPROVED
+    if approved and (message := cancel_error(start)):
+        raise ValidationError({"detail": [message]})
     return cancel_reservation(
         reservation,
         user,
@@ -382,8 +379,8 @@ MODIFIABLE_FIELDS = (
     "estimated_attendees",
     "additional_requirements",
 )
-# Changing any of these can create a conflict or exceed the capacity.
-SCHEDULING_FIELDS = ("space", "date", "start_time", "end_time", "estimated_attendees")
+# Changing any of these can create a conflict (the capacity does not limit).
+SCHEDULING_FIELDS = ("space", "date", "start_time", "end_time")
 
 
 def _lock_request(reservation: SpaceReservation) -> ServiceRequest:
@@ -429,7 +426,6 @@ def approve_reservation(reservation: SpaceReservation, actor, reason: str = "") 
             date=reservation.date,
             start_time=reservation.start_time,
             end_time=reservation.end_time,
-            estimated_attendees=reservation.estimated_attendees,
             exclude_id=reservation.pk,
         )
         if not validation["valid"]:
@@ -508,7 +504,7 @@ def modify_space_reservation(
     """Change the date, hours, space, purpose or attendees of a reservation (HU-19).
 
     `changes` holds only the fields to change (keys of MODIFIABLE_FIELDS). When the
-    space, date, hours or attendees change, capacity and conflicts are checked with
+    space, date or hours change, availability and conflicts are checked with
     validate_reservation(exclude_id=reservation.pk), so the reservation never
     conflicts with itself. The status is kept; the history records the change
     (previous = new = current status) and the requester gets REQUEST_MODIFIED.
@@ -552,9 +548,6 @@ def modify_space_reservation(
                 date=changes.get("date", reservation.date),
                 start_time=changes.get("start_time", reservation.start_time),
                 end_time=changes.get("end_time", reservation.end_time),
-                estimated_attendees=changes.get(
-                    "estimated_attendees", reservation.estimated_attendees
-                ),
                 exclude_id=reservation.pk,
             )
             if not validation["valid"]:

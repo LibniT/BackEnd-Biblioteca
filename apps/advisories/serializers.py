@@ -1,54 +1,35 @@
 """Serializers of the advisories module (RF-13, RF-14, RF-15)."""
 
-from django.db import transaction
-from rest_framework import serializers
-from rest_framework.validators import UniqueValidator
+import datetime
 
-from apps.core.models import DayOfWeek, RequestStatus, User
+from django.db.models import Q
+from rest_framework import serializers
+
+from apps.core.models import Modality, RequestStatus, User, UserType
+from apps.core.rbac import FACILITATOR_ROLE_CODE
+from apps.core.serializers import (
+    MOBILE_PATTERN,
+    PHONE_MESSAGE,
+    SEMESTER_PATTERN,
+    HistoryEntrySerializer,
+)
+from apps.system_config.business_days import notice_error
 
 from . import services
-from .models import (
-    AdvisoryAppointment,
-    AdvisorySchedule,
-    AdvisoryScheduleDay,
-    AdvisoryScheduleException,
-    AdvisorySlot,
-    AdvisoryTopic,
-    ExceptionType,
-)
+from .models import AdvisoryAppointment, AdvisoryTopic, EducationLevel
 
-END_TIME_MESSAGE = "La hora de fin debe ser posterior a la hora de inicio."
-END_DATE_MESSAGE = "El fin de vigencia no puede ser anterior al inicio."
-DURATION_MESSAGE = "La duración de la franja no cabe en el horario de la jornada."
-DAYS_MESSAGE = "Elige al menos un día de la semana."
-EXCEPTION_DATE_MESSAGE = "La fecha debe estar dentro de la vigencia de la jornada."
-FULL_DAY_TIMES_MESSAGE = "Una excepción de día completo no lleva horas."
-PARTIAL_TIMES_MESSAGE = "Una excepción por franja necesita hora de inicio y de fin."
+MANAGE_ADVISORIES = "advisories.manage_advisories"
+STUDENT_DATA_MESSAGE = "Obligatorio para estudiantes."
+TERMS_MESSAGE = "Debes aceptar los términos y el tratamiento de datos."
+MEMBERS_MESSAGE = "Escribe el nombre de cada uno de los otros {count} integrante(s)."
+FACILITATOR_MESSAGE = "El facilitador debe ser un usuario activo con el rol Facilitador."
+DATE_ERRORS = {"invalid": "La fecha no es válida. Usa el formato AAAA-MM-DD."}
+# Answer 1.1: an advisory is in person or virtual (no hybrid). Named in SPECTACULAR_SETTINGS.
+ADVISORY_MODALITIES = [(Modality.IN_PERSON, "Presencial"), (Modality.VIRTUAL, "Virtual")]
+TIME_ERRORS = {"invalid": "La hora no es válida. Usa el formato HH:MM."}
 
 
-class AppointmentToReviewSerializer(serializers.Serializer):
-    """A booked appointment left outside the schedule by a change (HU-13, CA3)."""
-
-    id = serializers.IntegerField()
-    request_id = serializers.IntegerField(source="service_request_id")
-    date = serializers.DateField(source="slot.date")
-    start_time = serializers.TimeField(source="slot.start_time")
-    requester = serializers.CharField(source="service_request.requester.get_full_name")
-    requester_email = serializers.EmailField(source="service_request.requester.email")
-
-
-def _appointments_to_review(obj) -> list:
-    """Booked appointments in the slots generate_slots() left untouched (set by the view)."""
-    slots = getattr(obj, "slots_to_review", [])
-    if not slots:
-        return []
-    appointments = AdvisoryAppointment.objects.filter(
-        slot__in=slots, service_request__status=RequestStatus.APPROVED
-    ).select_related("slot", "service_request__requester")
-    return AppointmentToReviewSerializer(appointments, many=True).data
-
-
-# --- Configuration (HU-13) ---------------------------------------------------------------
+# --- Topics (HU-13) ------------------------------------------------------------------------
 
 
 class AdvisoryTopicSerializer(serializers.ModelSerializer):
@@ -56,183 +37,6 @@ class AdvisoryTopicSerializer(serializers.ModelSerializer):
         model = AdvisoryTopic
         fields = ["id", "name", "description", "is_active", "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
-        extra_kwargs = {
-            "name": {
-                "validators": [
-                    UniqueValidator(
-                        queryset=AdvisoryTopic.objects.all(),
-                        lookup="iexact",
-                        message="Ya existe un tema con este nombre.",
-                    )
-                ],
-                "error_messages": {
-                    "required": "El nombre del tema es obligatorio.",
-                    "blank": "El nombre del tema no puede estar vacío.",
-                },
-            }
-        }
-
-
-class AdvisoryScheduleSerializer(serializers.ModelSerializer):
-    """A recurring schedule; saving a valid one generates its slots (HU-13, CA1)."""
-
-    topic = serializers.PrimaryKeyRelatedField(queryset=AdvisoryTopic.objects.all())
-    facilitator = serializers.PrimaryKeyRelatedField(queryset=User.objects.filter(is_active=True))
-    topic_name = serializers.CharField(source="topic.name", read_only=True)
-    facilitator_name = serializers.CharField(source="facilitator.get_full_name", read_only=True)
-    days = serializers.ListField(
-        child=serializers.ChoiceField(choices=DayOfWeek.choices),
-        allow_empty=False,
-        write_only=True,  # read back in to_representation(): the model has a related table
-        help_text="Días de la semana: 0 = lunes … 6 = domingo.",
-        error_messages={"empty": DAYS_MESSAGE},
-    )
-    appointments_to_review = serializers.SerializerMethodField(
-        help_text="Citas agendadas que quedaron fuera de la jornada tras el cambio."
-    )
-
-    class Meta:
-        model = AdvisorySchedule
-        fields = [
-            "id",
-            "topic",
-            "topic_name",
-            "facilitator",
-            "facilitator_name",
-            "days",
-            "start_date",
-            "end_date",
-            "start_time",
-            "end_time",
-            "slot_duration",
-            "capacity",
-            "modality",
-            "is_active",
-            "appointments_to_review",
-            "created_at",
-            "updated_at",
-        ]
-        read_only_fields = ["id", "created_at", "updated_at"]
-        extra_kwargs = {
-            "slot_duration": {"min_value": 5},
-            "capacity": {"min_value": 1},
-        }
-
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        data["days"] = sorted(day.day_of_week for day in instance.days.all())
-        return data
-
-    def get_appointments_to_review(self, obj) -> list[dict]:
-        return _appointments_to_review(obj)
-
-    def validate(self, attrs):
-        instance = self.instance
-        values = {
-            field: attrs.get(field, getattr(instance, field, None))
-            for field in (
-                "topic",
-                "facilitator",
-                "start_date",
-                "end_date",
-                "start_time",
-                "end_time",
-                "slot_duration",
-                "capacity",
-                "modality",
-                "is_active",
-            )
-        }
-        if values["is_active"] is None:
-            values["is_active"] = True
-        if values["end_date"] < values["start_date"]:
-            raise serializers.ValidationError({"end_date": [END_DATE_MESSAGE]})
-        if values["end_time"] <= values["start_time"]:
-            raise serializers.ValidationError({"end_time": [END_TIME_MESSAGE]})
-        minutes = (values["end_time"].hour * 60 + values["end_time"].minute) - (
-            values["start_time"].hour * 60 + values["start_time"].minute
-        )
-        if values["slot_duration"] > minutes:
-            raise serializers.ValidationError({"slot_duration": [DURATION_MESSAGE]})
-        days = attrs.get("days")
-        if days is None:
-            days = list(instance.days.values_list("day_of_week", flat=True))
-        candidate = AdvisorySchedule(pk=getattr(instance, "pk", None), **values)
-        services.validate_session_overlap(candidate, set(days))  # HU-13, CA2
-        return attrs
-
-    @transaction.atomic
-    def create(self, validated_data):
-        days = set(validated_data.pop("days"))
-        schedule = AdvisorySchedule.objects.create(**validated_data)
-        AdvisoryScheduleDay.objects.bulk_create(
-            AdvisoryScheduleDay(schedule=schedule, day_of_week=day) for day in days
-        )
-        schedule.slots_to_review = services.generate_slots(schedule)
-        return schedule
-
-    @transaction.atomic
-    def update(self, instance, validated_data):
-        days = validated_data.pop("days", None)
-        schedule = super().update(instance, validated_data)
-        if days is not None:
-            schedule.days.exclude(day_of_week__in=days).delete()
-            existing = set(schedule.days.values_list("day_of_week", flat=True))
-            AdvisoryScheduleDay.objects.bulk_create(
-                AdvisoryScheduleDay(schedule=schedule, day_of_week=day)
-                for day in set(days) - existing
-            )
-        schedule.slots_to_review = services.generate_slots(schedule)
-        return schedule
-
-
-class AdvisoryExceptionSerializer(serializers.ModelSerializer):
-    """A date (or part of it) without advisories; its free slots stop being offered and
-    the booked ones are listed for review (HU-13, CA3)."""
-
-    appointments_to_review = serializers.SerializerMethodField(
-        help_text="Citas agendadas en las franjas excluidas: hay que avisarles o reprogramarlas."
-    )
-
-    class Meta:
-        model = AdvisoryScheduleException
-        fields = [
-            "id",
-            "date",
-            "exception_type",
-            "start_time",
-            "end_time",
-            "reason",
-            "appointments_to_review",
-            "created_at",
-        ]
-        read_only_fields = ["id", "created_at"]
-
-    def get_appointments_to_review(self, obj) -> list[dict]:
-        return _appointments_to_review(obj)
-
-    def validate(self, attrs):
-        schedule = self.context["schedule"]
-        instance = self.instance
-        date = attrs.get("date", getattr(instance, "date", None))
-        kind = attrs.get(
-            "exception_type", getattr(instance, "exception_type", ExceptionType.FULL_DAY)
-        )
-        start = attrs.get("start_time", getattr(instance, "start_time", None))
-        end = attrs.get("end_time", getattr(instance, "end_time", None))
-        if not schedule.start_date <= date <= schedule.end_date:
-            raise serializers.ValidationError({"date": [EXCEPTION_DATE_MESSAGE]})
-        if kind == ExceptionType.FULL_DAY and (start or end):
-            raise serializers.ValidationError({"start_time": [FULL_DAY_TIMES_MESSAGE]})
-        if kind == ExceptionType.PARTIAL:
-            if not (start and end):
-                raise serializers.ValidationError({"start_time": [PARTIAL_TIMES_MESSAGE]})
-            if end <= start:
-                raise serializers.ValidationError({"end_time": [END_TIME_MESSAGE]})
-        return attrs
-
-
-# --- Booking (HU-14) ---------------------------------------------------------------------
 
 
 class PublicTopicSerializer(serializers.ModelSerializer):
@@ -241,62 +45,141 @@ class PublicTopicSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "description"]
 
 
-class AvailableSlotSerializer(serializers.ModelSerializer):
-    facilitator = serializers.CharField(source="schedule.facilitator.get_full_name")
-    modality = serializers.CharField(source="schedule.modality")
-    free = serializers.IntegerField(help_text="Cupos libres.")
+# --- Requests (HU-14) ------------------------------------------------------------------------
+
+
+def _date_error(day: datetime.date, time: datetime.time) -> str | None:
+    """Notice (table 2.5), business day, opening hours and academic period (answer 1.1)."""
+    if message := notice_error(day):
+        return message
+    end = datetime.datetime.combine(day, time) + datetime.timedelta(
+        minutes=services.duration_minutes()
+    )
+    return services.calendar_error(day, time, end.time() if end.date() == day else time.max)
+
+
+class DesiredDateMixin:
+    def validate_desired_date_and_time(self, attrs):
+        day = attrs.get("desired_date")
+        time = attrs.get("desired_time")
+        if day and time and (message := _date_error(day, time)):
+            raise serializers.ValidationError({"desired_date": [message]})
+
+
+class AppointmentRequestSerializer(DesiredDateMixin, serializers.ModelSerializer):
+    """The advisory form (answer 1.1, question 5). The requester's name and e-mail come
+    from the account; program and semester default to the profile."""
+
+    topic = serializers.PrimaryKeyRelatedField(
+        queryset=AdvisoryTopic.objects.filter(is_active=True),
+        error_messages={"does_not_exist": "El tema no existe o no está disponible."},
+    )
+    modality = serializers.ChoiceField(choices=ADVISORY_MODALITIES)
+    group_size = serializers.IntegerField(
+        min_value=1, help_text="Cantidad de personas, incluido quien solicita."
+    )
+    members = serializers.ListField(
+        child=serializers.CharField(max_length=150),
+        required=False,
+        default=list,
+        help_text="Nombres completos de los demás integrantes (group_size - 1).",
+    )
+    accept_terms = serializers.BooleanField(
+        write_only=True, help_text="Debe ser true: acepta los términos y el tratamiento de datos."
+    )
 
     class Meta:
-        model = AdvisorySlot
-        fields = ["id", "date", "start_time", "end_time", "facilitator", "modality", "free"]
+        model = AdvisoryAppointment
+        fields = [
+            "topic",
+            "modality",
+            "need_description",
+            "desired_date",
+            "desired_time",
+            "education_level",
+            "faculty",
+            "program",
+            "semester",
+            "subject",
+            "group_size",
+            "members",
+            "contact_phone",
+            "accept_terms",
+        ]
+        extra_kwargs = {
+            "need_description": {"allow_blank": False, "max_length": 2000},
+            "desired_date": {"error_messages": DATE_ERRORS},
+            "desired_time": {"error_messages": TIME_ERRORS},
+            "education_level": {"choices": EducationLevel.choices},
+        }
+
+    def validate_accept_terms(self, value):
+        if value is not True:
+            raise serializers.ValidationError(TERMS_MESSAGE)
+        return value
+
+    def validate_group_size(self, value):
+        maximum = services.max_group_size()
+        if value > maximum:
+            raise serializers.ValidationError(
+                f"Una asesoría es para máximo {maximum} personas; para grupos más grandes "
+                "solicita una capacitación."
+            )
+        return value
+
+    def validate_contact_phone(self, value):
+        digits = value.replace(" ", "").replace("-", "").removeprefix("+57")
+        if value and not MOBILE_PATTERN.match(digits):
+            raise serializers.ValidationError(PHONE_MESSAGE)
+        return digits
+
+    def validate_semester(self, value):
+        if value and not SEMESTER_PATTERN.match(value):
+            raise serializers.ValidationError(
+                "El semestre debe ser un número (p. ej. 5) o un periodo académico (p. ej. 2026-1)."
+            )
+        return value
+
+    def validate(self, attrs):
+        attrs.pop("accept_terms")
+        user = self.context["request"].user
+        attrs["program"] = attrs.get("program") or user.program
+        attrs["semester"] = attrs.get("semester") or user.semester
+        if user.user_type == UserType.STUDENT:
+            missing = {f: [STUDENT_DATA_MESSAGE] for f in ("program", "semester") if not attrs[f]}
+            if missing:
+                raise serializers.ValidationError(missing)
+        members = [name.strip().upper() for name in attrs.get("members", []) if name.strip()]
+        if len(members) != attrs["group_size"] - 1:
+            count = attrs["group_size"] - 1
+            raise serializers.ValidationError({"members": [MEMBERS_MESSAGE.format(count=count)]})
+        attrs["members"] = members
+        self.validate_desired_date_and_time(attrs)
+        return attrs
 
 
-class SlotQuerySerializer(serializers.Serializer):
-    # "from" is a Python keyword: declared through the class namespace.
-    locals()["from"] = serializers.DateField(required=False)
-    to = serializers.DateField(required=False)
+class RescheduleSerializer(DesiredDateMixin, serializers.Serializer):
+    desired_date = serializers.DateField(error_messages=DATE_ERRORS)
+    desired_time = serializers.TimeField(error_messages=TIME_ERRORS)
 
-
-class TopicSuggestionSerializer(serializers.Serializer):
-    id = serializers.IntegerField()
-    name = serializers.CharField()
-    next_date = serializers.DateField()
-
-
-class SlotSuggestionsSerializer(serializers.Serializer):
-    next_date = serializers.DateField(
-        allow_null=True, help_text="Próxima fecha con cupo de este tema después del rango."
-    )
-    other_topics = TopicSuggestionSerializer(many=True)
-
-
-class SlotListResponseSerializer(serializers.Serializer):
-    """Shape of GET /advisories/topics/<id>/slots/ (documentation only)."""
-
-    topic = PublicTopicSerializer()
-    start = serializers.DateField()
-    end = serializers.DateField()
-    slots = AvailableSlotSerializer(many=True)
-    message = serializers.CharField(allow_null=True)
-    suggestions = SlotSuggestionsSerializer(allow_null=True)
+    def validate(self, attrs):
+        self.validate_desired_date_and_time(attrs)
+        return attrs
 
 
 class AppointmentSerializer(serializers.ModelSerializer):
-    """An appointment as its requester sees it."""
+    """A request as its requester sees it."""
 
     request_id = serializers.IntegerField(source="service_request_id", read_only=True)
     status = serializers.CharField(source="service_request.status", read_only=True)
     status_display = serializers.CharField(
         source="service_request.get_status_display", read_only=True
     )
-    topic = serializers.CharField(source="slot.schedule.topic.name", read_only=True)
-    facilitator = serializers.CharField(
-        source="slot.schedule.facilitator.get_full_name", read_only=True
-    )
-    date = serializers.DateField(source="slot.date", read_only=True)
-    start_time = serializers.TimeField(source="slot.start_time", read_only=True)
-    end_time = serializers.TimeField(source="slot.end_time", read_only=True)
-    modality = serializers.CharField(source="slot.schedule.modality", read_only=True)
+    topic = serializers.CharField(source="topic.name", read_only=True)
+    topic_id = serializers.IntegerField(read_only=True)
+    facilitator = serializers.SerializerMethodField()
+    attended = serializers.BooleanField(read_only=True, allow_null=True)
+    quality_rating = serializers.IntegerField(read_only=True, allow_null=True)
 
     class Meta:
         model = AdvisoryAppointment
@@ -305,40 +188,114 @@ class AppointmentSerializer(serializers.ModelSerializer):
             "request_id",
             "status",
             "status_display",
-            "slot",
+            "topic_id",
             "topic",
-            "facilitator",
-            "date",
-            "start_time",
-            "end_time",
             "modality",
             "need_description",
+            "desired_date",
+            "desired_time",
+            "scheduled_date",
+            "start_time",
+            "end_time",
+            "facilitator",
+            "virtual_link",
+            "education_level",
+            "faculty",
+            "program",
+            "semester",
+            "subject",
+            "group_size",
+            "members",
+            "contact_phone",
             "rescheduled_from",
             "cancelled_at",
             "created_at",
+            "attended",
+            "quality_rating",
+            "quality_comment",
         ]
         read_only_fields = fields
 
-
-class BookAppointmentSerializer(serializers.Serializer):
-    slot = serializers.PrimaryKeyRelatedField(
-        queryset=AdvisorySlot.objects.all(),
-        error_messages={"does_not_exist": "La franja no existe."},
-    )
-    need_description = serializers.CharField(
-        max_length=2000,
-        error_messages={
-            "required": "Describe tu necesidad de atención.",
-            "blank": "Describe tu necesidad de atención.",
-        },
-    )
+    def get_facilitator(self, appointment) -> str | None:
+        return appointment.facilitator.get_full_name() if appointment.facilitator else None
 
 
-class RescheduleSerializer(serializers.Serializer):
-    slot = serializers.PrimaryKeyRelatedField(
-        queryset=AdvisorySlot.objects.all(),
-        error_messages={"does_not_exist": "La franja no existe."},
+class OptionalReasonSerializer(serializers.Serializer):
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=1000)
+
+
+class AdvisoryReasonSerializer(serializers.Serializer):
+    reason = serializers.CharField(
+        max_length=1000,
+        error_messages={"required": "Indica el motivo.", "blank": "Indica el motivo."},
     )
+
+
+# --- Librarian's inbox ---------------------------------------------------------------------
+
+
+class AdvisoryRequesterSerializer(serializers.Serializer):
+    name = serializers.CharField(source="get_full_name")
+    email = serializers.EmailField()
+    user_type = serializers.CharField()
+    user_type_display = serializers.CharField(source="get_user_type_display")
+    phone = serializers.CharField()
+
+
+class ManageAppointmentSerializer(AppointmentSerializer):
+    requester = AdvisoryRequesterSerializer(source="service_request.requester", read_only=True)
+    result = serializers.CharField(read_only=True)
+
+    class Meta(AppointmentSerializer.Meta):
+        fields = [*AppointmentSerializer.Meta.fields, "requester", "result"]
+        read_only_fields = fields
+
+
+class ManageAppointmentDetailSerializer(ManageAppointmentSerializer):
+    history = HistoryEntrySerializer(source="service_request.history", many=True, read_only=True)
+
+    class Meta(ManageAppointmentSerializer.Meta):
+        fields = [*ManageAppointmentSerializer.Meta.fields, "history"]
+        read_only_fields = fields
+
+
+class InboxQuerySerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=RequestStatus.choices, required=False)
+    topic = serializers.IntegerField(required=False)
+    # "from" is a Python keyword: declared through the class namespace.
+    locals()["from"] = serializers.DateField(required=False, error_messages=DATE_ERRORS)
+    to = serializers.DateField(required=False, error_messages=DATE_ERRORS)
+    search = serializers.CharField(required=False, allow_blank=True)
+
+
+def _facilitators():
+    return User.objects.filter(is_active=True).filter(
+        Q(user_roles__role__code=FACILITATOR_ROLE_CODE, user_roles__role__is_active=True)
+        | Q(
+            user_roles__role__is_active=True,
+            user_roles__role__role_permissions__permission__code=MANAGE_ADVISORIES,
+        )
+    )
+
+
+class ApproveSerializer(serializers.Serializer):
+    scheduled_date = serializers.DateField(error_messages=DATE_ERRORS)
+    start_time = serializers.TimeField(error_messages=TIME_ERRORS)
+    end_time = serializers.TimeField(
+        required=False,
+        error_messages=TIME_ERRORS,
+        help_text="Sin ella, dura lo que fija `advisory-duration-minutes` (por defecto 60).",
+    )
+    facilitator = serializers.PrimaryKeyRelatedField(
+        queryset=_facilitators().distinct(),
+        required=False,
+        help_text="Quién la atiende; por defecto, quien aprueba.",
+        error_messages={"does_not_exist": FACILITATOR_MESSAGE},
+    )
+    virtual_link = serializers.URLField(
+        required=False, allow_blank=True, max_length=500, help_text="Obligatorio si es virtual."
+    )
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=1000)
 
 
 # --- Facilitator agenda (HU-15) ----------------------------------------------------------
@@ -350,25 +307,31 @@ class AgendaQuerySerializer(serializers.Serializer):
         default="day",
         error_messages={"invalid_choice": "Vista no válida. Usa day o week."},
     )
-    date = serializers.DateField(
-        required=False,
-        error_messages={"invalid": "La fecha no es válida. Usa el formato AAAA-MM-DD."},
-    )
+    date = serializers.DateField(required=False, error_messages=DATE_ERRORS)
 
 
 class AgendaAppointmentSerializer(serializers.ModelSerializer):
     """One appointment of the facilitator's agenda (HU-15, CA1)."""
 
     status = serializers.CharField(source="service_request.status")
-    topic = serializers.CharField(source="slot.schedule.topic.name")
-    date = serializers.DateField(source="slot.date")
-    start_time = serializers.TimeField(source="slot.start_time")
-    end_time = serializers.TimeField(source="slot.end_time")
+    topic = serializers.CharField(source="topic.name")
+    date = serializers.DateField(source="scheduled_date")
     requester = serializers.CharField(source="service_request.requester.get_full_name")
 
     class Meta:
         model = AdvisoryAppointment
-        fields = ["id", "status", "topic", "date", "start_time", "end_time", "requester"]
+        fields = [
+            "id",
+            "status",
+            "topic",
+            "date",
+            "start_time",
+            "end_time",
+            "modality",
+            "virtual_link",
+            "requester",
+            "group_size",
+        ]
 
 
 class AgendaResponseSerializer(serializers.Serializer):
@@ -384,17 +347,19 @@ class AppointmentDetailSerializer(AgendaAppointmentSerializer):
     """The appointment with its requester's data and need (HU-15, CA2)."""
 
     requester_email = serializers.EmailField(source="service_request.requester.email")
-    requester_program = serializers.CharField(source="service_request.requester.program")
-    modality = serializers.CharField(source="slot.schedule.modality")
 
     class Meta(AgendaAppointmentSerializer.Meta):
         fields = [
             *AgendaAppointmentSerializer.Meta.fields,
-            "modality",
             "requester_email",
-            "requester_program",
+            "program",
+            "semester",
+            "subject",
+            "members",
             "need_description",
             "attended",
+            "quality_rating",
+            "quality_comment",
             "result",
         ]
 
@@ -405,3 +370,13 @@ class RecordAppointmentSerializer(serializers.Serializer):
         error_messages={"required": "Indica si la persona asistió."},
     )
     result = serializers.CharField(required=False, allow_blank=True, max_length=4000)
+
+
+class RateAppointmentSerializer(serializers.Serializer):
+    quality_rating = serializers.IntegerField(
+        min_value=1,
+        max_value=5,
+        help_text="Calificación de la calidad de la asesoría, de 1 a 5.",
+        error_messages={"required": "Califica la asesoría de 1 a 5."},
+    )
+    comment = serializers.CharField(required=False, allow_blank=True, max_length=1000)

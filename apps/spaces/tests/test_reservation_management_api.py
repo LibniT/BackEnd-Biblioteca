@@ -6,6 +6,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.core.models import (
@@ -23,6 +24,7 @@ from apps.notifications.models import EventType, Notification
 from apps.spaces.models import Space, SpaceBlock, SpaceReservation, SpaceSchedule, SpaceStatus
 from apps.spaces.services import create_space_reservation
 from apps.spaces.views import MANAGE_RESERVATIONS
+from apps.system_config.business_days import next_business_day
 from apps.system_config.models import Holiday
 
 pytestmark = pytest.mark.django_db
@@ -42,7 +44,8 @@ def action_url(reservation, action):
 def make_user(email, institutional_id, **extra):
     extra.setdefault("first_name", "Ana")
     extra.setdefault("last_name", "Pérez")
-    extra.setdefault("user_type", UserType.STUDENT)
+    # Students do not reserve spaces (answer 1.3): requesters are teachers by default.
+    extra.setdefault("user_type", UserType.TEACHER)
     return User.objects.create_user(email=email, institutional_id=institutional_id, **extra)
 
 
@@ -73,8 +76,8 @@ def staff():
         last_name="Espacios",
         user_type=UserType.ADMINISTRATIVE,
     )
-    # "Personal de espacios" gets spaces.manage_reservations from migration spaces.0002.
-    UserRole.objects.create(user=user, role=Role.objects.get(name="Personal de espacios"))
+    # "gestor_espacios" gets spaces.manage_reservations from migration spaces.0002.
+    UserRole.objects.create(user=user, role=Role.objects.get(code="gestor_espacios"))
     return user
 
 
@@ -526,17 +529,16 @@ class TestModify:
         assert reservation.start_time == datetime.time(14, 0)
         assert last_history(reservation) is None
 
-    def test_capacity_exceeded_is_400(self, staff_client, student, space, day):
+    def test_more_attendees_than_the_capacity_is_saved(self, staff_client, student, space, day):
         reservation = make_reservation(space, student, day)
 
         response = staff_client.patch(
-            detail_url(reservation), {"estimated_attendees": 11}, format="json"
+            detail_url(reservation), {"estimated_attendees": space.capacity + 10}, format="json"
         )
 
-        assert response.status_code == 400
-        assert response.json()["error_code"] == "CAPACITY_EXCEEDED"
+        assert response.status_code == 200
         reservation.refresh_from_db()
-        assert reservation.estimated_attendees == 5
+        assert reservation.estimated_attendees == space.capacity + 10
 
     @pytest.mark.parametrize(
         ("status", "message"),
@@ -630,27 +632,6 @@ class TestCreateForThirdParty:
         assert history.reason == "Solicitud creada por el personal en nombre del usuario."
         assert notified(reservation, EventType.REQUEST_CREATED).get().user == student
 
-    def test_space_without_approval_is_approved_at_once(
-        self, staff_client, staff, student, space, payload
-    ):
-        space.requires_approval = False
-        space.save()
-
-        response = staff_client.post(LIST_URL, payload, format="json")
-
-        assert response.status_code == 201
-        assert response.json()["status"] == RequestStatus.APPROVED
-        reservation = SpaceReservation.objects.get(pk=response.json()["id"])
-        history = last_history(reservation)
-        assert history.new_status == RequestStatus.APPROVED
-        assert history.changed_by == staff
-        assert history.reason == (
-            "Solicitud creada por el personal en nombre del usuario. "
-            "Aprobada automáticamente: el espacio no requiere aprobación."
-        )
-        assert notified(reservation, EventType.REQUEST_APPROVED).get().user == student
-        assert not notified(reservation, EventType.REQUEST_CREATED).exists()
-
     def test_unknown_email_is_400(self, staff_client, payload):
         payload["requester_email"] = "nadie@unicesar.edu.co"
 
@@ -670,13 +651,28 @@ class TestCreateForThirdParty:
         assert "alternative_slots" in response.json()
         assert SpaceReservation.objects.count() == 1
 
-    def test_capacity_exceeded_is_400(self, staff_client, student, payload):
-        payload["estimated_attendees"] = 11
+    def test_a_student_cannot_be_the_requester(self, staff_client, payload):
+        make_user("est@unicesar.edu.co", "5005", user_type=UserType.STUDENT)
+        payload["requester_email"] = "est@unicesar.edu.co"
 
         response = staff_client.post(LIST_URL, payload, format="json")
 
-        assert response.status_code == 400
-        assert response.json()["error_code"] == "CAPACITY_EXCEEDED"
+        assert response.status_code == 403
+        assert response.json()["error_code"] == "USER_TYPE_NOT_ALLOWED"
+
+    def test_staff_do_not_need_the_minimum_notice(self, staff_client, student, space, payload):
+        soon = next_business_day(timezone.localdate() + datetime.timedelta(days=1))
+        SpaceSchedule.objects.create(
+            space=space,
+            day_of_week=soon.weekday(),
+            start_time=datetime.time(19, 0),
+            end_time=datetime.time(20, 0),
+        )
+        payload.update(date=soon.isoformat(), start_time="19:00", end_time="20:00")
+
+        response = staff_client.post(LIST_URL, payload, format="json")
+
+        assert response.status_code == 201, response.json()
 
     def test_missing_fields_are_400_in_spanish(self, staff_client):
         response = staff_client.post(LIST_URL, {}, format="json")

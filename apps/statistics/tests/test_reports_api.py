@@ -50,7 +50,7 @@ def make_record(**fields):
 
 @pytest.fixture
 def admin():
-    return make_user("admin@unicesar.edu.co", role="Administrador")
+    return make_user("admin@unicesar.edu.co", role="administrador")
 
 
 @pytest.fixture
@@ -76,7 +76,7 @@ class TestAccess:
     def test_anonymous_gets_401(self, url):
         assert APIClient().get(url, PERIOD).status_code == 401
 
-    @pytest.mark.parametrize("role", [None, "Personal autorizado", "Facilitador"])
+    @pytest.mark.parametrize("role", [None, "facilitador", "gestor_espacios"])
     @pytest.mark.parametrize("url", [SUMMARY_URL, EXPORT_URL])
     def test_without_view_reports_gets_403(self, url, role):
         user = make_user(f"u{role or 'x'}@unicesar.edu.co".replace(" ", ""), role=role)
@@ -93,10 +93,32 @@ class TestCA1IndicatorsWithFilters:
         series = dict(zip(body["by_service"]["labels"], body["by_service"]["values"], strict=True))
         assert series == {"Capacitación": 1, "Asesoría": 1, "Reserva de espacio": 1}
         assert body["by_month"] == {"labels": ["2026-10", "2026-11"], "values": [2, 1]}
+        assert body["by_semester"] == {"labels": ["2026-2"], "values": [3]}
         assert "No informado" in body["by_program"]["labels"]
         assert set(body["by_user_type"]["labels"]) == {"Estudiante", "Docente"}
         assert set(body["by_status"]["labels"]) == {"Finalizada", "Cancelada"}
         assert set(body["by_modality"]["labels"]) == {"Presencial", "Virtual"}
+
+    def test_unique_users_department_and_crosses_by_service(self, admin_client, admin):
+        law = "Facultad de Derecho"
+        make_record(user=admin, department=law)
+        make_record(
+            user=admin, department=law, start_datetime=at(DAY + datetime.timedelta(days=20), 9)
+        )
+        make_record(request_type=RequestType.ADVISORY)
+
+        body = admin_client.get(SUMMARY_URL, PERIOD).json()
+
+        assert body["unique_users"] == 1
+        assert body["by_department"] == {"labels": [law, NOT_INFORMED], "values": [2, 1]}
+        assert body["by_service_month"] == {
+            "Asesoría": {"labels": ["2026-10"], "values": [1]},
+            "Capacitación": {"labels": ["2026-10", "2026-11"], "values": [1, 1]},
+        }
+        assert body["by_service_department"] == {
+            "Asesoría": {"labels": [NOT_INFORMED], "values": [1]},
+            "Capacitación": {"labels": [law], "values": [2]},
+        }
 
     @pytest.mark.parametrize(
         ("params", "total"),
@@ -154,6 +176,7 @@ class TestCA1IndicatorsWithFilters:
         body = admin_client.get(SUMMARY_URL, {"from": "2026-12-01"}).json()
 
         assert body["by_month"] == {"labels": ["2026-12", "2027-01"], "values": [1, 1]}
+        assert body["by_semester"] == {"labels": ["2026-2", "2027-1"], "values": [1, 1]}
 
     @pytest.mark.parametrize(
         ("params", "field"),
@@ -175,7 +198,8 @@ class TestCA1IndicatorsWithFilters:
         for _ in range(30):
             make_record()
 
-        with django_assert_max_num_queries(10):
+        # One query per series, whatever the number of records.
+        with django_assert_max_num_queries(12):
             response = admin_client.get(SUMMARY_URL, PERIOD)
 
         assert response.json()["total"] == 30
@@ -243,11 +267,33 @@ class TestCA2Export:
         assert admin.email not in content
         assert admin.institutional_id not in content
 
-    def test_invalid_format_is_400(self, admin_client, records):
+    def test_pdf_has_the_summary(self, admin_client, records):
         response = admin_client.get(EXPORT_URL, {**PERIOD, "format": "pdf"})
 
+        assert response.status_code == 200
+        assert response["Content-Type"] == "application/pdf"
+        assert response["Content-Disposition"].endswith('.pdf"')
+        assert response.content.startswith(b"%PDF-1.4")
+        assert response.content.rstrip().endswith(b"%%EOF")
+        assert b"(Total de usos: 3) Tj" in response.content
+        assert b"(POR SEMESTRE) Tj" in response.content
+        # Accents in WinAnsi, and parentheses escaped.
+        assert "Capacitación".encode("cp1252") in response.content
+
+    def test_pdf_with_many_rows_has_several_pages(self, admin_client):
+        for number in range(80):
+            make_record(program=f"Programa {number} (sede)")
+
+        content = admin_client.get(EXPORT_URL, {**PERIOD, "format": "pdf"}).content
+
+        assert content.count(b"/Type /Page ") >= 2
+        assert rb"(Programa 0 \(sede\): 1) Tj" in content
+
+    def test_invalid_format_is_400(self, admin_client, records):
+        response = admin_client.get(EXPORT_URL, {**PERIOD, "format": "docx"})
+
         assert response.status_code == 400
-        assert response.json() == {"format": ["Formato no válido. Usa xlsx o csv."]}
+        assert response.json() == {"format": ["Formato no válido. Usa xlsx, csv o pdf."]}
 
 
 class TestCA3NoResults:
@@ -258,7 +304,7 @@ class TestCA3NoResults:
         assert body["message"] == "No hay resultados para los filtros seleccionados."
         assert body["by_service"] == {"labels": [], "values": []}
 
-    @pytest.mark.parametrize("file_format", ["xlsx", "csv"])
+    @pytest.mark.parametrize("file_format", ["xlsx", "csv", "pdf"])
     def test_export_without_data_is_404(self, admin_client, file_format):
         response = admin_client.get(EXPORT_URL, {**PERIOD, "format": file_format})
 

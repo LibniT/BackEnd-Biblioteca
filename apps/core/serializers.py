@@ -1,8 +1,13 @@
 import re
 
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
 from rest_framework import serializers
+from rest_framework.validators import UniqueValidator
 
-from .models import Permission, RequestStatus, RequestType, Role, User, UserRole
+from .models import Permission, RequestStatus, RequestType, Role, User, UserRole, UserType
+from .services import accept_privacy_policy, privacy_policy_version
 
 
 class PermissionSerializer(serializers.ModelSerializer):
@@ -18,7 +23,7 @@ class RoleSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Role
-        fields = ["id", "name", "description", "is_active", "permissions"]
+        fields = ["id", "code", "name", "description", "is_active", "permissions"]
 
     def get_permissions(self, role) -> list[str]:
         return sorted(rp.permission.code for rp in role.role_permissions.all())
@@ -27,7 +32,7 @@ class RoleSerializer(serializers.ModelSerializer):
 class RoleBriefSerializer(serializers.ModelSerializer):
     class Meta:
         model = Role
-        fields = ["id", "name"]
+        fields = ["id", "code", "name"]
 
 
 class UserRoleSerializer(serializers.ModelSerializer):
@@ -45,7 +50,7 @@ class UserRoleSerializer(serializers.ModelSerializer):
 
 
 class UserWithRolesSerializer(serializers.ModelSerializer):
-    roles = serializers.SerializerMethodField(help_text="Nombres de los roles del usuario.")
+    roles = serializers.SerializerMethodField(help_text="Códigos de los roles del usuario.")
 
     class Meta:
         model = User
@@ -61,7 +66,7 @@ class UserWithRolesSerializer(serializers.ModelSerializer):
         ]
 
     def get_roles(self, user) -> list[str]:
-        return sorted(ur.role.name for ur in user.user_roles.all())
+        return sorted(ur.role.code for ur in user.user_roles.all())
 
 
 class UserActiveSerializer(serializers.Serializer):
@@ -88,7 +93,9 @@ class AssignRoleSerializer(serializers.Serializer):
 class MyAccessSerializer(serializers.Serializer):
     """What the logged-in user can do. The frontend uses it to show or hide options."""
 
-    roles = serializers.ListField(child=serializers.CharField())
+    roles = serializers.ListField(
+        child=serializers.CharField(), help_text="Códigos de los roles activos."
+    )
     permissions = serializers.ListField(child=serializers.CharField())
     is_superuser = serializers.BooleanField()
 
@@ -113,6 +120,12 @@ class ProfileSerializer(serializers.ModelSerializer):
     """
 
     user_type_display = serializers.CharField(source="get_user_type_display", read_only=True)
+    privacy_acceptance_required = serializers.SerializerMethodField(
+        help_text=(
+            "true si el usuario no ha aceptado la versión vigente de la política de datos: "
+            "el frontend debe mostrarla y enviar POST /api/v1/me/privacy-acceptance/."
+        )
+    )
 
     class Meta:
         model = User
@@ -129,6 +142,9 @@ class ProfileSerializer(serializers.ModelSerializer):
             "semester",
             "phone",
             "is_active",
+            "privacy_accepted_at",
+            "privacy_version",
+            "privacy_acceptance_required",
         ]
         read_only_fields = [
             "id",
@@ -138,7 +154,12 @@ class ProfileSerializer(serializers.ModelSerializer):
             "last_name",
             "user_type",
             "is_active",
+            "privacy_accepted_at",
+            "privacy_version",
         ]
+
+    def get_privacy_acceptance_required(self, user) -> bool:
+        return user.privacy_version != privacy_policy_version()
 
 
 def _text_field_messages(label: str) -> dict:
@@ -192,6 +213,97 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
                 "El semestre debe ser un número (p. ej. 5) o un periodo académico (p. ej. 2026-1)."
             )
         return value
+
+
+# --- Registration -----------------------------------------------------------------------
+
+# shortcut: only the domain is checked, nobody confirms the person owns the address;
+# add an e-mail verification or the University's login once the project gets access.
+INSTITUTIONAL_DOMAIN = "@unicesar.edu.co"
+DOMAIN_MESSAGE = f"Usa tu correo institucional ({INSTITUTIONAL_DOMAIN})."
+EMAIL_TAKEN_MESSAGE = "Ya existe una cuenta con ese correo."
+ID_TAKEN_MESSAGE = "Ya existe una cuenta con esa identificación."
+PRIVACY_REQUIRED_MESSAGE = "Debes aceptar la política de tratamiento de datos personales."
+STUDENT_DATA_MESSAGE = "Obligatorio para estudiantes."
+
+
+class RegisterSerializer(ProfileUpdateSerializer):
+    """Self-registration of the community with the institutional e-mail.
+
+    The account is active at once and has no role. Accepting the personal data policy
+    is mandatory and is recorded with its version. is_staff, is_superuser and roles
+    are not part of this serializer, so they cannot be set here.
+    """
+
+    password = serializers.CharField(
+        write_only=True, trim_whitespace=False, style={"input_type": "password"}
+    )
+    accept_privacy = serializers.BooleanField(
+        write_only=True,
+        help_text="Debe ser true: acepta la política de tratamiento de datos personales.",
+    )
+
+    class Meta(ProfileUpdateSerializer.Meta):
+        fields = [
+            "email",
+            "password",
+            "institutional_id",
+            "first_name",
+            "last_name",
+            "user_type",
+            *ProfileUpdateSerializer.Meta.fields,
+            "accept_privacy",
+        ]
+        extra_kwargs = {
+            **ProfileUpdateSerializer.Meta.extra_kwargs,
+            # Checked in validate_email(), without case: Ana@ and ana@ are the same account.
+            "email": {"validators": [], "help_text": f"Debe terminar en {INSTITUTIONAL_DOMAIN}."},
+            "institutional_id": {
+                "validators": [UniqueValidator(User.objects.all(), message=ID_TAKEN_MESSAGE)]
+            },
+        }
+
+    def validate_email(self, value: str) -> str:
+        value = value.strip().lower()
+        if not value.endswith(INSTITUTIONAL_DOMAIN):
+            raise serializers.ValidationError(DOMAIN_MESSAGE)
+        if User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError(EMAIL_TAKEN_MESSAGE)
+        return value
+
+    def validate_accept_privacy(self, value: bool) -> bool:
+        if value is not True:
+            raise serializers.ValidationError(PRIVACY_REQUIRED_MESSAGE)
+        return value
+
+    def validate(self, attrs):
+        if attrs["user_type"] == UserType.STUDENT:
+            missing = {
+                field: [STUDENT_DATA_MESSAGE]
+                for field in ("program", "semester")
+                if not attrs.get(field)
+            }
+            if missing:
+                raise serializers.ValidationError(missing)
+        # Unsaved user, so the validators can reject a password similar to the name or e-mail.
+        candidate = User(
+            **{k: v for k, v in attrs.items() if k not in ("password", "accept_privacy")}
+        )
+        try:
+            validate_password(attrs["password"], user=candidate)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"password": list(exc.messages)}) from exc
+        return attrs
+
+    def create(self, validated_data):
+        validated_data.pop("accept_privacy")
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(**validated_data)
+                return accept_privacy_policy(user)
+        except IntegrityError as exc:
+            # Someone registered the same e-mail or id between the check and the insert.
+            raise serializers.ValidationError({"detail": [EMAIL_TAKEN_MESSAGE]}) from exc
 
 
 # --- «Mis solicitudes» (HU-08) -----------------------------------------------------------
@@ -255,3 +367,27 @@ class MyRequestDetailSerializer(RequestSummarySerializer):
     details = serializers.DictField(help_text="Datos propios del servicio solicitado.")
     closed_at = serializers.DateTimeField(allow_null=True)
     history = HistoryEntrySerializer(many=True)
+
+
+# --- Attendance with QR (decision 7) ------------------------------------------------------
+
+
+class AttendanceQRSerializer(serializers.Serializer):
+    """What the frontend draws as a QR: `token`, valid from `valid_from` to `valid_until`."""
+
+    request_id = serializers.IntegerField()
+    token = serializers.CharField()
+    valid_from = serializers.DateTimeField()
+    valid_until = serializers.DateTimeField()
+
+
+class AttendanceScanSerializer(serializers.Serializer):
+    token = serializers.CharField(help_text="El contenido del código QR escaneado.")
+
+
+class AttendanceRecordSerializer(serializers.Serializer):
+    request_id = serializers.IntegerField(source="service_request_id")
+    full_name = serializers.CharField()
+    program = serializers.CharField()
+    semester = serializers.CharField()
+    created_at = serializers.DateTimeField()

@@ -17,7 +17,7 @@ from .models import RequestType, ServiceRequest, ServiceRequestHistory
 # Detail tables and what their titles need, joined in the same query.
 DETAIL_RELATIONS = (
     "training__training_line",
-    "advisory__slot__schedule__topic",
+    "advisory__topic",
     "space_reservation__space",
     "tablet_loan__tablet",
 )
@@ -49,7 +49,7 @@ def request_detail(user, pk) -> ServiceRequest | None:
     """One of the user's requests with its history; None if it is not theirs."""
     return (
         user_requests(user)
-        .select_related("service", "advisory__slot__schedule__facilitator")
+        .select_related("service", "advisory__facilitator")
         .prefetch_related(
             Prefetch("history", ServiceRequestHistory.objects.select_related("changed_by"))
         )
@@ -82,8 +82,8 @@ def _title_and_date(service_request: ServiceRequest):
                 _at(training.desired_date, training.desired_time),
             )
         if service_request.request_type == RequestType.ADVISORY:
-            slot = service_request.advisory.slot
-            return f"{label}: {slot.schedule.topic.name}", _at(slot.date, slot.start_time)
+            appointment = service_request.advisory
+            return f"{label}: {appointment.topic.name}", _at(appointment.date, appointment.time)
         if service_request.request_type == RequestType.SPACE_RESERVATION:
             reservation = service_request.space_reservation
             return (
@@ -121,14 +121,18 @@ def service_details(service_request: ServiceRequest) -> dict:
             }
         if service_request.request_type == RequestType.ADVISORY:
             appointment = service_request.advisory
-            slot = appointment.slot
+            facilitator = appointment.facilitator
             return {
-                "topic": slot.schedule.topic.name,
-                "facilitator": slot.schedule.facilitator.get_full_name(),
-                "modality": slot.schedule.get_modality_display(),
-                "date": slot.date,
-                "start_time": slot.start_time,
-                "end_time": slot.end_time,
+                "topic": appointment.topic.name,
+                "facilitator": facilitator.get_full_name() if facilitator else None,
+                "modality": appointment.get_modality_display(),
+                "desired_date": appointment.desired_date,
+                "desired_time": appointment.desired_time,
+                "date": appointment.scheduled_date,
+                "start_time": appointment.start_time,
+                "end_time": appointment.end_time,
+                "virtual_link": appointment.virtual_link,
+                "group_size": appointment.group_size,
                 "need_description": appointment.need_description,
             }
         if service_request.request_type == RequestType.SPACE_RESERVATION:

@@ -13,10 +13,10 @@ from apps.core.models import RequestStatus
 from apps.notifications.models import EventType, Notification
 from apps.tablets import services
 from apps.tablets.models import IncidentType, LoanIncident, OperationalStatus
-from apps.tablets.selectors import available_tablets
+from apps.tablets.selectors import free_count
 from apps.tablets.tests.conftest import (
     EIGHT,
-    NEXT_MONDAY,
+    LOAN_DAY,
     TEN,
     TODAY,
     client_for,
@@ -50,54 +50,108 @@ class TestSearch:
         url = reverse("tablets:manage-loan-list")
         client = client_for(staff)
 
-        for params in ({"tablet": "t-01"}, {"user": "estudiante@"}, {"date": NEXT_MONDAY}):
+        for params in ({"tablet": "t-01"}, {"user": "estudiante@"}, {"date": LOAN_DAY}):
             rows = client.get(url, params).json()["results"]
             assert [row["id"] for row in rows] == [loan.pk], params
+
+    def test_free_text_search_includes_the_filing_number(self, staff, student, tablet):
+        loan = make_loan(tablet, student)
+        other = make_loan(make_tablet("T-02"), make_user("otra@unicesar.edu.co", "8300"))
+        url = reverse("tablets:manage-loan-list")
+        client = client_for(staff)
+
+        # A bare number would also match identification numbers, so the test uses TB-.
+        for term in (f"TB-{loan.pk}", f"tb-{loan.pk}", "T-01", "estudiante@"):
+            rows = client.get(url, {"search": term}).json()["results"]
+            assert [row["id"] for row in rows] == [loan.pk], term
+        assert client.get(url, {"search": "T-02"}).json()["results"][0]["id"] == other.pk
+
+    def test_several_statuses_and_incidents(self, staff, student, tablet):
+        pending = make_loan(tablet, student, status=RequestStatus.PENDING)
+        approved = make_loan(make_tablet("T-02"), student, day=YESTERDAY)
+        overdue = make_loan(make_tablet("T-03"), student, status=RequestStatus.OVERDUE)
+        LoanIncident.objects.create(
+            loan=overdue,
+            incident_type=IncidentType.OVERDUE,
+            description="No volvió.",
+            reported_by=staff,
+        )
+        url = reverse("tablets:manage-loan-list")
+        client = client_for(staff)
+
+        def ids(params):
+            return {row["id"] for row in client.get(url, params).json()["results"]}
+
+        assert ids({"status": "PENDING,APPROVED"}) == {pending.pk, approved.pk}
+        assert ids({"has_incident": "true"}) == {overdue.pk}
+        assert ids({"has_incident": "false"}) == {pending.pk, approved.pk}
+        response = client.get(url, {"status": "PENDING,NADA"})
+        assert response.status_code == 400
+        assert "NADA" in response.json()["status"][0]
 
     def test_only_loans_staff(self, student):
         assert client_for(student).get(reverse("tablets:manage-loan-list")).status_code == 403
 
 
 class TestCA1Deliver:
-    def test_a_reserved_loan_is_delivered(self, staff, student, tablet):
-        loan = make_loan(tablet, student)
+    def test_the_scanned_tablet_is_assigned_and_delivered(self, staff, student, tablet):
+        loan = make_loan(None, student)
 
         response = client_for(staff).post(
-            deliver_url(loan), {"device_condition": "GOOD", "accessories": "Cargador, funda"}
+            deliver_url(loan),
+            {"tablet": "T-01", "device_condition": "GOOD", "accessories": "Cargador, funda"},
         )
 
         assert response.status_code == 200, response.json()
         body = response.json()
-        assert body["status"] == RequestStatus.IN_PROGRESS
+        assert (body["status"], body["tablet"]) == (RequestStatus.IN_PROGRESS, "T-01")
         assert body["delivery"]["accessories"] == "Cargador, funda"
         assert body["delivery"]["responsible"] == staff.get_full_name()
+
+    def test_the_tablet_is_required(self, staff, student, tablet):
+        loan = make_loan(None, student)
+        response = client_for(staff).post(deliver_url(loan), {"device_condition": "GOOD"})
+        assert response.status_code == 400
+        assert "tablet" in response.json()
 
     @pytest.mark.parametrize("status", [RequestStatus.IN_PROGRESS, RequestStatus.COMPLETED])
     def test_only_reserved_loans(self, staff, student, tablet, status):
         loan = make_loan(tablet, student, status=status)
-        response = client_for(staff).post(deliver_url(loan), {"device_condition": "GOOD"})
+        response = client_for(staff).post(
+            deliver_url(loan), {"tablet": "T-01", "device_condition": "GOOD"}
+        )
         assert response.status_code == 400
         assert response.json()["detail"] == ["Solo se puede entregar un préstamo reservado."]
 
-    def test_a_broken_tablet_is_replaced_at_delivery(self, staff, student, tablet):
-        loan = make_loan(tablet, student)
-        tablet.operational_status = OperationalStatus.DAMAGED
-        tablet.save()
-        make_tablet("T-02")
-
-        body = client_for(staff).post(deliver_url(loan), {"device_condition": "GOOD"}).json()
-
-        assert (body["status"], body["tablet"]) == (RequestStatus.IN_PROGRESS, "T-02")
-
-    def test_without_a_replacement_delivery_is_400(self, staff, student, tablet):
-        loan = make_loan(tablet, student)
+    def test_not_a_damaged_tablet(self, staff, student, tablet):
+        loan = make_loan(None, student)
         tablet.operational_status = OperationalStatus.DAMAGED
         tablet.save()
 
-        response = client_for(staff).post(deliver_url(loan), {"device_condition": "GOOD"})
+        response = client_for(staff).post(
+            deliver_url(loan), {"tablet": "T-01", "device_condition": "GOOD"}
+        )
 
         assert response.status_code == 400
-        assert "no hay otra libre" in response.json()["detail"][0]
+        assert response.json()["tablet"] == ["Esa tablet no está operativa."]
+
+    def test_not_a_tablet_that_is_out(self, staff, student, tablet):
+        make_loan(tablet, make_user("otra@unicesar.edu.co", "8300"), status=RequestStatus.OVERDUE)
+        loan = make_loan(None, student)
+
+        response = client_for(staff).post(
+            deliver_url(loan), {"tablet": "T-01", "device_condition": "GOOD"}
+        )
+
+        assert response.status_code == 400
+        assert response.json()["tablet"] == ["Esa tablet está prestada en este momento."]
+
+    def test_unknown_code(self, staff, student, tablet):
+        loan = make_loan(None, student)
+        response = client_for(staff).post(
+            deliver_url(loan), {"tablet": "NO-EXISTE", "device_condition": "GOOD"}
+        )
+        assert response.json()["tablet"] == ["No existe una tablet con ese código."]
 
 
 class TestReturn:
@@ -111,8 +165,8 @@ class TestReturn:
         assert body["status"] == RequestStatus.COMPLETED
         assert body["return_record"]["is_late"] is False
         assert body["incidents"] == []
-        start = datetime.datetime.combine(NEXT_MONDAY, EIGHT)
-        assert tablet in available_tablets(start, datetime.datetime.combine(NEXT_MONDAY, TEN))
+        start = datetime.datetime.combine(LOAN_DAY, EIGHT)
+        assert free_count(start, datetime.datetime.combine(LOAN_DAY, TEN)) == 1
 
     def test_ca3_damage_and_missing_accessories_create_incidents(self, staff, student, tablet):
         loan = make_loan(tablet, student, status=RequestStatus.IN_PROGRESS)
@@ -249,5 +303,5 @@ class TestHU24Overdue:
         assert [row["incident_type"] for row in rows] == [IncidentType.OVERDUE]
         assert rows[0]["reported_by"] is None
         assert len(client.get(url, {"from": TODAY, "to": TODAY}).json()["results"]) == 2
-        assert client.get(url, {"from": NEXT_MONDAY}).json()["results"] == []
+        assert client.get(url, {"from": LOAN_DAY}).json()["results"] == []
         assert client_for(student).get(url).status_code == 403

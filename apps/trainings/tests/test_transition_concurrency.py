@@ -11,7 +11,7 @@ from apps.trainings.tests.conftest import make_training, make_user
 
 def test_two_simultaneous_decisions_only_one_wins(committed_db):
     requester = make_user("estudiante@unicesar.edu.co")
-    staff = [make_user(f"staff{i}@unicesar.edu.co", role="Personal autorizado") for i in range(2)]
+    staff = [make_user(f"staff{i}@unicesar.edu.co", role="facilitador") for i in range(2)]
     training = make_training(requester)
     barrier = threading.Barrier(2)
     results = []

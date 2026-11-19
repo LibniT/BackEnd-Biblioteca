@@ -9,14 +9,24 @@ from rest_framework.exceptions import NotFound, ValidationError
 
 from .models import Role, User, UserRole
 
-ADMIN_ROLE_NAME = "Administrador"
+# Codes of the three staff roles (core.0004). The community has no role.
+ADMIN_ROLE_CODE = "administrador"
+FACILITATOR_ROLE_CODE = "facilitador"
+SPACES_MANAGER_ROLE_CODE = "gestor_espacios"
 
 # Permission codes used by this module (they live in core_permission).
 MANAGE_ROLES = "core.manage_roles"
 
+ADMIN_ROLE_LOCKED = (
+    "El rol de administración de la biblioteca no se asigna ni se retira desde la app: "
+    "se nombra con el comando set_library_admin."
+)
+
 
 def assign_role(*, user: User, role: Role, assigned_by: User | None) -> UserRole:
-    """Give `role` to `user` (HU-07, CA1)."""
+    """Give `role` to `user` (HU-07, CA1). The administrator role is never given here."""
+    if role.code == ADMIN_ROLE_CODE:
+        raise ValidationError({"role": [ADMIN_ROLE_LOCKED]})
     if not role.is_active:
         raise ValidationError({"role": ["El rol está inactivo y no se puede asignar."]})
     try:
@@ -29,11 +39,11 @@ def assign_role(*, user: User, role: Role, assigned_by: User | None) -> UserRole
 def revoke_role(*, user: User, role: Role, revoked_by: User | None) -> None:
     """Take `role` away from `user` (HU-07, CA2).
 
-    An administrator cannot remove their own Administrador role (HU-07, CA4),
-    so the system never ends up without anyone able to manage roles by mistake.
+    The administrator role is never removed here, not even from oneself (HU-07, CA4), so the
+    system never ends up without anyone able to manage roles by mistake.
     """
-    if revoked_by is not None and user.pk == revoked_by.pk and role.name == ADMIN_ROLE_NAME:
-        raise ValidationError({"role": ["No puedes retirarte tu propio rol de Administrador."]})
+    if role.code == ADMIN_ROLE_CODE:
+        raise ValidationError({"role": [ADMIN_ROLE_LOCKED]})
     deleted, _ = UserRole.objects.filter(user=user, role=role).delete()
     if not deleted:
         raise NotFound("El usuario no tiene este rol.")

@@ -4,6 +4,7 @@ import datetime
 
 import pytest
 from django.core import mail
+from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
 from apps.core.models import Permission, RequestStatus, Role, ServiceRequestHistory
@@ -15,10 +16,12 @@ from apps.trainings.services import (
     APPROVE,
     ASSIGN,
     CANCEL,
+    CANCEL_OWN,
     CLOSE,
     DECLINE_DATE,
     PROPOSE_DATE,
     REJECT,
+    REQUESTER_ACTIONS,
     TRANSITIONS,
     InvalidTransition,
     transition,
@@ -36,6 +39,7 @@ def valid_data(action, staff):
     return {
         REJECT: {"reason": "No hay salas disponibles."},
         CANCEL: {"reason": "El grupo ya no la necesita."},
+        CANCEL_OWN: {"reason": "El grupo ya no la necesita."},
         PROPOSE_DATE: {"proposed_date": a_business_day(), "proposed_time": NOON},
         ASSIGN: {"responsible": staff},
         CLOSE: {"responsible": staff, "result": "Se explicó Scopus.", "actual_participants": 20},
@@ -54,7 +58,7 @@ class TestTransitionMap:
     )
     def test_every_allowed_transition_works(self, action, source, requester, staff):
         training = make_training(requester, status=source)
-        actor = requester if action in (ACCEPT_DATE, DECLINE_DATE) else staff
+        actor = requester if action in REQUESTER_ACTIONS else staff
         if action in (ACCEPT_DATE, DECLINE_DATE):
             training.proposed_date, training.proposed_time = a_business_day(), NOON
             training.save()
@@ -78,7 +82,7 @@ class TestTransitionMap:
     )
     def test_every_other_transition_is_a_conflict(self, action, source, requester, staff):
         training = make_training(requester, status=source)
-        actor = requester if action in (ACCEPT_DATE, DECLINE_DATE) else staff
+        actor = requester if action in REQUESTER_ACTIONS else staff
 
         with pytest.raises(InvalidTransition) as error:
             transition(training, action, actor, **valid_data(action, staff))
@@ -246,7 +250,7 @@ class TestCA3AssignRecordAndClose:
         assert "responsible" in error.value.detail
 
     def test_inactive_staff_cannot_be_responsible(self, requester, staff):
-        former = make_user("antes@unicesar.edu.co", role="Personal autorizado", is_active=False)
+        former = make_user("antes@unicesar.edu.co", role="facilitador", is_active=False)
 
         with pytest.raises(ValidationError):
             transition(make_training(requester), ASSIGN, staff, responsible=former)
@@ -297,12 +301,12 @@ class TestCA4ProposedDateNeedsTheUser:
         assert status_of(training) == RequestStatus.REJECTED
 
 
-def test_manage_permission_goes_to_admin_and_authorized_staff():
+def test_manage_permission_goes_to_admin_and_facilitator():
     permission = Permission.objects.get(code="trainings.manage_requests")
     roles = set(
-        Role.objects.filter(role_permissions__permission=permission).values_list("name", flat=True)
+        Role.objects.filter(role_permissions__permission=permission).values_list("code", flat=True)
     )
-    assert roles == {"Administrador", "Personal autorizado"}
+    assert roles == {"administrador", "facilitador"}
 
 
 def test_desired_time_is_kept_when_the_proposal_is_declined(requester):
@@ -313,3 +317,42 @@ def test_desired_time_is_kept_when_the_proposal_is_declined(requester):
     training = transition(training, DECLINE_DATE, requester)
 
     assert training.desired_time == TEN
+
+
+class TestRequesterCancellationDeadline:
+    """Table 2.5: the requester cancels until 1 day before; the staff at any time."""
+
+    def test_the_requester_cannot_cancel_less_than_24_hours_before(self, requester, staff):
+        soon = timezone.localtime() + datetime.timedelta(hours=20)
+        training = make_training(
+            requester,
+            RequestStatus.APPROVED,
+            desired_date=soon.date(),
+            desired_time=soon.time().replace(microsecond=0),
+        )
+
+        with pytest.raises(ValidationError) as error:
+            transition(training, CANCEL_OWN, requester, reason="Ya no")
+
+        assert "24 horas" in str(error.value.detail)
+        assert status_of(training) == RequestStatus.APPROVED
+
+    def test_a_request_not_approved_yet_can_always_be_withdrawn(self, requester, staff):
+        soon = timezone.localtime() + datetime.timedelta(hours=20)
+        training = make_training(
+            requester, desired_date=soon.date(), desired_time=soon.time().replace(microsecond=0)
+        )
+
+        transition(training, CANCEL_OWN, requester, reason="Ya no")
+
+        assert status_of(training) == RequestStatus.CANCELLED
+
+    def test_the_staff_can_still_cancel(self, requester, staff):
+        soon = timezone.localtime() + datetime.timedelta(hours=20)
+        training = make_training(
+            requester, desired_date=soon.date(), desired_time=soon.time().replace(microsecond=0)
+        )
+
+        transition(training, CANCEL, staff, reason="Se canceló el evento.")
+
+        assert status_of(training) == RequestStatus.CANCELLED

@@ -11,7 +11,13 @@ from rest_framework_simplejwt.tokens import AccessToken
 from apps.advisories.views import MANAGE_ADVISORIES
 from apps.core.models import Permission, Role, RolePermission, User, UserRole, UserType
 from apps.core.permissions import HasPermissionCode
-from apps.core.rbac import ADMIN_ROLE_NAME, MANAGE_ROLES
+from apps.core.rbac import (
+    ADMIN_ROLE_CODE,
+    ADMIN_ROLE_LOCKED,
+    FACILITATOR_ROLE_CODE,
+    MANAGE_ROLES,
+    SPACES_MANAGER_ROLE_CODE,
+)
 from apps.portal.views import MANAGE_CONTENT, MANAGE_RESOURCES
 from apps.spaces.views import MANAGE_RESERVATIONS, MANAGE_SPACES
 from apps.system_config.views import MANAGE_PARAMETERS
@@ -24,7 +30,7 @@ PERMISSIONS_URL = reverse("core:permission-list")
 USERS_URL = reverse("core:user-search")
 MY_ACCESS_URL = reverse("core:my-access")
 
-# Every permission the migrations give to the Administrador role, sorted by code.
+# Every permission the migrations give to the administrador role, sorted by code.
 # Add here the permission of each new module (core.0002, portal.0003 and 0004,
 # system_config.0002, spaces.0002 and 0003, advisories.0003, tablets.0002, statistics.0003,
 # trainings.0002 and 0004).
@@ -43,7 +49,6 @@ ADMIN_PERMISSIONS = sorted(
         "trainings.manage_requests",
     ]
 )
-SPACES_STAFF_ROLE_NAME = "Personal de espacios"
 
 
 def user_roles_url(user):
@@ -63,13 +68,13 @@ def make_user(email, institutional_id, **extra):
 
 @pytest.fixture
 def admin_role():
-    # Seeded by migration core.0002 together with its permission.
-    return Role.objects.get(name=ADMIN_ROLE_NAME)
+    # Seeded by core.0002 and renamed by core.0004.
+    return Role.objects.get(code=ADMIN_ROLE_CODE)
 
 
 @pytest.fixture
 def staff_role():
-    role = Role.objects.get(name="Personal autorizado")
+    role = Role.objects.get(code="facilitador")
     permission = Permission.objects.create(
         code="spaces.approve_reservation", name="Aprobar reservas"
     )
@@ -128,12 +133,12 @@ class TestCatalog:
     def test_lists_roles_with_their_permissions(self, admin, staff_role):
         response = client_for(admin).get(ROLES_URL)
         assert response.status_code == 200
-        roles = {role["name"]: role for role in response.json()["results"]}
-        assert roles["Personal autorizado"]["permissions"] == [
+        roles = {role["code"]: role for role in response.json()["results"]}
+        assert roles["facilitador"]["permissions"] == [
             "spaces.approve_reservation",
             "trainings.manage_requests",
         ]
-        assert roles[ADMIN_ROLE_NAME]["permissions"] == ADMIN_PERMISSIONS
+        assert roles[ADMIN_ROLE_CODE]["permissions"] == ADMIN_PERMISSIONS
 
     def test_lists_permissions(self, admin, staff_role):
         response = client_for(admin).get(PERMISSIONS_URL)
@@ -150,7 +155,11 @@ class TestAssignRole:
         )
 
         assert response.status_code == 201
-        assert response.json()["role"] == {"id": staff_role.pk, "name": "Personal autorizado"}
+        assert response.json()["role"] == {
+            "id": staff_role.pk,
+            "code": "facilitador",
+            "name": "Facilitador",
+        }
         assert response.json()["assigned_by"] == admin.email
         assert User.objects.get(pk=student.pk).has_perm("spaces.approve_reservation")
         assert UserRole.objects.get(user=student, role=staff_role).assigned_by == admin
@@ -171,6 +180,14 @@ class TestAssignRole:
         )
         assert response.status_code == 400
 
+    def test_admin_role_is_not_assigned_from_the_app(self, admin, student, admin_role):
+        response = client_for(admin).post(
+            user_roles_url(student), {"role": admin_role.pk}, format="json"
+        )
+        assert response.status_code == 400
+        assert response.json()["role"] == [ADMIN_ROLE_LOCKED]
+        assert not UserRole.objects.filter(user=student, role=admin_role).exists()
+
     def test_unknown_role_is_rejected(self, admin, student):
         response = client_for(admin).post(user_roles_url(student), {"role": 999}, format="json")
         assert response.status_code == 400
@@ -180,7 +197,7 @@ class TestAssignRole:
         UserRole.objects.create(user=student, role=staff_role, assigned_by=admin)
         response = client_for(admin).get(user_roles_url(student))
         assert response.status_code == 200
-        assert [ur["role"]["name"] for ur in response.json()] == ["Personal autorizado"]
+        assert [ur["role"]["code"] for ur in response.json()] == ["facilitador"]
 
 
 class TestRevokeRole:
@@ -201,14 +218,15 @@ class TestRevokeRole:
     def test_ca4_admin_cannot_remove_own_admin_role(self, admin, admin_role):
         response = client_for(admin).delete(user_role_url(admin, admin_role))
         assert response.status_code == 400
-        assert response.json()["role"] == ["No puedes retirarte tu propio rol de Administrador."]
+        assert response.json()["role"] == [ADMIN_ROLE_LOCKED]
         assert UserRole.objects.filter(user=admin, role=admin_role).exists()
 
-    def test_admin_can_remove_admin_role_from_someone_else(self, admin, admin_role):
+    def test_admin_role_is_not_removed_from_someone_else_either(self, admin, admin_role):
         other = make_user("otro@unicesar.edu.co", "9002", user_type=UserType.ADMINISTRATIVE)
         UserRole.objects.create(user=other, role=admin_role)
         response = client_for(admin).delete(user_role_url(other, admin_role))
-        assert response.status_code == 204
+        assert response.status_code == 400
+        assert UserRole.objects.filter(user=other, role=admin_role).exists()
 
 
 def user_url(user):
@@ -303,10 +321,21 @@ class TestFindUser:
         assert response.status_code == 404
         assert response.json()["detail"] == "El usuario no existe."
 
+    def test_filter_by_role_code(self, admin, student, staff_role):
+        UserRole.objects.create(user=student, role=staff_role)
+        make_user("otra@unicesar.edu.co", "1002")
+        client = client_for(admin)
+
+        facilitators = client.get(USERS_URL, {"role": FACILITATOR_ROLE_CODE}).json()["results"]
+        admins = client.get(USERS_URL, {"role": ADMIN_ROLE_CODE, "search": "ana@"}).json()
+
+        assert [u["email"] for u in facilitators] == ["ana@unicesar.edu.co"]
+        assert admins["count"] == 0
+
     def test_search_shows_the_roles_of_each_user(self, admin, student, staff_role):
         UserRole.objects.create(user=student, role=staff_role)
         response = client_for(admin).get(USERS_URL, {"search": "ana@"})
-        assert response.json()["results"][0]["roles"] == ["Personal autorizado"]
+        assert response.json()["results"][0]["roles"] == ["facilitador"]
 
 
 class TestMyAccess:
@@ -314,7 +343,7 @@ class TestMyAccess:
         response = client_for(admin).get(MY_ACCESS_URL)
         assert response.status_code == 200
         assert response.json() == {
-            "roles": [ADMIN_ROLE_NAME],
+            "roles": [ADMIN_ROLE_CODE],
             "permissions": ADMIN_PERMISSIONS,
             "is_superuser": False,
         }
@@ -323,41 +352,25 @@ class TestMyAccess:
         assert api_client.get(MY_ACCESS_URL).status_code == 401
 
 
-def test_migration_seeds_the_roles_and_the_admin_permission():
-    names = set(Role.objects.values_list("name", flat=True))
-    assert {
-        ADMIN_ROLE_NAME,
-        "Personal autorizado",
-        "Facilitador",
-        "Responsable de préstamos",
-        "Usuario",
-    } <= names
-    admin_role = Role.objects.get(name=ADMIN_ROLE_NAME)
-    codes = set(admin_role.role_permissions.values_list("permission__code", flat=True))
-    assert codes == set(ADMIN_PERMISSIONS)
+def test_migrations_leave_the_three_staff_roles():
+    roles = {role.code: role for role in Role.objects.prefetch_related("role_permissions")}
+
+    def codes(code):
+        return set(roles[code].role_permissions.values_list("permission__code", flat=True))
+
+    assert set(roles) == {ADMIN_ROLE_CODE, FACILITATOR_ROLE_CODE, SPACES_MANAGER_ROLE_CODE}
+    assert roles[ADMIN_ROLE_CODE].name == "Administración de la biblioteca"
+    assert codes(ADMIN_ROLE_CODE) == set(ADMIN_PERMISSIONS)
+    assert codes(FACILITATOR_ROLE_CODE) == {"trainings.manage_requests"}
+    assert codes(SPACES_MANAGER_ROLE_CODE) == {MANAGE_SPACES, MANAGE_RESERVATIONS}
 
 
-def test_migration_seeds_the_spaces_staff_role_with_reservations_permission():
-    # Seeded by migration spaces.0002 (base of HU-19 / HU-20).
-    permission = Permission.objects.get(code=MANAGE_RESERVATIONS)
-    assert permission.name == "Gestionar reservas de espacios"
-    spaces_staff = Role.objects.get(name=SPACES_STAFF_ROLE_NAME)
-    assert spaces_staff.is_active
-    codes = set(spaces_staff.role_permissions.values_list("permission__code", flat=True))
-    assert codes == {MANAGE_RESERVATIONS}
-    assert RolePermission.objects.filter(role__name=ADMIN_ROLE_NAME, permission=permission).exists()
-
-
-def test_spaces_staff_role_grants_manage_reservations():
+def test_spaces_manager_role_grants_the_spaces_permissions():
     user = make_user("staff@unicesar.edu.co", "5005", user_type=UserType.ADMINISTRATIVE)
     assert not user.has_perm(MANAGE_RESERVATIONS)
 
-    UserRole.objects.create(user=user, role=Role.objects.get(name=SPACES_STAFF_ROLE_NAME))
+    UserRole.objects.create(user=user, role=Role.objects.get(code=SPACES_MANAGER_ROLE_CODE))
 
-    assert User.objects.get(pk=user.pk).has_perm(MANAGE_RESERVATIONS)
-
-
-def test_migration_gives_the_loans_permission_to_the_loans_role():
-    role = Role.objects.get(name="Responsable de préstamos")
-    codes = set(role.role_permissions.values_list("permission__code", flat=True))
-    assert codes == {MANAGE_LOANS}
+    user = User.objects.get(pk=user.pk)
+    assert user.has_perm(MANAGE_RESERVATIONS) and user.has_perm(MANAGE_SPACES)
+    assert not user.has_perm(MANAGE_LOANS)

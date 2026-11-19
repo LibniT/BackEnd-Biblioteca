@@ -1,4 +1,4 @@
-"""Booked appointments without a record are closed once the slot ends; the facilitator
+"""Approved appointments without a record are closed once they end; the facilitator
 can still record the real result afterwards."""
 
 import datetime
@@ -15,7 +15,7 @@ from apps.core.models import RequestStatus, ServiceRequest
 from apps.notifications.models import Notification
 from apps.statistics.models import StatisticalRecord
 
-from .conftest import NEXT_MONDAY, make_appointment, make_schedule, make_slot
+from .conftest import NEXT_MONDAY, make_appointment
 
 pytestmark = pytest.mark.django_db
 
@@ -23,9 +23,10 @@ YESTERDAY = timezone.localdate() - datetime.timedelta(days=1)
 EIGHT, NINE = datetime.time(8), datetime.time(9)
 
 
-@pytest.fixture
-def schedule(topic, facilitator):
-    return make_schedule(topic, facilitator)
+def approved(student, topic, day, facilitator=None, status=RequestStatus.APPROVED):
+    return make_appointment(
+        student, topic, status, day=day, start=EIGHT, end=NINE, facilitator=facilitator
+    )
 
 
 def status_of(appointment):
@@ -33,9 +34,9 @@ def status_of(appointment):
 
 
 def test_an_unrecorded_appointment_is_completed_without_inventing_attendance(
-    schedule, student, django_capture_on_commit_callbacks
+    topic, student, facilitator, django_capture_on_commit_callbacks
 ):
-    appointment = make_appointment(make_slot(schedule, YESTERDAY, EIGHT, NINE), student)
+    appointment = approved(student, topic, YESTERDAY, facilitator)
 
     with django_capture_on_commit_callbacks(execute=True):
         assert close_unrecorded_appointments() == (1, 0)
@@ -53,8 +54,8 @@ def test_an_unrecorded_appointment_is_completed_without_inventing_attendance(
     )
 
 
-def test_the_facilitator_can_still_record_it(schedule, student, facilitator):
-    appointment = make_appointment(make_slot(schedule, YESTERDAY, EIGHT, NINE), student)
+def test_the_facilitator_can_still_record_it(topic, student, facilitator):
+    appointment = approved(student, topic, YESTERDAY, facilitator)
     close_unrecorded_appointments()
 
     record_appointment(appointment, facilitator, attended=False, result="No llegó")
@@ -64,9 +65,9 @@ def test_the_facilitator_can_still_record_it(schedule, student, facilitator):
     assert status_of(appointment) == RequestStatus.COMPLETED
 
 
-def test_it_waits_until_the_slot_ends(schedule, student, monkeypatch):
+def test_it_waits_until_it_ends(topic, student, monkeypatch):
     today = timezone.localdate()
-    appointment = make_appointment(make_slot(schedule, today, EIGHT, NINE), student)
+    appointment = approved(student, topic, today)
 
     def at(hour, minute=0):
         moment = timezone.make_aware(datetime.datetime.combine(today, datetime.time(hour, minute)))
@@ -81,15 +82,15 @@ def test_it_waits_until_the_slot_ends(schedule, student, monkeypatch):
 
 
 @pytest.mark.parametrize("status", [RequestStatus.CANCELLED, RequestStatus.COMPLETED])
-def test_cancelled_or_recorded_appointments_are_left_alone(schedule, student, status):
-    appointment = make_appointment(make_slot(schedule, YESTERDAY, EIGHT, NINE), student, status)
+def test_cancelled_or_recorded_appointments_are_left_alone(topic, student, status):
+    appointment = approved(student, topic, YESTERDAY, status=status)
 
     assert close_unrecorded_appointments() == (0, 0)
     assert ServiceRequest.objects.get(pk=appointment.service_request_id).history.count() == 0
 
 
-def test_a_future_appointment_is_left_alone(schedule, student):
-    appointment = make_appointment(make_slot(schedule, NEXT_MONDAY, EIGHT, NINE), student)
+def test_a_future_appointment_is_left_alone(topic, student):
+    appointment = approved(student, topic, NEXT_MONDAY)
 
     assert close_unrecorded_appointments() == (0, 0)
     assert status_of(appointment) == RequestStatus.APPROVED

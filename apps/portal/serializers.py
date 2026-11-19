@@ -97,6 +97,10 @@ class KohaOpacStatusSerializer(serializers.Serializer):
     available = serializers.BooleanField(
         help_text="True si el OPAC respondió a la verificación; false si no está disponible.",
     )
+    staff_url = serializers.URLField(
+        allow_null=True,
+        help_text="Ingreso de Koha para el personal de la biblioteca; null si no está configurado.",
+    )
     message = serializers.CharField(
         allow_null=True,
         help_text="Mensaje de indisponibilidad temporal del catálogo; null si está disponible.",

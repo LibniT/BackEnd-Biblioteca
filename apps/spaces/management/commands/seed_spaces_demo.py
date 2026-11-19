@@ -73,7 +73,7 @@ WEEKDAYS = [
 WEEKDAY_HOURS = (datetime.time(7, 0), datetime.time(18, 0))
 SATURDAY_HOURS = (datetime.time(8, 0), datetime.time(12, 0))
 
-# (email, institutional_id, first_name, last_name, user_type, role)
+# (email, institutional_id, first_name, last_name, user_type, role code; None = no role)
 USERS = [
     (
         "admin@unicesar.edu.co",
@@ -81,7 +81,7 @@ USERS = [
         "Administrador",
         "Demo",
         UserType.ADMINISTRATIVE,
-        "Administrador",
+        "administrador",
     ),
     (
         "staff@unicesar.edu.co",
@@ -89,15 +89,15 @@ USERS = [
         "Personal",
         "Espacios",
         UserType.ADMINISTRATIVE,
-        "Personal de espacios",
+        "gestor_espacios",
     ),
     (
-        "estudiante@unicesar.edu.co",
+        "docente@unicesar.edu.co",
         "1001",
-        "Estudiante",
+        "Docente",
         "Demo",
-        UserType.STUDENT,
-        "Usuario",
+        UserType.TEACHER,
+        None,
     ),
 ]
 
@@ -186,7 +186,6 @@ class Command(BaseCommand):
                     "capacity": capacity,
                     "description": description,
                     "status": SpaceStatus.ACTIVE,
-                    "requires_approval": True,
                 },
             )
             self.count("Espacios", created)
@@ -205,13 +204,12 @@ class Command(BaseCommand):
 
     def seed_users(self) -> dict[str, User]:
         users = {}
-        for email, institutional_id, first_name, last_name, user_type, role_name in USERS:
-            try:
-                role = Role.objects.get(name=role_name)
-            except Role.DoesNotExist as exc:
+        for email, institutional_id, first_name, last_name, user_type, role_code in USERS:
+            role = Role.objects.filter(code=role_code).first() if role_code else None
+            if role_code and role is None:
                 raise CommandError(
-                    f'No existe el rol "{role_name}". Ejecuta primero: python manage.py migrate'
-                ) from exc
+                    f'No existe el rol "{role_code}". Ejecuta primero: python manage.py migrate'
+                )
             user = User.objects.filter(email=email).first()
             if user is None:
                 if User.objects.filter(institutional_id=institutional_id).exists():
@@ -230,14 +228,16 @@ class Command(BaseCommand):
                 self.count("Usuarios", True)
             else:
                 self.count("Usuarios", False)
-            _, created = UserRole.objects.get_or_create(user=user, role=role)
-            self.count("Roles asignados", created)
-            users[role_name] = user
+            if role:
+                _, created = UserRole.objects.get_or_create(user=user, role=role)
+                self.count("Roles asignados", created)
+            # The community has no role: the student is "comunidad".
+            users[role_code or "comunidad"] = user
         return users
 
     def seed_reservations(self, spaces: dict[str, Space], users: dict[str, User]) -> None:
-        student = users["Usuario"]
-        staff = users["Personal de espacios"]
+        student = users["comunidad"]
+        staff = users["gestor_espacios"]
         first_day, second_day = next_weekdays(timezone.localdate(), 2)
         reservations = [
             # (space, date, start, end, status, purpose, attendees)
@@ -312,7 +312,7 @@ class Command(BaseCommand):
                 )
 
     def seed_block(self, spaces: dict[str, Space], users: dict[str, User]) -> None:
-        admin = users["Administrador"]
+        admin = users["administrador"]
         block_day = next_weekdays(timezone.localdate(), 3)[-1]
         _, created = SpaceBlock.objects.get_or_create(
             space=spaces["Hemeroteca"],

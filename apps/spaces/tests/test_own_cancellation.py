@@ -23,7 +23,8 @@ from apps.statistics.models import StatisticalRecord
 
 pytestmark = pytest.mark.django_db
 
-TOMORROW = timezone.localdate() + datetime.timedelta(days=1)
+# Beyond the 24 h cancellation deadline (cancel-min-hours).
+TOMORROW = timezone.localdate() + datetime.timedelta(days=3)
 
 
 def make_user(email, role=None):
@@ -35,7 +36,7 @@ def make_user(email, role=None):
         user_type=UserType.STUDENT,
     )
     if role:
-        UserRole.objects.create(user=user, role=Role.objects.get(name=role))
+        UserRole.objects.create(user=user, role=Role.objects.get(code=role))
     return user
 
 
@@ -141,6 +142,28 @@ class TestOwnCancellation:
         assert response.status_code == 400
         assert ALREADY_STARTED_MESSAGE in str(response.json())
 
+    def test_less_than_24_hours_before_is_400(self, owner, space):
+        start = timezone.localtime() + datetime.timedelta(hours=20)
+        reservation = make_reservation(space, owner, day=start.date(), start=0)
+        reservation.start_time = start.time().replace(microsecond=0)
+        reservation.end_time = datetime.time(23, 59, 59)
+        reservation.save(update_fields=["start_time", "end_time"])
+        if reservation.start_time >= reservation.end_time:
+            pytest.skip("Right before midnight the range does not fit in one day.")
+
+        response = client_for(owner).post(cancel_url(reservation))
+
+        assert response.status_code == 400
+        assert "24 horas" in str(response.json())
+        assert ServiceRequest.objects.get(pk=reservation.service_request_id).status == (
+            RequestStatus.APPROVED
+        )
+
+    def test_a_pending_request_can_be_withdrawn_the_day_before(self, owner, space):
+        reservation = make_reservation(space, owner, status=RequestStatus.PENDING, start=7)
+
+        assert client_for(owner).post(cancel_url(reservation)).status_code == 200
+
     def test_cancelling_twice_is_400(self, owner, space):
         reservation = make_reservation(space, owner)
         client = client_for(owner)
@@ -152,7 +175,7 @@ class TestOwnCancellation:
 
 class TestStaffCannotCancelWhatAlreadyHappened:
     def test_ended_reservation_is_400_for_staff(self, owner, space):
-        staff = make_user("staff@unicesar.edu.co", role="Personal de espacios")
+        staff = make_user("staff@unicesar.edu.co", role="gestor_espacios")
         yesterday = timezone.localdate() - datetime.timedelta(days=1)
         reservation = make_reservation(space, owner, day=yesterday)
 

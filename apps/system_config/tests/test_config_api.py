@@ -7,8 +7,12 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from apps.core.models import Role, User, UserRole, UserType
-from apps.core.rbac import ADMIN_ROLE_NAME
-from apps.system_config.business_days import int_parameter
+from apps.core.rbac import ADMIN_ROLE_CODE
+from apps.system_config.business_days import (
+    DEFAULT_MIN_NOTICE_DAYS,
+    MIN_NOTICE_PARAMETER,
+    int_parameter,
+)
 from apps.system_config.models import (
     AcademicPeriod,
     AttentionSchedule,
@@ -16,7 +20,6 @@ from apps.system_config.models import (
     Holiday,
     ParameterDataType,
 )
-from apps.trainings.serializers import DEFAULT_MIN_NOTICE_DAYS, MIN_NOTICE_PARAMETER
 
 pytestmark = pytest.mark.django_db
 
@@ -73,7 +76,7 @@ def make_schedule(day, opening, closing, **extra):
 def admin():
     # The Administrador role gets system_config.manage_parameters from system_config.0002.
     user = make_user("admin@unicesar.edu.co", "9001", user_type=UserType.ADMINISTRATIVE)
-    UserRole.objects.create(user=user, role=Role.objects.get(name=ADMIN_ROLE_NAME))
+    UserRole.objects.create(user=user, role=Role.objects.get(code=ADMIN_ROLE_CODE))
     return user
 
 
@@ -477,8 +480,24 @@ class TestGeneralParameters:
 
         codes = [p["code"] for p in admin_client.get(PARAMETERS_URL).json()["results"]]
         # Besides the two above, the ones the migrations seed (repository-url: portal.0005,
-        # cancel-min-hours: system_config.0003).
-        assert codes == ["a", "b", "cancel-min-hours", "repository-url", MIN_NOTICE_PARAMETER]
+        # cancel-min-hours: system_config.0003, privacy-policy-version: system_config.0004,
+        # min-notice-days: system_config.0005, advisory-*: advisories.0007, tablet-*:
+        # tablets.0003, attendance-qr-hours: core.0007).
+        assert codes == [
+            "a",
+            "advisory-duration-minutes",
+            "advisory-max-group",
+            "attendance-qr-hours",
+            "b",
+            "cancel-min-hours",
+            MIN_NOTICE_PARAMETER,
+            "privacy-policy-version",
+            "repository-url",
+            "tablet-loan-hours",
+            "tablet-max-days-ahead",
+            "tablet-max-loan-hours",
+            "tablet-pickup-minutes",
+        ]
         assert admin_client.delete(parameter_url("a")).status_code == 204
         assert admin_client.get(parameter_url("a")).status_code == 404
 

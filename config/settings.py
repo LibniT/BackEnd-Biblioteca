@@ -19,6 +19,7 @@ env = environ.Env(
     CSRF_TRUSTED_ORIGINS=(list, []),
     DB_CONN_MAX_AGE=(int, 60),
     KOHA_OPAC_URL=(str, ""),
+    KOHA_STAFF_URL=(str, ""),
     EMAIL_BACKEND=(str, "django.core.mail.backends.console.EmailBackend"),
     EMAIL_HOST=(str, "localhost"),
     EMAIL_PORT=(int, 587),
@@ -151,7 +152,7 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "API Biblioteca CRAI UPC",
     "DESCRIPTION": "Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).",
-    "VERSION": "1.1.0",
+    "VERSION": "2.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     # Several models have a `status` field with different choices; name each enum.
@@ -160,6 +161,8 @@ SPECTACULAR_SETTINGS = {
         "DayOfWeekEnum": "apps.core.models.DayOfWeek",
         "RequestStatusEnum": "apps.core.models.RequestStatus",
         "RequestTypeEnum": "apps.core.models.RequestType",
+        "ModalityEnum": "apps.core.models.Modality",
+        "AdvisoryModalityEnum": "apps.advisories.serializers.ADVISORY_MODALITIES",
     },
 }
 
@@ -173,6 +176,8 @@ CORS_ALLOW_CREDENTIALS = True
 # catalog as unavailable instead of failing (HU-02).
 
 KOHA_OPAC_URL = env("KOHA_OPAC_URL")
+# Staff interface of Koha (answer 1.5: the library staff log in there). Empty = not shown.
+KOHA_STAFF_URL = env("KOHA_STAFF_URL")
 
 # --- E-mail (HU-27) -----------------------------------------------------------
 # Console backend by default: in development the e-mails are printed in the log.
@@ -187,19 +192,6 @@ EMAIL_USE_TLS = env("EMAIL_USE_TLS")
 # (up to 3 attempts x EMAIL_TIMEOUT, see notifications.services.MAX_ATTEMPTS).
 EMAIL_TIMEOUT = 5
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
-
-# --- Advisories and tablet loans (Iteration 3) ---------------------------------
-
-# Users can cancel or reschedule an advisory until this many hours before it (HU-14, CA3).
-ADVISORY_CANCEL_HOURS = 2
-# Daily loan blocks offered for tablets (HU-22), as ("HH:MM", "HH:MM") in local time.
-TABLET_LOAN_SLOTS = [
-    ("08:00", "10:00"),
-    ("10:00", "12:00"),
-    ("12:00", "14:00"),
-    ("14:00", "16:00"),
-    ("16:00", "18:00"),
-]
 
 # --- Logging ----------------------------------------------------------------
 

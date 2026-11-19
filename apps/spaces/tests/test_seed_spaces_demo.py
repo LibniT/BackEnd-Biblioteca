@@ -66,7 +66,7 @@ def test_creates_the_demo_data():
     assert SpaceSchedule.objects.count() == 3 * 6
     staff = User.objects.get(email="staff@unicesar.edu.co")
     assert staff.check_password(DEMO_PASSWORD)
-    assert staff.get_role_names() == {"Personal de espacios"}
+    assert staff.get_role_codes() == {"gestor_espacios"}
     assert User.objects.get(email="admin@unicesar.edu.co").has_perm("spaces.manage_reservations")
     statuses = sorted(SpaceReservation.objects.values_list("service_request__status", flat=True))
     assert statuses == [RequestStatus.APPROVED, RequestStatus.PENDING, RequestStatus.PENDING]
@@ -116,7 +116,7 @@ def test_refuses_to_run_without_debug(settings):
 def demo_statuses():
     return sorted(
         SpaceReservation.objects.filter(
-            service_request__requester__email="estudiante@unicesar.edu.co"
+            service_request__requester__email="docente@unicesar.edu.co"
         ).values_list("service_request__status", flat=True)
     )
 
@@ -140,7 +140,7 @@ class TestReset:
     def consume_demo(self):
         """What a rehearsal leaves behind: decisions, new reservations, blocks, e-mails."""
         staff = User.objects.get(email="staff@unicesar.edu.co")
-        student = User.objects.get(email="estudiante@unicesar.edu.co")
+        student = User.objects.get(email="docente@unicesar.edu.co")
         for reservation in SpaceReservation.objects.all():
             cancel_reservation(reservation, staff, "Ensayo de la demo")
         hemeroteca = Space.objects.get(name="Hemeroteca")
@@ -176,7 +176,7 @@ class TestReset:
     def test_never_touches_real_data(self):
         run()
         real_user = User.objects.create_user(
-            email="docente@unicesar.edu.co", institutional_id="5005", first_name="Real"
+            email="real.docente@unicesar.edu.co", institutional_id="5005", first_name="Real"
         )
         space = Space.objects.get(name="Sala de Juntas")
         real_reservation = make_reservation(real_user, space, datetime.time(15, 0))

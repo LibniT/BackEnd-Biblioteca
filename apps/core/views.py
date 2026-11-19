@@ -16,18 +16,22 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from . import rbac, requests
+from . import attendance, rbac, requests, services
 from .models import Permission, Role, RolePermission, ServiceRequestHistory, User, UserRole
 from .permissions import HasPermissionCode
 from .serializers import (
     ActivitySerializer,
     AssignRoleSerializer,
+    AttendanceQRSerializer,
+    AttendanceRecordSerializer,
+    AttendanceScanSerializer,
     MyAccessSerializer,
     MyRequestDetailSerializer,
     MyRequestQuerySerializer,
     PermissionSerializer,
     ProfileSerializer,
     ProfileUpdateSerializer,
+    RegisterSerializer,
     RequestSummarySerializer,
     RoleSerializer,
     UserActiveSerializer,
@@ -86,6 +90,31 @@ class TokenObtainView(AuthThrottleMixin, TokenObtainPairView):
 )
 class TokenRefreshThrottledView(AuthThrottleMixin, TokenRefreshView):
     pass
+
+
+class RegisterView(AuthThrottleMixin, APIView):
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+
+    @extend_schema(
+        summary="Crear mi cuenta",
+        description=(
+            "Registro de la comunidad con el correo institucional (@unicesar.edu.co). Solo se "
+            "comprueba el dominio; no se envía correo de verificación. La cuenta queda activa y "
+            "sin rol, y se registra la aceptación de la política de datos (`accept_privacy` "
+            "debe ser true). Programa y semestre son obligatorios para estudiantes. Después "
+            "se inicia sesión con POST /api/v1/token/. Comparte el límite de 10 intentos por "
+            "minuto de /token/ (429)."
+        ),
+        request=RegisterSerializer,
+        responses={201: ProfileSerializer, 429: THROTTLED_RESPONSE},
+        tags=["auth"],
+    )
+    def post(self, request):
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response(ProfileSerializer(user).data, status=status.HTTP_201_CREATED)
 
 
 class HealthCheckView(APIView):
@@ -170,7 +199,12 @@ class PermissionListView(ListAPIView):
         "Si no hay coincidencias, `results` viene vacío y el frontend informa que "
         "el usuario no fue encontrado (HU-07, CA3)."
     ),
-    parameters=[OpenApiParameter("search", str, description="Texto a buscar.")],
+    parameters=[
+        OpenApiParameter("search", str, description="Texto a buscar."),
+        OpenApiParameter(
+            "role", str, description="Solo usuarios con este rol, por código (p. ej. facilitador)."
+        ),
+    ],
     tags=["rbac"],
 )
 class UserSearchView(ListAPIView):
@@ -180,6 +214,11 @@ class UserSearchView(ListAPIView):
 
     def get_queryset(self):
         queryset = _users_with_roles().order_by("last_name", "first_name", "pk")
+        role = self.request.query_params.get("role", "").strip()
+        if role:
+            queryset = queryset.filter(
+                pk__in=UserRole.objects.filter(role__code=role).values("user")
+            )
         term = self.request.query_params.get("search", "").strip()
         if term:
             queryset = queryset.filter(
@@ -238,7 +277,8 @@ class UserRoleListView(APIView):
         summary="Asignar un rol a un usuario",
         description=(
             "Los permisos del rol quedan vigentes de inmediato (HU-07, CA1). "
-            "Responde 400 si el usuario ya tiene el rol o si el rol está inactivo."
+            "Responde 400 si el usuario ya tiene el rol, si el rol está inactivo o si es "
+            "`administrador` (se nombra con el comando `set_library_admin`)."
         ),
         request=AssignRoleSerializer,
         responses={201: UserRoleSerializer},
@@ -261,8 +301,9 @@ class UserRoleDetailView(APIView):
     @extend_schema(
         summary="Retirar un rol a un usuario",
         description=(
-            "El usuario pierde los permisos del rol (HU-07, CA2). Un administrador no "
-            "puede retirarse su propio rol de Administrador: responde 400 (HU-07, CA4)."
+            "El usuario pierde los permisos del rol (HU-07, CA2). El rol `administrador` no "
+            "se retira desde la app, ni siquiera a uno mismo: responde 400 (HU-07, CA4). Se "
+            "cambia con el comando `set_library_admin`."
         ),
         responses={204: None},
         tags=["rbac"],
@@ -288,7 +329,7 @@ class MyAccessView(APIView):
     def get(self, request):
         user = request.user
         data = {
-            "roles": sorted(user.get_role_names()),
+            "roles": sorted(user.get_role_codes()),
             "permissions": sorted(user.get_role_permission_codes()),
             "is_superuser": user.is_superuser,
         }
@@ -334,6 +375,25 @@ class MyProfileView(APIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
         return Response(ProfileSerializer(user).data)
+
+
+class MyPrivacyAcceptanceView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Aceptar la política de datos",
+        description=(
+            "Registra que el usuario autenticado acepta la versión vigente de la política de "
+            "tratamiento de datos (parámetro general `privacy-policy-version`), con la fecha. "
+            "Úsalo cuando el perfil traiga `privacy_acceptance_required: true` (cuentas "
+            "anteriores al registro o cambio de versión). Devuelve el perfil."
+        ),
+        request=None,
+        responses=ProfileSerializer,
+        tags=["core"],
+    )
+    def post(self, request):
+        return Response(ProfileSerializer(services.accept_privacy_policy(request.user)).data)
 
 
 # --- «Mis solicitudes» (HU-08) -----------------------------------------------------------
@@ -428,4 +488,74 @@ class MyActivityView(ListAPIView):
             ServiceRequestHistory.objects.filter(request__requester=self.request.user)
             .select_related("request", "changed_by")
             .order_by("-created_at", "-pk")
+        )
+
+
+# --- Attendance with QR (decision 7) ------------------------------------------------------
+
+
+class AttendanceQRView(APIView):
+    @extend_schema(
+        summary="Código QR de asistencia de una sesión",
+        description=(
+            "Para asesorías y capacitaciones aprobadas. Devuelve el `token` que el frontend "
+            "convierte en código QR; sirve desde el inicio de la sesión hasta "
+            "`attendance-qr-hours` (4) horas después. Lo pide quien atiende la asesoría o "
+            "quien gestiona asesorías o capacitaciones (403 si no). 404 si no existe o no "
+            "está aprobada."
+        ),
+        responses=AttendanceQRSerializer,
+        tags=["attendance"],
+    )
+    def get(self, request, pk):
+        service_request = attendance.session(pk)
+        attendance.check_can_manage(request.user, service_request)
+        valid_from, valid_until = attendance.window(service_request)
+        return Response(
+            AttendanceQRSerializer(
+                {
+                    "request_id": service_request.pk,
+                    "token": attendance.issue_token(service_request),
+                    "valid_from": valid_from,
+                    "valid_until": valid_until,
+                }
+            ).data
+        )
+
+
+class AttendanceListView(APIView):
+    @extend_schema(
+        summary="Asistentes de una sesión",
+        description="Quiénes escanearon el QR, con nombre, programa y semestre. Mismo permiso "
+        "que el código QR.",
+        responses=AttendanceRecordSerializer(many=True),
+        tags=["attendance"],
+    )
+    def get(self, request, pk):
+        service_request = attendance.session(pk)
+        attendance.check_can_manage(request.user, service_request)
+        return Response(
+            AttendanceRecordSerializer(service_request.attendance.all(), many=True).data
+        )
+
+
+class AttendanceScanView(APIView):
+    @extend_schema(
+        summary="Registrar mi asistencia",
+        description=(
+            "El asistente envía el contenido del QR con su sesión iniciada. Se guardan su "
+            "nombre, programa y semestre del perfil. 201 la primera vez y 200 si ya estaba "
+            "registrado; 400 si el código no es válido o la asistencia no está abierta."
+        ),
+        request=AttendanceScanSerializer,
+        responses={200: AttendanceRecordSerializer, 201: AttendanceRecordSerializer},
+        tags=["attendance"],
+    )
+    def post(self, request):
+        data = AttendanceScanSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        record, created = attendance.register(data.validated_data["token"], request.user)
+        return Response(
+            AttendanceRecordSerializer(record).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )

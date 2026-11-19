@@ -48,6 +48,18 @@
     }
   },
   {
+    "model": "portal.servicecategory",
+    "pk": 5,
+    "fields": {
+      "name": "Capacitaciones",
+      "slug": "capacitaciones",
+      "description": "[PENDIENTE: confirmar con la Biblioteca] Formación en el uso de recursos y servicios de información de la Biblioteca.",
+      "order": 5,
+      "created_at": "2026-11-10T00:00:00Z",
+      "updated_at": "2026-11-10T00:00:00Z"
+    }
+  },
+  {
     "model": "portal.service",
     "pk": 1,
     "fields": {
@@ -150,6 +162,27 @@
       "order": 1,
       "created_at": "2026-10-05T00:00:00Z",
       "updated_at": "2026-10-05T00:00:00Z"
+    }
+  },
+  {
+    "model": "portal.service",
+    "pk": 6,
+    "fields": {
+      "category": 5,
+      "name": "Capacitaciones",
+      "slug": "capacitaciones",
+      "summary": "Formación en bases de datos, normas y recursos de la Biblioteca.",
+      "description": "[PENDIENTE: confirmar con la Biblioteca] Sesiones de formación para grupos y asignaturas sobre bases de datos, normas de citación y recursos de información.",
+      "target_audience": "Estudiantes, docentes y administrativos",
+      "request_method": "Inicia sesión, elige la línea de capacitación y propone fecha, hora y número de asistentes. El personal de la Biblioteca confirma la solicitud.",
+      "schedule": "[PENDIENTE: confirmar con la Biblioteca] Lunes a viernes, según disponibilidad del personal.",
+      "access_url": "/capacitaciones",
+      "requires_authentication": true,
+      "is_published": true,
+      "is_active": true,
+      "order": 1,
+      "created_at": "2026-11-10T00:00:00Z",
+      "updated_at": "2026-11-10T00:00:00Z"
     }
   }
 ]

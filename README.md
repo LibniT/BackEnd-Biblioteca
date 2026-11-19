@@ -34,12 +34,18 @@ Al arrancar, el contenedor aplica las migraciones solo. Cuando termine, abre:
 | Admin de Django | http://localhost:8000/admin/ |
 | Estado del servicio | http://localhost:8000/api/v1/health/ |
 
-Para crear tu usuario del admin y cargar los servicios iniciales del portal:
+Para crear tu usuario del admin, cargar los servicios iniciales del portal (incluida Capacitaciones), los datos base de la biblioteca y nombrar al administrador de la biblioteca:
 
 ```bash
 docker compose exec web python manage.py createsuperuser
 docker compose exec web python manage.py loaddata portal_services
+docker compose exec web python manage.py seed_library_data
+docker compose exec web python manage.py set_library_admin nombre.apellido@unicesar.edu.co
 ```
+
+`seed_library_data` carga el horario de atención (lunes a viernes 7:00-21:00, sábado 8:00-14:00) si no hay uno, los festivos de Colombia de este año y el siguiente (`--years 2027 2028` para otros), los 5 temas de asesoría y las 4 líneas de formación que confirmó la bibliotecóloga. Correrlo otra vez no duplica nada ni cambia lo que la administración ya editó. Los eventos institucionales sin atención se cargan como festivos en `/api/v1/config/holidays/`.
+
+Ojo: repetir `loaddata portal_services` en una base que ya lo tenía **sobrescribe** los textos de esos servicios editados desde el admin. Para sumar solo Capacitaciones a una base existente, créala desde el admin de Django (Portal › Servicios). El superusuario es solo para el admin de Django; el administrador de la biblioteca es el rol `administrador` (ver «Roles» en la sección 5), y `set_library_admin` necesita que esa cuenta ya exista (que haya iniciado sesión o se haya creado en el admin).
 
 Los textos marcados `[PENDIENTE: confirmar con la Biblioteca]` se corrigen desde el admin, sin tocar código.
 
@@ -88,7 +94,7 @@ Los correos se envían con `notify()` usando las plantillas que el administrador
 | `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | vacíos | cuenta y contraseña de aplicación. **Nunca** en el repo |
 | `DEFAULT_FROM_EMAIL` | `Biblioteca UPC <no-reply@localhost>` | remitente institucional |
 
-**Recordatorios**: `python manage.py send_reminders` avisa a los usuarios de sus reservas aprobadas que empiezan en las próximas 24 horas, una sola vez por reserva. Prográmalo **cada hora** desde un único programador:
+**Recordatorios**: `python manage.py send_reminders` avisa a los usuarios de sus reservas de espacio, asesorías y capacitaciones aprobadas 3 días antes y 1 día antes (decisión 4), una vez en cada momento. Prográmalo **cada hora** desde un único programador:
 
 ```bash
 # cron del servidor (crontab -e)
@@ -109,7 +115,7 @@ Con Celery beat, crea una tarea que llame a `call_command("send_reminders")` y p
 |---|---|---|---|
 | Reserva de espacio aprobada | al terminar | Finalizada | No |
 | Reserva de espacio pendiente | al llegar su hora de inicio (ya no se puede aprobar) | Cancelada | Sí |
-| Préstamo de tablet reservado y no recogido | al terminar su franja | Cancelado | Sí |
+| Préstamo de tablet reservado y no recogido | 1 hora después del inicio (`tablet-pickup-minutes`) | Cancelado | Sí |
 | Asesoría sin resultado registrado | al terminar la cita | Finalizada; «asistió» queda vacío y el facilitador aún puede registrar el resultado real | No |
 
 El sistema queda como autor en el historial y correrlo otra vez no cambia nada. Prográmalo **cada hora**:
@@ -124,7 +130,19 @@ El sistema queda como autor en el historial y correrlo otra vez no cambia nada. 
 */15 * * * * cd /ruta/al/proyecto && docker compose exec -T web python manage.py retry_failed_notifications
 ```
 
-**Parámetros de la Iteración 3** (en `config/settings.py`): `ADVISORY_CANCEL_HOURS` (horas antes de una asesoría hasta las que se puede cancelar o reprogramar, por defecto 2; el administrador lo cambia en el parámetro general `cancel-min-hours`, que tiene prioridad) y `TABLET_LOAN_SLOTS` (franjas diarias de préstamo de tablets, por defecto bloques de 2 horas de 08:00 a 18:00).
+**Parámetros generales** (los edita la administración en `/api/v1/config/parameters/`; las migraciones los crean con estos valores):
+
+| Código | Valor | Para qué |
+|---|---|---|
+| `min-notice-days` | 3 | días de anticipación para pedir un espacio, una asesoría o una capacitación |
+| `cancel-min-hours` | 24 | hasta cuántas horas antes el usuario cancela o reprograma esos servicios |
+| `advisory-duration-minutes` | 60 | duración de una asesoría aprobada sin hora de fin |
+| `advisory-max-group` | 5 | personas por asesoría (más: capacitación) |
+| `tablet-loan-hours` / `tablet-max-loan-hours` | 3 / 4 | duración de un préstamo de tablet |
+| `tablet-max-days-ahead` | 7 | días de anticipación máximos para apartar una tablet |
+| `tablet-pickup-minutes` | 60 | tiempo para recoger la tablet antes de liberarla |
+| `attendance-qr-hours` | 4 | horas desde el inicio de la sesión en que sirve el QR de asistencia |
+| `privacy-policy-version` | Acuerdo 019 de 2020 | versión de la política de datos; al cambiarla todos aceptan de nuevo |
 
 **Datos de demo (Iteración 3)**: después de `migrate`, carga los usuarios, temas y tablets de demo (contraseña `Demo1234!`, solo para uso local):
 
@@ -134,17 +152,22 @@ docker compose exec web python manage.py loaddata fixtures/advisories_demo.json 
 
 | Usuario | Rol | Para mostrar |
 |---|---|---|
-| `admin.demo@unicesar.edu.co` | Administrador | Configurar una jornada (HU-13) |
-| `facilitador.demo@unicesar.edu.co` | Facilitador | Agenda y resultado de citas (HU-15) |
-| `estudiante.demo@unicesar.edu.co` | Usuario | Agendar y cancelar una asesoría (HU-14) y pedir una tablet (HU-22) |
-| `prestamos.demo@unicesar.edu.co` | Responsable de préstamos | Entregar y recibir la tablet (HU-23) |
+| `admin.demo@unicesar.edu.co` | `administrador` | Aprobar una asesoría con fecha y entregar y recibir la tablet (HU-23) |
+| `facilitador.demo@unicesar.edu.co` | `facilitador` | Agenda, asistencia y calificación de citas (HU-15) |
+| `estudiante.demo@unicesar.edu.co` | Sin rol | Solicitar y cancelar una asesoría (HU-14) y pedir una tablet (HU-22) |
+
+**Roles**: hay tres roles del personal, identificados por `code`: `administrador` (Administración de la biblioteca: todos los permisos, incluidos los préstamos de tablets), `facilitador` (su agenda de asesorías y la bandeja de capacitaciones) y `gestor_espacios` (catálogo de espacios, reservas y bloqueos). La comunidad (estudiantes, docentes, administrativos y egresados, que conservan su cuenta institucional con el mismo tipo de usuario) no tiene rol y usa los servicios; los espacios solo los reservan docentes y administrativos. El administrador no se asigna desde la app; se nombra con:
+
+```bash
+docker compose exec web python manage.py set_library_admin nombre.apellido@unicesar.edu.co
+```
 
 ## 6. Despliegue (Release 1.0)
 
 Producción usa `config/settings_production.py` (HTTPS, cookies seguras, HSTS y archivos estáticos con WhiteNoise) y la imagen de `Dockerfile.prod`, que corre con Gunicorn. El contenedor aplica las migraciones al arrancar (`docker/start-prod.sh`).
 
 ```bash
-docker build -f Dockerfile.prod -t backend-biblioteca:1.1.0 .
+docker build -f Dockerfile.prod -t backend-biblioteca:2.0.0 .
 ```
 
 **Variables en el servidor** (nunca en el repo; ver el final de `.env.example`):
@@ -158,6 +181,7 @@ docker build -f Dockerfile.prod -t backend-biblioteca:1.1.0 .
 | `DATABASE_URL` | Supabase, Session pooler, terminada en `?sslmode=require` |
 | `EMAIL_*`, `DEFAULT_FROM_EMAIL` | la cuenta SMTP institucional |
 | `KOHA_OPAC_URL` | el OPAC de la Universidad |
+| `KOHA_STAFF_URL` | el ingreso de Koha para el personal (opcional) |
 | Opcionales | `SECURE_SSL_REDIRECT` (True), `SECURE_HSTS_SECONDS` (31536000), `WEB_CONCURRENCY` (3), `PORT` (8000), `LOG_LEVEL` (INFO) |
 
 Antes de publicar, comprueba la configuración con las variables del servidor:
@@ -172,11 +196,17 @@ python manage.py check --deploy --settings=config.settings_production
 python manage.py backfill_usage
 ```
 
+**Una sola vez, al desplegar el cambio de roles (`core.0004`):** antes de migrar, revisa quién tiene «Responsable de préstamos» (pierde el acceso a tablets, que pasan al administrador). Después de migrar, nombra al administrador de la biblioteca:
+
+```bash
+python manage.py set_library_admin nombre.apellido@unicesar.edu.co
+```
+
 **Trabajos periódicos** (cron del servidor o Celery beat, desde un único programador):
 
 | Comando | Frecuencia | Para qué |
 |---|---|---|
-| `python manage.py send_reminders` | cada hora | recordatorios de reservas (HU-27) |
+| `python manage.py send_reminders` | cada hora | recordatorios 3 días y 1 día antes (HU-27) |
 | `python manage.py check_overdue_loans` | cada 15 minutos | préstamos de tablet vencidos (HU-24) |
 | `python manage.py close_past_requests` | cada hora | cerrar reservas, préstamos y asesorías cuyo tiempo ya pasó |
 | `python manage.py retry_failed_notifications` | cada 15 minutos | reintentar los correos fallidos de las últimas 24 horas (HU-27) |

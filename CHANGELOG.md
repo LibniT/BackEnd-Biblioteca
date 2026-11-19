@@ -4,12 +4,46 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
-Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_plan.md).
+## [2.0.0] - 2026-11-19
+
+Versión mayor: cambia el contrato de la API (roles, asesorías, espacios y tablets; ver las secciones ⚠️). Guía para el frontend en [`docs/CAMBIOS_FRONTEND.md`](docs/CAMBIOS_FRONTEND.md). Al desplegar: respaldo de la base, `migrate` y `seed_library_data` (`advisories.0006` no se puede deshacer).
+
+Correcciones del Sprint 4. Plan en [`docs/iteracion5_plan.md`](docs/iteracion5_plan.md); parte 4/4 (roles, capacitaciones, estadísticas y filtros) en [`docs/plan_correcciones_sprint4_parte4.md`](docs/plan_correcciones_sprint4_parte4.md).
+
+### ⚠️ Cambios de contrato (respuestas de la bibliotecóloga, noviembre de 2026)
+
+- **Asesorías como solicitud que se aprueba** (respuesta 1.1, decisión 2). Ya no hay jornadas ni franjas: se eliminan `manage/schedules/`, sus excepciones y `topics/{id}/slots/`, y las tablas de jornadas y franjas (`advisories.0004` a `0006`; las citas existentes conservan tema, modalidad, facilitador, fecha y horas). `POST /advisories/appointments/` recibe el formulario (tema, modalidad presencial o virtual, necesidad, fecha y hora deseadas, nivel de formación, facultad, programa, semestre, asignatura, `group_size` y `members`, teléfono, `accept_terms`) y queda **Pendiente**. La bibliotecóloga usa `GET /advisories/manage/appointments/` y `POST .../{id}/approve/` (fecha, horas, facilitador y enlace virtual), `.../reject/` y `.../cancel/` (no se aprueba si el facilitador ya tiene otra asesoría aprobada a esa hora: 400). Reprogramar (`.../reschedule/` con `desired_date` y `desired_time`) cancela la solicitud y crea otra Pendiente con `rescheduled_from`. Al cerrar la cita el facilitador registra `attended` y sus notas; quien la solicitó la califica después, una vez, con `POST .../{id}/rate/` (`quality_rating` de 1 a 5 y `comment` opcional; `advisories.0008` agrega `quality_comment`).
+- **Plazos comunes** (tabla 2.5): `min-notice-days` = 3 para pedir espacios, asesorías y capacitaciones (reemplaza `training-min-notice-days`) y `cancel-min-hours` = 24 para que el usuario cancele los tres cuando ya están aprobados; una solicitud pendiente se puede retirar en cualquier momento (`system_config.0005`). El personal no tiene esos límites.
+- **Espacios**: la capacidad ya no limita (desaparece `CAPACITY_EXCEEDED`), los estudiantes no reservan (403 `USER_TYPE_NOT_ALLOWED`) y toda reserva queda Pendiente: se elimina `requires_approval` (`spaces.0007`). Pedir con menos anticipación responde 400 `TOO_SOON`.
+- **Tablets por horas** (respuesta 1.8, decisión 8): hora de inicio libre dentro del horario de la Biblioteca, `hours` 3 por defecto y 4 como máximo, hasta 7 días antes; la tablet se asigna al entregarla (`POST .../deliver/` exige `tablet` con su código interno) y se libera si no se recoge en 1 hora. `GET /tablets/availability/` devuelve horas de inicio cada 30 minutos. Se eliminan `TABLET_LOAN_SLOTS` y `ADVISORY_CANCEL_HOURS` de `config/settings.py` (`tablets.0003` siembra los parámetros).
+- **Recordatorios** 3 días y 1 día antes para espacios, asesorías y capacitaciones, con una plantilla genérica (`notifications.0008`).
+
+### Agregado (respuestas de la bibliotecóloga)
+
+- `python manage.py seed_library_data`: horario de atención, festivos de Colombia, 5 temas de asesoría y 4 líneas de formación.
+- Asistencia con QR (decisión 7): `GET /api/v1/attendance/{request_id}/qr/` da el `token` que el frontend dibuja como QR (sirve desde el inicio de la sesión y durante `attendance-qr-hours`, 4 h); `POST /api/v1/attendance/` con el `token` registra al asistente con nombre, programa y semestre; `GET /api/v1/attendance/{request_id}/` los lista. Migración `core.0007`.
+- Estadísticas: exportación `format=pdf` y la serie `by_semester` (AAAA-1 ene-jun, AAAA-2 jul-dic) en el resumen y en las exportaciones.
+- `staff_url` en `GET /api/v1/portal/koha-opac/` con la variable `KOHA_STAFF_URL` (ingreso de Koha para el personal).
+
+### ⚠️ Cambios de contrato (roles)
+
+- Tres roles del personal en vez de seis (migraciones `core.0003` a `core.0005`): `administrador` («Administración de la biblioteca»), `facilitador` (gana `trainings.manage_requests`) y `gestor_espacios` (antes «Personal de espacios»; gana `spaces.manage_spaces`). Quien tenía «Personal autorizado» pasa a Facilitador. Se borran «Personal autorizado», «Responsable de préstamos» y «Usuario»: **quien tenía «Responsable de préstamos» pierde el acceso a tablets** (los préstamos los maneja el administrador) y la comunidad queda sin rol.
+- `Role.code` (identificador fijo). `roles` trae **códigos** en vez de nombres en el token JWT, `GET /api/v1/me/access/` y `GET /api/v1/users/`; `code` aparece también en `GET /api/v1/roles/` y en el rol de `GET|POST /api/v1/users/{id}/roles/`. Los fixtures referencian roles por código.
+- El rol `administrador` no se asigna ni se retira desde la app (400, también a uno mismo): se nombra con el comando `set_library_admin <correo>`, que deja un solo titular.
+- El facilitador de una jornada de asesoría debe tener el rol `facilitador` (400 al crear o editar la jornada).
+- `fixtures/tablets_demo.json` ya no trae `prestamos.demo`: las tablets las entrega `admin.demo` (cargar con `advisories_demo.json`).
 
 ### Agregado
 
+- `POST /api/v1/register/` (público): la comunidad crea su cuenta con el correo `@unicesar.edu.co` (solo se comprueba el dominio, sin correo de verificación), contraseña, identificación, nombres, apellidos, `user_type` y los campos del perfil; programa y semestre son obligatorios para estudiantes. Exige `accept_privacy: true`. La cuenta queda activa y sin rol; responde 201 con el perfil y luego se inicia sesión con `/token/`. Comparte el límite de 10 intentos por minuto de `/token/` (429).
+- Aceptación de la política de datos (Ley 1581 de 2012): `GET /api/v1/me/` trae `privacy_accepted_at`, `privacy_version` y `privacy_acceptance_required`; `POST /api/v1/me/privacy-acceptance/` registra la aceptación de la versión vigente. La versión es el parámetro general `privacy-policy-version` (sembrado con «Acuerdo 019 de 2020»): al cambiarla, todos deben aceptar de nuevo. Migraciones `core.0006` y `system_config.0004`.
+- `GET /api/v1/users/?role=<code>`: usuarios con ese rol (p. ej. `?role=facilitador` para el formulario de jornadas).
+- Servicio **Capacitaciones** (categoría `capacitaciones`, `access_url=/capacitaciones`) en el fixture `portal_services`. En una base ya cargada, repetir `loaddata portal_services` sobrescribe los textos de los servicios editados desde el admin: ahí es mejor crear Capacitaciones a mano.
+- HU-26 · `GET /api/v1/statistics/summary/` trae `unique_users`, `by_department` y los cruces `by_service_month` y `by_service_department` (`{servicio: {labels, values}}`, con las etiquetas de `by_service`). La exportación XLSX suma la sección «Por dependencia».
+- HU-23 · `GET /api/v1/tablets/manage/loans/`: `status` acepta varios valores separados por coma (`PENDING,APPROVED`; 400 si alguno no existe), `search` busca por radicado (`TB-12`, el `id` del préstamo), código de tablet, correo, nombres o identificación, y `has_incident=true|false` filtra por novedades.
+
 - Paginación para la web y el móvil: todas las listas paginadas aceptan `?page_size=` (por defecto 20, máximo 100). Ver la convención en el README.
-- `search` en `GET /api/v1/notifications/templates/` (nombre, asunto, cuerpo y nombre del evento o del servicio) y en `GET /api/v1/advisories/manage/topics/` (nombre), para que el buscador de esas pantallas pagine en el servidor.
+- `search` en `GET /api/v1/notifications/templates/` (nombre, asunto, cuerpo y nombre del evento o del servicio) y en `GET /api/v1/advisories/manage/topics/` (nombre, descripción y nombre del facilitador de sus jornadas), para que el buscador de esas pantallas pagine en el servidor.
 - HU-20 · `GET /api/v1/spaces/blocks/`: bloqueos vigentes, paginados, filtrables por `space`, `date_from` y `date_to` (aparece todo bloqueo con algún día en el rango). Mismo permiso que crear bloqueos (`spaces.manage_reservations`).
 - HU-20 · `POST /api/v1/spaces/blocks/{id}/cancel/` con `reason` obligatorio: quita el bloqueo sin borrarlo (queda con `cancelled_at`, `cancel_reason` y `cancelled_by` para la auditoría) y sus franjas vuelven a estar disponibles. Las reservas que canceló al crearse no se restauran. 400 si ya estaba cancelado o ya terminó. Migración `spaces.0004`.
 - HU-16 · Tipo (`kind`: `STUDY_ROOM`, `MEETING_ROOM`, `MULTIMEDIA_ROOM`, `CUBICLE`, `LABORATORY`) y ubicación (`location`: `LIBRARY_FLOOR_1`, `LIBRARY_FLOOR_2`) del espacio, opcionales, con `kind_display` y `location_display`. Se editan en `/api/v1/spaces/manage/` y los ve el público en `/api/v1/spaces/`. Migración `spaces.0005`; `spaces.0006` copia los valores que el portal guardaba en el parámetro `space-catalog` (acepta códigos o nombres en español), que ya se puede borrar.

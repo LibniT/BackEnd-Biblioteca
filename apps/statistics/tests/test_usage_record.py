@@ -8,7 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.advisories.models import AdvisoryTopic
-from apps.advisories.tests.conftest import make_appointment, make_schedule, make_slot
+from apps.advisories.tests.conftest import make_appointment
 from apps.core.models import (
     Modality,
     Permission,
@@ -90,15 +90,20 @@ class TestCA1RecordsTheOperation:
         assert record.end_datetime is None
         assert record.final_status == RequestStatus.PENDING
 
-    def test_advisory_takes_dates_and_modality_from_the_slot(
+    def test_advisory_takes_the_assigned_dates_and_its_modality(
         self, django_capture_on_commit_callbacks
     ):
         user = make_user()
-        facilitator = make_user("luis@unicesar.edu.co", user_type=UserType.TEACHER)
         topic = AdvisoryTopic.objects.create(name="Normas APA")
-        schedule = make_schedule(topic, facilitator, modality=Modality.HYBRID)
-        slot = make_slot(schedule, DAY, datetime.time(14), datetime.time(15))
-        appointment = make_appointment(slot, user)
+        appointment = make_appointment(
+            user,
+            topic,
+            RequestStatus.APPROVED,
+            day=DAY,
+            start=datetime.time(14),
+            end=datetime.time(15),
+            modality=Modality.VIRTUAL,
+        )
 
         capture(
             lambda: record_usage(appointment.service_request), django_capture_on_commit_callbacks
@@ -107,7 +112,7 @@ class TestCA1RecordsTheOperation:
         record = StatisticalRecord.objects.get()
         assert record.request_type == RequestType.ADVISORY
         assert record.purpose == "Revisar mi tesis"
-        assert record.modality == Modality.HYBRID
+        assert record.modality == Modality.VIRTUAL
         assert (record.start_datetime, record.end_datetime) == (at(DAY, 14), at(DAY, 15))
         assert record.final_status == RequestStatus.APPROVED
 
@@ -209,7 +214,7 @@ class TestCA3AvailableForReports:
     def test_view_reports_permission_belongs_to_administrador(self):
         permission = Permission.objects.get(code="statistics.view_reports")
         assert Role.objects.filter(
-            name="Administrador", role_permissions__permission=permission
+            code="administrador", role_permissions__permission=permission
         ).exists()
 
 
