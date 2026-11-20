@@ -4,6 +4,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+## [2.0.1] - 2026-11-20
+
+### Corregido
+
+- La agenda del facilitador (`GET /advisories/agenda/` y su detalle) trae `request_id`: sin él no podía pedir el QR de asistencia (`GET /attendance/{request_id}/qr/`), porque la bandeja que lo mostraba es solo de la bibliotecóloga.
+
 ## [2.0.0] - 2026-11-19
 
 Versión mayor: cambia el contrato de la API (roles, asesorías, espacios y tablets; ver las secciones ⚠️). Guía para el frontend en [`docs/CAMBIOS_FRONTEND.md`](docs/CAMBIOS_FRONTEND.md). Al desplegar: respaldo de la base, `migrate` y `seed_library_data` (`advisories.0006` no se puede deshacer).
