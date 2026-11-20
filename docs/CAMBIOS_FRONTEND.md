@@ -144,7 +144,7 @@ Usuario solicita ──► PENDING ──(bibliotecóloga aprueba con fecha)─�
 
 ### Facilitador (agenda)
 
-- `GET advisories/agenda/?view=day|week&date=AAAA-MM-DD` devuelve las asesorías aprobadas que atiende el usuario. Ahora incluye `modality`, `virtual_link` y `group_size`.
+- `GET advisories/agenda/?view=day|week&date=AAAA-MM-DD` devuelve las asesorías aprobadas que atiende el usuario. Ahora incluye `modality`, `virtual_link`, `group_size` y `request_id`, el número de la solicitud con el que el facilitador pide el QR de asistencia (`GET attendance/{request_id}/qr/`).
 - `GET advisories/agenda/appointments/{id}/` devuelve el detalle, ahora con `program`, `semester`, `subject` y `members`, más la calificación del usuario (`quality_rating` y `quality_comment`), que solo se puede leer.
 - `POST advisories/agenda/appointments/{id}/record/` registra el resultado:
   - **cuerpo:** `{ "attended": true, "result": "notas" }`;
