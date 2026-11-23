@@ -49,7 +49,7 @@ SPACES = [
     (
         "Biblioteca",
         40,
-        "Sala general de lectura y estudio de la Biblioteca CRAI.",
+        "Sala general de lectura y estudio de la Biblioteca UPC.",
     ),
     (
         "Sala de Juntas",

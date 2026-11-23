@@ -30,5 +30,5 @@ urlpatterns = [
 # production needs its own storage for them (see README > Despliegue).
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 
-admin.site.site_header = "Administración Biblioteca CRAI UPC"
-admin.site.site_title = "Biblioteca CRAI UPC"
+admin.site.site_header = "Administración Biblioteca UPC"
+admin.site.site_title = "Biblioteca UPC"
