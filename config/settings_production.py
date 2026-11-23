@@ -33,10 +33,32 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",
     *base.MIDDLEWARE[1:],
 ]
-STORAGES = {
+STORAGES: dict[str, dict] = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
+
+# --- Uploaded files (photos, PDFs) in Supabase Storage -----------------------
+# The server's disk is wiped on every deploy and Django does not serve MEDIA with
+# DEBUG off, so uploads go to a public Supabase bucket through its S3 API.
+if STORAGE_BUCKET := env("STORAGE_BUCKET", default=""):
+    STORAGES["default"] = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "bucket_name": STORAGE_BUCKET,
+            "endpoint_url": env("STORAGE_ENDPOINT_URL"),
+            "access_key": env("STORAGE_ACCESS_KEY_ID"),
+            "secret_key": env("STORAGE_SECRET_ACCESS_KEY"),
+            "region_name": env("STORAGE_REGION", default="us-east-1"),
+            "addressing_style": "path",
+            "signature_version": "s3v4",
+            # Public URLs (<ref>.supabase.co/storage/v1/object/public/<bucket>/...),
+            # without signed query strings that expire.
+            "custom_domain": env("STORAGE_PUBLIC_DOMAIN"),
+            "querystring_auth": False,
+            "file_overwrite": False,
+        },
+    }
 
 # --- Logs to stdout, collected by the hosting platform ----------------------
 LOGGING = {
