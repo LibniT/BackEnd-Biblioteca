@@ -1,5 +1,5 @@
 """
-Django settings for the CRAI UPC library backend.
+Django settings for the UPC library backend.
 
 Every value that changes between machines (passwords, database, debug)
 comes from environment variables / the .env file. See .env.example.
@@ -150,9 +150,9 @@ REST_FRAMEWORK = {
 }
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "API Biblioteca CRAI UPC",
+    "TITLE": "API Biblioteca UPC",
     "DESCRIPTION": "Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).",
-    "VERSION": "2.0.0",
+    "VERSION": "2.0.1",
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     # Several models have a `status` field with different choices; name each enum.

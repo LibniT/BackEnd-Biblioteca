@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
-  title: API Biblioteca CRAI UPC
-  version: 2.0.0
+  title: API Biblioteca UPC
+  version: 2.0.1
   description: Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).
 paths:
   /api/v1/advisories/agenda/:
@@ -5863,6 +5863,9 @@ components:
         id:
           type: integer
           readOnly: true
+        request_id:
+          type: integer
+          readOnly: true
         status:
           type: string
         topic:
@@ -5903,6 +5906,7 @@ components:
       - date
       - id
       - modality
+      - request_id
       - requester
       - status
       - topic
@@ -6093,6 +6097,9 @@ components:
         id:
           type: integer
           readOnly: true
+        request_id:
+          type: integer
+          readOnly: true
         status:
           type: string
         topic:
@@ -6173,6 +6180,7 @@ components:
       - id
       - modality
       - need_description
+      - request_id
       - requester
       - requester_email
       - status

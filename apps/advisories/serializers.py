@@ -313,6 +313,8 @@ class AgendaQuerySerializer(serializers.Serializer):
 class AgendaAppointmentSerializer(serializers.ModelSerializer):
     """One appointment of the facilitator's agenda (HU-15, CA1)."""
 
+    # The facilitator asks for the attendance QR with it (GET attendance/{request_id}/qr/).
+    request_id = serializers.IntegerField(source="service_request_id", read_only=True)
     status = serializers.CharField(source="service_request.status")
     topic = serializers.CharField(source="topic.name")
     date = serializers.DateField(source="scheduled_date")
@@ -322,6 +324,7 @@ class AgendaAppointmentSerializer(serializers.ModelSerializer):
         model = AdvisoryAppointment
         fields = [
             "id",
+            "request_id",
             "status",
             "topic",
             "date",

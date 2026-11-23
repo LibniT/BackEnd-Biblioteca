@@ -1,4 +1,4 @@
-# Backend · Biblioteca CRAI UPC
+# Backend · Biblioteca UPC
 
 API REST del Sistema de Gestión de Servicios de la Biblioteca (Universidad Popular del Cesar).
 Hecha con **Django 5.2 LTS + Django REST Framework** y **PostgreSQL 16**. En desarrollo la base corre en Docker; la base compartida y la de producción están en **Supabase**.
@@ -153,8 +153,8 @@ docker compose exec web python manage.py loaddata fixtures/advisories_demo.json 
 | Usuario | Rol | Para mostrar |
 |---|---|---|
 | `admin.demo@unicesar.edu.co` | `administrador` | Aprobar una asesoría con fecha y entregar y recibir la tablet (HU-23) |
-| `facilitador.demo@unicesar.edu.co` | `facilitador` | Agenda, asistencia y calificación de citas (HU-15) |
-| `estudiante.demo@unicesar.edu.co` | Sin rol | Solicitar y cancelar una asesoría (HU-14) y pedir una tablet (HU-22) |
+| `facilitador.demo@unicesar.edu.co` | `facilitador` | Agenda, QR y registro de asistencia de las citas (HU-15) |
+| `estudiante.demo@unicesar.edu.co` | Sin rol | Solicitar, cancelar y calificar una asesoría (HU-14) y pedir una tablet (HU-22) |
 
 **Roles**: hay tres roles del personal, identificados por `code`: `administrador` (Administración de la biblioteca: todos los permisos, incluidos los préstamos de tablets), `facilitador` (su agenda de asesorías y la bandeja de capacitaciones) y `gestor_espacios` (catálogo de espacios, reservas y bloqueos). La comunidad (estudiantes, docentes, administrativos y egresados, que conservan su cuenta institucional con el mismo tipo de usuario) no tiene rol y usa los servicios; los espacios solo los reservan docentes y administrativos. El administrador no se asigna desde la app; se nombra con:
 
@@ -167,7 +167,7 @@ docker compose exec web python manage.py set_library_admin nombre.apellido@unice
 Producción usa `config/settings_production.py` (HTTPS, cookies seguras, HSTS y archivos estáticos con WhiteNoise) y la imagen de `Dockerfile.prod`, que corre con Gunicorn. El contenedor aplica las migraciones al arrancar (`docker/start-prod.sh`).
 
 ```bash
-docker build -f Dockerfile.prod -t backend-biblioteca:2.0.0 .
+docker build -f Dockerfile.prod -t backend-biblioteca:2.0.1 .
 ```
 
 **Variables en el servidor** (nunca en el repo; ver el final de `.env.example`):

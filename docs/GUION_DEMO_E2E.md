@@ -1,6 +1,6 @@
 # Guion de demo E2E · Módulo de espacios (HU-16 a HU-20)
 
-Recorrido de punta a punta del módulo de espacios de la Biblioteca CRAI: un visitante
+Recorrido de punta a punta del módulo de espacios de la Biblioteca UPC: un visitante
 consulta el catálogo y la disponibilidad, un estudiante solicita una reserva, el
 personal de espacios la gestiona desde la bandeja y finalmente bloquea un espacio. En
 cada paso se indica qué responde la API y qué queda guardado (estado, historial y
