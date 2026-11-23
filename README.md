@@ -1,4 +1,4 @@
-# Backend · Biblioteca CRAI UPC
+# Backend · Biblioteca UPC
 
 API REST del Sistema de Gestión de Servicios de la Biblioteca (Universidad Popular del Cesar).
 Hecha con **Django 5.2 LTS + Django REST Framework** y **PostgreSQL 16**. En desarrollo la base corre en Docker; la base compartida y la de producción están en **Supabase**.

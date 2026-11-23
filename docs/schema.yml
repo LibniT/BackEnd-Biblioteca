@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: API Biblioteca CRAI UPC
+  title: API Biblioteca UPC
   version: 2.0.1
   description: Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).
 paths:
