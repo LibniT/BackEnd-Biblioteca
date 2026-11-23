@@ -4,7 +4,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
-## [2.0.1] - 2026-11-20
+## [2.0.1] - 2026-11-22
+
+### Cambiado
+
+- La API se llama «API Biblioteca UPC» (Swagger, panel de administración y documentación): se quita «CRAI».
 
 ### Corregido
 
