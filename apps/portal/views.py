@@ -19,12 +19,16 @@ from rest_framework.views import APIView
 from apps.core.permissions import HasPermissionCode
 
 from . import selectors, services
-from .models import Content, ContentKind, ContentStatus, ResourceCategory
+from .models import Content, ContentKind, ContentStatus, Guide, HomePhoto, ResourceCategory
 from .serializers import (
     AcademicResourceWriteSerializer,
     ContentReorderSerializer,
     ContentSerializer,
     ContentWriteSerializer,
+    GuideSerializer,
+    GuideWriteSerializer,
+    HomePhotoReorderSerializer,
+    HomePhotoSerializer,
     KohaOpacStatusSerializer,
     RepositoryStatusSerializer,
     ResourceCategoryWithResourcesSerializer,
@@ -502,3 +506,191 @@ class ResourceManageDetailView(ResourceManageMixin, RetrieveUpdateDestroyAPIView
 
     def get_queryset(self):
         return selectors.all_resources()
+
+
+# --- Library guides (HU-29) --------------------------------------------------------------
+
+MANAGE_HOME_PHOTOS = "portal.manage_home_photos"
+
+
+def _delete_replaced(field_file_name: str, storage) -> None:
+    """The bucket keeps every file: remove the one a guide or photo no longer uses."""
+    if field_file_name:
+        storage.delete(field_file_name)
+
+
+@extend_schema(
+    summary="Guías publicadas",
+    description="Las guías que publica la biblioteca, sin sesión. `updated_at` lleva fecha y "
+    "hora: sirve para saber si la copia guardada en el celular está al día.",
+    tags=["portal"],
+)
+class GuideListView(ListAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = GuideSerializer
+    queryset = Guide.objects.filter(is_published=True)
+
+
+@extend_schema(summary="Detalle de una guía publicada", tags=["portal"])
+class GuideDetailView(RetrieveAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = GuideSerializer
+    queryset = Guide.objects.filter(is_published=True)
+
+
+class GuideManageMixin:
+    """Guides are portal contents: `portal.manage_content`."""
+
+    permission_classes = [HasPermissionCode]
+    required_permission = MANAGE_CONTENT
+    serializer_class = GuideWriteSerializer
+    queryset = Guide.objects.all()
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Guías (administración)",
+        description="Todas, publicadas u ocultas.",
+        responses=GuideSerializer(many=True),
+        tags=["portal"],
+    ),
+    post=extend_schema(
+        summary="Crear guía (administración)",
+        description=(
+            "Escrita (`body`), con enlace (`link`) o con PDF (`file`, solo PDF de hasta 10 MB, "
+            "por multipart/form-data); necesita al menos una de las tres. `is_published` la "
+            "muestra a la comunidad."
+        ),
+        responses={201: GuideSerializer},
+        tags=["portal"],
+    ),
+)
+class GuideManageListView(GuideManageMixin, ListCreateAPIView):
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user, updated_by=self.request.user)
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Detalle de una guía (administración)", responses=GuideSerializer, tags=["portal"]
+    ),
+    put=extend_schema(
+        summary="Editar guía (administración)", responses=GuideSerializer, tags=["portal"]
+    ),
+    patch=extend_schema(
+        summary="Editar parcialmente una guía (administración)",
+        description="`is_published` la publica u oculta; `link: null` quita el enlace; con un "
+        "PDF nuevo va por multipart/form-data y `file: null` lo quita.",
+        responses=GuideSerializer,
+        tags=["portal"],
+    ),
+    delete=extend_schema(summary="Eliminar guía (administración)", tags=["portal"]),
+)
+class GuideManageDetailView(GuideManageMixin, RetrieveUpdateDestroyAPIView):
+    def perform_update(self, serializer):
+        old = serializer.instance.file.name
+        guide = serializer.save(updated_by=self.request.user)
+        if old != guide.file.name:
+            _delete_replaced(old, guide.file.storage)
+
+    def perform_destroy(self, instance):
+        name, storage = instance.file.name, instance.file.storage
+        instance.delete()
+        _delete_replaced(name, storage)
+
+
+# --- Photos of the home screen (#290) ----------------------------------------------------
+
+
+@extend_schema(
+    summary="Fotos de Inicio publicadas",
+    description="Las fotos del carrusel de Inicio, en su orden (máximo 5), sin sesión.",
+    tags=["portal"],
+)
+class HomePhotoListView(ListAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = HomePhotoSerializer
+    pagination_class = None
+    queryset = HomePhoto.objects.filter(is_published=True)
+
+
+class HomePhotoManageMixin:
+    """Requires `portal.manage_home_photos` (a role or the person's extra permission)."""
+
+    permission_classes = [HasPermissionCode]
+    required_permission = MANAGE_HOME_PHOTOS
+    serializer_class = HomePhotoSerializer
+    queryset = HomePhoto.objects.all()
+
+
+@extend_schema_view(
+    get=extend_schema(summary="Fotos de Inicio (administración)", tags=["portal"]),
+    post=extend_schema(
+        summary="Agregar foto de Inicio (administración)",
+        description=(
+            "Por multipart/form-data: `image` (JPG, PNG o WEBP de hasta 5 MB), `description` "
+            "(obligatoria, para el lector de pantalla), `order` e `is_published`. Con 5 "
+            "publicadas, publicar otra responde 400."
+        ),
+        tags=["portal"],
+    ),
+)
+class HomePhotoManageListView(HomePhotoManageMixin, ListCreateAPIView):
+    pagination_class = None
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        # Lock the published ones so two requests cannot publish the sixth at once.
+        list(HomePhoto.objects.select_for_update().filter(is_published=True))
+        serializer.is_valid(raise_exception=True)
+        serializer.save(created_by=self.request.user, updated_by=self.request.user)
+
+
+@extend_schema_view(
+    get=extend_schema(summary="Detalle de una foto de Inicio (administración)", tags=["portal"]),
+    put=extend_schema(summary="Editar foto de Inicio (administración)", tags=["portal"]),
+    patch=extend_schema(
+        summary="Editar parcialmente una foto de Inicio (administración)",
+        description="`is_published` la publica u oculta (máximo 5 publicadas); una imagen "
+        "nueva va por multipart/form-data.",
+        tags=["portal"],
+    ),
+    delete=extend_schema(summary="Eliminar foto de Inicio (administración)", tags=["portal"]),
+)
+class HomePhotoManageDetailView(HomePhotoManageMixin, RetrieveUpdateDestroyAPIView):
+    @transaction.atomic
+    def perform_update(self, serializer):
+        list(HomePhoto.objects.select_for_update().filter(is_published=True))
+        old = serializer.instance.image.name
+        photo = serializer.save(updated_by=self.request.user)
+        if old != photo.image.name:
+            _delete_replaced(old, photo.image.storage)
+
+    def perform_destroy(self, instance):
+        name, storage = instance.image.name, instance.image.storage
+        instance.delete()
+        _delete_replaced(name, storage)
+
+
+class HomePhotoReorderView(HomePhotoManageMixin, APIView):
+    @extend_schema(
+        summary="Ordenar fotos de Inicio (administración)",
+        description="Recibe `items: [{id, order}]` y cambia el orden de todas en una sola "
+        "transacción; un id repetido o inexistente responde 400 sin cambiar nada.",
+        request=HomePhotoReorderSerializer,
+        responses=HomePhotoSerializer(many=True),
+        tags=["portal"],
+    )
+    def post(self, request):
+        serializer = HomePhotoReorderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        new_order = {item["id"]: item["order"] for item in serializer.validated_data["items"]}
+        with transaction.atomic():
+            photos = list(HomePhoto.objects.select_for_update().filter(pk__in=new_order))
+            now = timezone.now()
+            for photo in photos:
+                photo.order = new_order[photo.pk]
+                photo.updated_by = request.user
+                photo.updated_at = now  # bulk_update skips auto_now
+            HomePhoto.objects.bulk_update(photos, ["order", "updated_by", "updated_at"])
+        return Response(HomePhotoSerializer(HomePhoto.objects.all(), many=True).data)

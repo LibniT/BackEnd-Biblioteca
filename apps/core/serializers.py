@@ -52,6 +52,9 @@ class UserRoleSerializer(serializers.ModelSerializer):
 
 class UserWithRolesSerializer(serializers.ModelSerializer):
     roles = serializers.SerializerMethodField(help_text="Códigos de los roles del usuario.")
+    extra_permissions = serializers.SerializerMethodField(
+        help_text="Permisos adicionales de la persona, aparte de sus roles."
+    )
 
     class Meta:
         model = User
@@ -64,10 +67,14 @@ class UserWithRolesSerializer(serializers.ModelSerializer):
             "user_type",
             "is_active",
             "roles",
+            "extra_permissions",
         ]
 
     def get_roles(self, user) -> list[str]:
         return sorted(ur.role.code for ur in user.user_roles.all())
+
+    def get_extra_permissions(self, user) -> list[str]:
+        return sorted(extra.permission.code for extra in user.extra_permissions.all())
 
 
 class UserActiveSerializer(serializers.Serializer):
@@ -97,8 +104,34 @@ class MyAccessSerializer(serializers.Serializer):
     roles = serializers.ListField(
         child=serializers.CharField(), help_text="Códigos de los roles activos."
     )
-    permissions = serializers.ListField(child=serializers.CharField())
+    permissions = serializers.ListField(
+        child=serializers.CharField(), help_text="Los de sus roles más los adicionales."
+    )
+    extra_permissions = serializers.ListField(
+        child=serializers.CharField(), help_text="Permisos adicionales dados a la persona."
+    )
     is_superuser = serializers.BooleanField()
+
+
+class ExtraPermissionsSerializer(serializers.Serializer):
+    """Body of PUT /users/<id>/permissions/: the whole list, it replaces the current one."""
+
+    permissions = serializers.ListField(
+        child=serializers.ChoiceField(
+            choices=[
+                "portal.manage_content",
+                "portal.manage_home_photos",
+                "system_config.manage_parameters",
+            ],
+            error_messages={"invalid_choice": "Ese permiso no se puede dar por persona."},
+        ),
+        allow_empty=True,
+        help_text="portal.manage_content (novedades), portal.manage_home_photos (fotos de "
+        "Inicio) y system_config.manage_parameters (parámetros). Lista vacía = ninguno.",
+    )
+
+    def validate_permissions(self, value):
+        return list(dict.fromkeys(value))
 
 
 # --- User profile (RF-06 / HU-06) ---------------------------------------------------
@@ -497,8 +530,37 @@ class AttendanceScanSerializer(serializers.Serializer):
 
 
 class AttendanceRecordSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
     request_id = serializers.IntegerField(source="service_request_id")
+    user_id = serializers.UUIDField(allow_null=True, help_text="null si no tiene cuenta.")
     full_name = serializers.CharField()
+    user_type = serializers.CharField(help_text="STUDENT, TEACHER, ADMINISTRATIVE o vacío.")
     program = serializers.CharField()
     semester = serializers.CharField()
+    method = serializers.CharField(help_text="QR o MANUAL.")
     created_at = serializers.DateTimeField()
+
+
+class AttendanceManualSerializer(serializers.Serializer):
+    """Someone with an account (`user`) or, without one, their name."""
+
+    user = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.filter(is_active=True),
+        required=False,
+        allow_null=True,
+        help_text="id de la persona si tiene cuenta; sus datos salen del perfil.",
+        error_messages={"does_not_exist": "El usuario no existe o está inactivo."},
+    )
+    full_name = serializers.CharField(
+        required=False, allow_blank=True, max_length=201, help_text="Sin cuenta: obligatorio."
+    )
+    user_type = serializers.ChoiceField(choices=UserType.choices, required=False, allow_blank=True)
+    program = serializers.CharField(required=False, allow_blank=True, max_length=150)
+    semester = serializers.CharField(required=False, allow_blank=True, max_length=10)
+
+    def validate(self, attrs):
+        if not attrs.get("user") and not attrs.get("full_name", "").strip():
+            raise serializers.ValidationError(
+                {"full_name": ["Escribe el nombre de quien asistió o elige su cuenta."]}
+            )
+        return attrs

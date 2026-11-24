@@ -199,7 +199,7 @@ class TestCA1IndicatorsWithFilters:
             make_record()
 
         # One query per series, whatever the number of records.
-        with django_assert_max_num_queries(12):
+        with django_assert_max_num_queries(18):
             response = admin_client.get(SUMMARY_URL, PERIOD)
 
         assert response.json()["total"] == 30

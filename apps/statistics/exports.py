@@ -33,6 +33,11 @@ DETAIL_COLUMNS = [
     ("Finalidad", "purpose"),
     ("Inicio del servicio", "start_datetime"),
     ("Fin del servicio", "end_datetime"),
+    ("Sede", "campus"),
+    ("Temática", "topic"),
+    ("Tiempo de respuesta (h)", "response_hours"),
+    ("Duración del préstamo (h)", "loan_hours"),
+    ("Calificación", "rating"),
 ]
 DIMENSION_TITLES = {
     "by_service": "Por servicio",
@@ -43,6 +48,9 @@ DIMENSION_TITLES = {
     "by_department": "Por dependencia",
     "by_status": "Por estado",
     "by_modality": "Por modalidad",
+    "by_campus": "Por sede",
+    "by_topic": "Por temática",
+    "by_weekday": "Por día de la semana",
 }
 
 
@@ -72,7 +80,17 @@ def detail_rows(records: QuerySet[StatisticalRecord]):
 def summary_rows(summary: dict, period: str):
     yield ["Periodo", period]
     yield ["Total de usos", summary["total"]]
-    for name in [*DIMENSIONS, "by_month", "by_semester"]:
+    yield ["Asistentes registrados", summary["attendees"]]
+    yield ["Calificación promedio", summary["average_rating"] or "Sin calificaciones"]
+    response = summary["response_hours"]
+    for label, hours in zip(response["labels"], response["values"], strict=True):
+        yield [f"Horas hasta la primera respuesta · {label}", hours]
+    loans = summary["tablet_loans"]
+    if loans["returned"]:
+        yield ["Tablets: duración promedio (h)", loans["average_hours"]]
+        yield [f"Tablets: {loans['standard_hours']} h o menos", loans["up_to_standard"]]
+        yield ["Tablets: devueltas antes de 1 h", loans["under_one_hour"]]
+    for name in [*DIMENSIONS, "by_topic", "by_month", "by_semester", "by_weekday"]:
         yield []
         yield [DIMENSION_TITLES[name], "Usos"]
         series = summary[name]

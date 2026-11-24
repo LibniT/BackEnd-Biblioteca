@@ -50,6 +50,24 @@ class StatisticalRecord(TimeStampedModel):
     end_datetime = models.DateTimeField("fin del servicio", null=True, blank=True)
     modality = models.CharField("modalidad", max_length=20, choices=Modality.choices, blank=True)
     final_status = models.CharField("estado final", max_length=30, choices=RequestStatus.choices)
+    # Indicators the librarian asked for (table 2.7): quality in times and topics.
+    campus = models.CharField("sede", max_length=20, default=NOT_INFORMED)
+    topic = models.CharField(
+        "temática",
+        max_length=150,
+        blank=True,
+        help_text="Tema de la asesoría o línea de formación.",
+    )
+    response_hours = models.FloatField(
+        "horas hasta la primera respuesta",
+        null=True,
+        blank=True,
+        help_text="Desde la solicitud hasta que el personal aprueba, rechaza o propone otra fecha.",
+    )
+    loan_hours = models.FloatField(
+        "horas de préstamo", null=True, blank=True, help_text="De la entrega a la devolución."
+    )
+    rating = models.PositiveSmallIntegerField("calificación", null=True, blank=True)
 
     class Meta:
         verbose_name = "registro estadístico"

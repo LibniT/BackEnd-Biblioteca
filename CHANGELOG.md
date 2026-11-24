@@ -13,6 +13,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 - Reserva de espacio: `support_resources` (`LAPTOP`, `HDMI`, `NETWORK_CABLE`, `MOUSE`, `MARKERS`); `additional_requirements` son las novedades, hasta 500 caracteres.
 - Tablets (#252, #310): `device_type`, `brand` y `asset_value` en el inventario; en la entrega, `format_condition` (`NEW`, `OPTIMAL`, `OTHER`; con `OTHER` las observaciones son obligatorias) y `signature` (firma en pantalla). Al registrar la devolución se guarda `receipt_code`, el SHA-256 de los datos de la constancia. El detalle del personal trae el serial, la marca, el tipo, el valor, el programa del usuario y el cargo de quien entrega y recibe.
 - Producción: con `STORAGE_BUCKET` los archivos subidos van a Supabase Storage (antes se perdían en cada despliegue).
+- Asistencia: registro a mano (`POST /attendance/{id}/manual/`), también de quien no tiene cuenta; cada asistente trae `user_id`, `user_type` y `method` (`QR` o `MANUAL`).
+- Estadísticas: `by_campus`, `by_topic`, `by_weekday`, `response_hours` (horas hasta la primera respuesta del personal), `tablet_loans` (duración de los préstamos), `average_rating`, `attendees` y `attendees_by_service`; filtros `department` y `campus`. La exportación suma las columnas Sede, Temática, Tiempo de respuesta, Duración del préstamo y Calificación.
+- Guías de la biblioteca (HU-29): `GET /portal/guides/` sin sesión y su administración en `/portal/manage/guides/`, escritas, con enlace o con PDF (hasta 10 MB).
+- Fotos de Inicio (#290): `GET /portal/home-photos/` sin sesión y su administración en `/portal/manage/home-photos/` (máximo 5 publicadas, con orden); permiso nuevo `portal.manage_home_photos`.
+- Permisos adicionales por persona (#256, #296): `GET`/`PUT /users/{id}/permissions/` con novedades, fotos de Inicio y parámetros; se suman a los roles y solo valen con al menos un rol. `/me/access/` y la búsqueda de usuarios traen `extra_permissions`.
+
+### Al desplegar
+
+- `migrate` y después `python manage.py backfill_usage --refresh` una vez, para llenar la sede, la temática, los tiempos y la calificación de los registros de uso que ya existen.
 
 ### ⚠️ Cambia el contrato
 

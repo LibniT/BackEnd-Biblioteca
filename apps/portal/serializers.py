@@ -1,14 +1,20 @@
 from urllib.parse import urlsplit
 
 from django.utils import timezone
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
+from apps.core.uploads import image_error_messages, validate_image
+
 from .models import (
+    MAX_PUBLISHED_HOME_PHOTOS,
     AcademicResource,
     Content,
     ContentKind,
     ContentStatus,
+    Guide,
+    HomePhoto,
     ResourceCategory,
     Service,
     ServiceCategory,
@@ -437,3 +443,152 @@ class AcademicResourceWriteSerializer(serializers.ModelSerializer):
                 {"name": ["Ya existe un recurso con este nombre en la categoría."]}
             )
         return attrs
+
+
+# --- Library guides (HU-29) --------------------------------------------------------------
+
+MAX_GUIDE_PDF_BYTES = 10 * 1024 * 1024
+GUIDE_EMPTY_MESSAGE = "La guía necesita el texto, un enlace o un PDF."
+
+
+class GuideFileSerializer(serializers.Serializer):
+    url = serializers.CharField()
+    name = serializers.CharField()
+    size = serializers.IntegerField(help_text="Bytes.")
+
+
+class GuideSerializer(serializers.ModelSerializer):
+    """A guide as the community and the staff see it. `file` is null without a PDF."""
+
+    file = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Guide
+        fields = [
+            "id",
+            "title",
+            "description",
+            "body",
+            "link",
+            "file",
+            "campus",
+            "is_published",
+            "created_at",
+            "updated_at",
+        ]
+
+    @extend_schema_field(GuideFileSerializer(allow_null=True))
+    def get_file(self, guide) -> dict | None:
+        if not guide.file:
+            return None
+        request = self.context.get("request")
+        url = guide.file.url
+        return {
+            "url": request.build_absolute_uri(url) if request else url,
+            "name": guide.file_name or guide.file.name.rsplit("/", 1)[-1],
+            "size": guide.file.size,
+        }
+
+
+class GuideWriteSerializer(serializers.ModelSerializer):
+    """Create or edit a guide. The PDF goes as multipart/form-data in `file` (only PDF, up to
+    10 MB); without a new PDF the body can be JSON, and `file: null` removes it. `link: null`
+    removes the link (a link guide turned into a written one)."""
+
+    link = serializers.URLField(required=False, allow_blank=True, allow_null=True, max_length=500)
+    file = serializers.FileField(required=False, allow_null=True, allow_empty_file=False)
+
+    class Meta:
+        model = Guide
+        fields = ["title", "description", "body", "link", "file", "campus", "is_published"]
+
+    def validate_link(self, value):
+        return value or ""
+
+    def validate_file(self, upload):
+        if not upload:
+            return ""
+        if upload.size > MAX_GUIDE_PDF_BYTES:
+            raise serializers.ValidationError("El PDF no puede pesar más de 10 MB.")
+        head = upload.read(5)
+        upload.seek(0)
+        if head != b"%PDF-":
+            raise serializers.ValidationError("El archivo debe ser un PDF.")
+        return upload
+
+    def validate(self, attrs):
+        current = self.instance
+        body = attrs.get("body", current.body if current else "")
+        link = attrs.get("link", current.link if current else "")
+        file = attrs.get("file", current.file if current else "")
+        if not (body.strip() or link or file):
+            raise serializers.ValidationError({"detail": [GUIDE_EMPTY_MESSAGE]})
+        if attrs.get("file"):
+            attrs["file_name"] = attrs["file"].name
+        elif "file" in attrs:
+            attrs["file_name"] = ""
+        return attrs
+
+    def to_representation(self, instance):
+        return GuideSerializer(instance, context=self.context).data
+
+
+# --- Photos of the home screen (#290) ----------------------------------------------------
+
+TOO_MANY_PHOTOS_MESSAGE = (
+    f"Ya hay {MAX_PUBLISHED_HOME_PHOTOS} fotos publicadas; oculta una antes de publicar otra."
+)
+
+
+class HomePhotoSerializer(serializers.ModelSerializer):
+    image = serializers.ImageField(
+        error_messages=image_error_messages("La imagen"),
+        help_text="JPG, PNG o WEBP de hasta 5 MB, por multipart/form-data.",
+    )
+
+    class Meta:
+        model = HomePhoto
+        fields = ["id", "image", "description", "order", "is_published", "updated_at"]
+        read_only_fields = ["id", "updated_at"]
+        extra_kwargs = {
+            "description": {
+                "error_messages": {
+                    "required": "La descripción es obligatoria (la lee el lector de pantalla).",
+                    "blank": "La descripción es obligatoria (la lee el lector de pantalla).",
+                }
+            }
+        }
+
+    def validate_image(self, image):
+        if not image:
+            raise serializers.ValidationError("La imagen es obligatoria.")
+        return validate_image(image, "La imagen")
+
+    def validate(self, attrs):
+        publishing = attrs.get(
+            "is_published", self.instance.is_published if self.instance else False
+        )
+        if publishing:
+            others = HomePhoto.objects.filter(is_published=True)
+            if self.instance:
+                others = others.exclude(pk=self.instance.pk)
+            if others.count() >= MAX_PUBLISHED_HOME_PHOTOS:
+                raise serializers.ValidationError({"is_published": [TOO_MANY_PHOTOS_MESSAGE]})
+        return attrs
+
+
+class HomePhotoReorderSerializer(serializers.Serializer):
+    """Body of POST /api/v1/portal/manage/home-photos/reorder/."""
+
+    items = ContentReorderItemSerializer(many=True, allow_empty=False)
+
+    def validate_items(self, items):
+        ids = [item["id"] for item in items]
+        if len(set(ids)) != len(ids):
+            raise serializers.ValidationError("Hay fotos repetidas en la lista.")
+        existing = set(HomePhoto.objects.filter(pk__in=ids).values_list("pk", flat=True))
+        if missing := [pk for pk in ids if pk not in existing]:
+            raise serializers.ValidationError(
+                f"No existen fotos con id: {', '.join(map(str, missing))}."
+            )
+        return items

@@ -241,7 +241,7 @@ Los correos de recordatorio salen 3 días y 1 día antes para espacios, asesorí
 
 ---
 
-## 10. Versión 2.1.0: datos de la persona, «Tus datos» y constancia de tablet
+## 10. Versión 2.1.0: datos de la persona, solicitudes, constancia, asistencia, estadísticas, guías, fotos y permisos
 
 ### Perfil y registro 🟢
 
@@ -287,6 +287,50 @@ Asesoría, capacitación, reserva y tablet reciben `contact_phone`, `campus`, `e
   - en `delivery` y `return_record`, `responsible_position` (el cargo);
   - en `delivery`, `format_condition` y `signature`;
   - `receipt_code`: el SHA-256 de la constancia, que se calcula al registrar la devolución. Sirve para comprobar un PDF desde el servidor.
+
+### Asistencia: registro a mano 🟢
+
+- `POST attendance/{request_id}/manual/` (quien atiende la sesión o la gestiona):
+  - con cuenta: `{"user": "<uuid>"}`; los datos salen del perfil y, si ya escaneó, responde 200 sin duplicar;
+  - sin cuenta: `{"full_name": "Pedro Ruiz", "user_type": "STUDENT", "program": "Música", "semester": "3"}`.
+- Se puede desde el inicio de la sesión, también después de que vence el QR. No hay que «abrir» ni «cerrar»: el QR vale `attendance-qr-hours` (4) desde el inicio.
+- Cualquiera con cuenta puede escanear (no se exige estar inscrito: hay capacitaciones grupales).
+- `GET attendance/{request_id}/` trae en cada asistente `id`, `user_id` (null sin cuenta), `user_type` y `method` (`QR` o `MANUAL`).
+
+### Estadísticas 🟢
+
+`GET statistics/summary/` suma:
+
+| Campo | Qué es |
+|---|---|
+| `by_campus`, `by_topic`, `by_weekday` | series `{labels, values}`; la temática es el tema de la asesoría o la línea de la capacitación; el día va de lunes a domingo |
+| `response_hours` | horas promedio hasta la primera respuesta del personal (aprobar, rechazar o proponer fecha), por servicio |
+| `tablet_loans` | `returned`, `average_hours`, `standard_hours` (3), `up_to_standard` y `under_one_hour` |
+| `average_rating`, `rated` | calificación promedio (1 a 5) y cuántos servicios se calificaron |
+| `attendees`, `attendees_by_service` | asistentes registrados (QR o a mano) |
+
+Filtros nuevos: `department` (facultad) y `campus` (`Valledupar`, `Aguachica` o `No informado`). El CSV y el Excel suman las columnas Sede, Temática, Tiempo de respuesta (h), Duración del préstamo (h) y Calificación.
+
+### Guías de la biblioteca 🟢
+
+- Comunidad, sin sesión: `GET portal/guides/` y `GET portal/guides/{id}/` (solo publicadas).
+- Administración (`portal.manage_content`): `GET`/`POST portal/manage/guides/` y `GET`/`PUT`/`PATCH`/`DELETE portal/manage/guides/{id}/`.
+- Campos: `title`, `description`, `body` (escrita), `link`, `file`, `campus` e `is_published`. Necesita al menos el texto, el enlace o el PDF.
+- El PDF va en `file` por `multipart/form-data` (solo PDF, hasta 10 MB); sin PDF nuevo puede ir JSON, y `file: null` lo quita. `link: null` quita el enlace.
+- La respuesta trae `file: {url, name, size}` o `null`, y `updated_at` con fecha y hora para saber si la copia del celular está al día.
+
+### Fotos de Inicio 🟢
+
+- Comunidad, sin sesión: `GET portal/home-photos/` (las publicadas, en orden, sin paginar).
+- Administración (`portal.manage_home_photos`): `GET`/`POST portal/manage/home-photos/`, `GET`/`PUT`/`PATCH`/`DELETE portal/manage/home-photos/{id}/` y `POST portal/manage/home-photos/reorder/` con `{"items": [{"id", "order"}]}`.
+- La imagen va en `image` por `multipart/form-data` (JPG, PNG o WEBP, hasta 5 MB). `description` es obligatoria (la lee el lector de pantalla).
+- Máximo 5 publicadas: publicar la sexta responde 400 en `is_published`.
+
+### Permisos adicionales por persona 🟢
+
+- `GET`/`PUT users/{id}/permissions/` (con `core.manage_roles`). El `PUT` recibe la lista completa: `{"permissions": ["portal.manage_content", "portal.manage_home_photos", "system_config.manage_parameters"]}` (novedades, fotos de Inicio y parámetros); lista vacía = ninguno.
+- Solo a quien tiene al menos un rol (si no, 400), y dejan de valer si se queda sin roles.
+- `GET me/access/` trae `extra_permissions` y `permissions` ya los incluye; la búsqueda `GET users/` trae `extra_permissions` en cada persona.
 
 ---
 

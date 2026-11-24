@@ -15,7 +15,14 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 
 from apps.system_config.business_days import int_parameter
 
-from .models import AttendanceRecord, RequestStatus, RequestType, ServiceRequest, User
+from .models import (
+    AttendanceMethod,
+    AttendanceRecord,
+    RequestStatus,
+    RequestType,
+    ServiceRequest,
+    User,
+)
 
 SALT = "attendance-qr"
 HOURS_PARAMETER = "attendance-qr-hours"
@@ -29,6 +36,7 @@ MANAGE_PERMISSION = {
 
 INVALID_TOKEN_MESSAGE = "El código QR no es válido."
 NOT_OPEN_MESSAGE = "La asistencia de esta sesión no está abierta."
+NOT_STARTED_MESSAGE = "La sesión aún no ha empezado."
 
 
 def window(service_request: ServiceRequest) -> tuple[datetime.datetime, datetime.datetime]:
@@ -88,6 +96,11 @@ def register(token: str, user: User) -> tuple[AttendanceRecord, bool]:
     start, end = window(service_request)
     if not start <= timezone.now() <= end:
         raise ValidationError({"token": [NOT_OPEN_MESSAGE]})
+    return _record_user(service_request, user, method=AttendanceMethod.QR)
+
+
+def _record_user(service_request, user, *, method, registered_by=None):
+    """The person's record in the session; a second one keeps the first."""
     existing = AttendanceRecord.objects.filter(service_request=service_request, user=user).first()
     if existing:
         return existing, False
@@ -99,7 +112,39 @@ def register(token: str, user: User) -> tuple[AttendanceRecord, bool]:
                 full_name=user.get_full_name().upper(),
                 program=user.program,
                 semester=user.semester,
+                user_type=user.user_type,
+                method=method,
+                registered_by=registered_by,
             )
-    except IntegrityError:  # the same person scanned twice at the same moment
+    except IntegrityError:  # the same person registered twice at the same moment
         return AttendanceRecord.objects.get(service_request=service_request, user=user), False
+    return record, True
+
+
+@transaction.atomic
+def register_manually(
+    service_request: ServiceRequest, actor: User, *, user: User | None = None, **person
+) -> tuple[AttendanceRecord, bool]:
+    """The facilitator records someone who could not scan (no phone or no account).
+
+    With `user` the data comes from the account; without it, from `person` (full_name,
+    program, semester, user_type). Allowed once the session has started, also after the
+    QR expired. Returns (record, created).
+    """
+    start, _ = window(service_request)
+    if timezone.now() < start:
+        raise ValidationError({"detail": [NOT_STARTED_MESSAGE]})
+    if user is not None:
+        return _record_user(
+            service_request, user, method=AttendanceMethod.MANUAL, registered_by=actor
+        )
+    record = AttendanceRecord.objects.create(
+        service_request=service_request,
+        full_name=person["full_name"].strip().upper(),
+        program=person.get("program", ""),
+        semester=person.get("semester", ""),
+        user_type=person.get("user_type", ""),
+        method=AttendanceMethod.MANUAL,
+        registered_by=actor,
+    )
     return record, True

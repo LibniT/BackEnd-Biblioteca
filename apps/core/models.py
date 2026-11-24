@@ -3,6 +3,7 @@ import uuid
 from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.db import models
+from django.db.models import Exists, Q
 
 # --- Abstract base models -----------------------------------------------------
 
@@ -212,13 +213,19 @@ class User(AbstractBaseUser, ActiveModel):
         return role_code in self.get_role_codes()
 
     def get_role_permission_codes(self) -> set[str]:
+        """The permissions of the active roles plus the person's extra permissions, which
+        only count while the person has at least one active role."""
         if not self.is_active:
             return set()
         if not hasattr(self, "_role_permission_cache"):
+            has_role = UserRole.objects.filter(user=self, role__is_active=True)
             self._role_permission_cache = set(
                 Permission.objects.filter(
-                    role_permissions__role__user_roles__user=self,
-                    role_permissions__role__is_active=True,
+                    Q(
+                        role_permissions__role__user_roles__user=self,
+                        role_permissions__role__is_active=True,
+                    )
+                    | (Q(user_grants__user=self) & Exists(has_role))
                 ).values_list("code", flat=True)
             )
         return self._role_permission_cache
@@ -323,6 +330,39 @@ class UserRole(TimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.user} → {self.role}"
+
+
+class UserPermission(TimeStampedModel):
+    """A permission given to one person besides their roles (#256, #296).
+
+    Only a few can be given this way (rbac.EXTRA_PERMISSIONS), and only to someone with
+    at least one role: they add to the roles, they never replace them.
+    """
+
+    user = models.ForeignKey(
+        "User", on_delete=models.CASCADE, related_name="extra_permissions", verbose_name="usuario"
+    )
+    permission = models.ForeignKey(
+        "Permission", on_delete=models.CASCADE, related_name="user_grants", verbose_name="permiso"
+    )
+    granted_by = models.ForeignKey(
+        "User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="otorgado por",
+    )
+
+    class Meta:
+        verbose_name = "permiso adicional"
+        verbose_name_plural = "permisos adicionales"
+        constraints = [
+            models.UniqueConstraint(fields=["user", "permission"], name="unique_user_permission")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user} · {self.permission_id}"
 
 
 class RolePermission(TimeStampedModel):
@@ -487,11 +527,18 @@ class RequestDocument(TimeStampedModel):
         return self.file_name
 
 
-class AttendanceRecord(TimeStampedModel):
-    """Someone who scanned the attendance QR of an advisory or a training (decision 7).
+class AttendanceMethod(models.TextChoices):
+    QR = "QR", "Código QR"
+    MANUAL = "MANUAL", "Registro a mano"
 
-    The name, program and semester are copied from the profile when scanning, as the
-    librarian asked, so the list does not change if the profile changes later.
+
+class AttendanceRecord(TimeStampedModel):
+    """Someone who attended an advisory or a training (decision 7).
+
+    Most people scan the QR; the facilitator records by hand whoever has no phone or no
+    account (then `user` is empty). The name, program, semester and type are copied from
+    the profile, as the librarian asked, so the list does not change if the profile
+    changes later.
     """
 
     service_request = models.ForeignKey(
@@ -504,11 +551,29 @@ class AttendanceRecord(TimeStampedModel):
         settings.AUTH_USER_MODEL,
         verbose_name="asistente",
         on_delete=models.PROTECT,
+        null=True,
+        blank=True,
         related_name="attendance_records",
+        help_text="Vacío si se registró a mano a alguien sin cuenta.",
     )
     full_name = models.CharField("nombre completo", max_length=201)
     program = models.CharField("programa académico", max_length=150, blank=True)
     semester = models.CharField("semestre", max_length=10, blank=True)
+    user_type = models.CharField(
+        "tipo de usuario", max_length=20, choices=UserType.choices, blank=True
+    )
+    method = models.CharField(
+        "medio", max_length=10, choices=AttendanceMethod.choices, default=AttendanceMethod.QR
+    )
+    registered_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="registrado por",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Quien lo registró a mano; vacío si escaneó el QR.",
+    )
 
     class Meta:
         ordering = ["created_at", "pk"]

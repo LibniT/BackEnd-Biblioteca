@@ -8,6 +8,14 @@ from .views import (
     ContentManageListView,
     ContentPublishView,
     ContentReorderView,
+    GuideDetailView,
+    GuideListView,
+    GuideManageDetailView,
+    GuideManageListView,
+    HomePhotoListView,
+    HomePhotoManageDetailView,
+    HomePhotoManageListView,
+    HomePhotoReorderView,
     KohaOpacView,
     RepositoryStatusView,
     ResourceCategoryManageDetailView,
@@ -70,5 +78,23 @@ urlpatterns = [
         "manage/resources/<int:pk>/",
         ResourceManageDetailView.as_view(),
         name="manage-resource-detail",
+    ),
+    # Library guides (HU-29)
+    path("guides/", GuideListView.as_view(), name="guide-list"),
+    path("guides/<int:pk>/", GuideDetailView.as_view(), name="guide-detail"),
+    path("manage/guides/", GuideManageListView.as_view(), name="manage-guide-list"),
+    path("manage/guides/<int:pk>/", GuideManageDetailView.as_view(), name="manage-guide-detail"),
+    # Photos of the home screen (#290)
+    path("home-photos/", HomePhotoListView.as_view(), name="home-photo-list"),
+    path("manage/home-photos/", HomePhotoManageListView.as_view(), name="manage-home-photo-list"),
+    path(
+        "manage/home-photos/reorder/",
+        HomePhotoReorderView.as_view(),
+        name="manage-home-photo-reorder",
+    ),
+    path(
+        "manage/home-photos/<int:pk>/",
+        HomePhotoManageDetailView.as_view(),
+        name="manage-home-photo-detail",
     ),
 ]
