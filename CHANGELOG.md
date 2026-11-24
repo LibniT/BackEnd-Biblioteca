@@ -4,9 +4,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+## [2.1.0] - 2026-11-23
+
 ### Agregado
 
-- Perfil (`GET`/`PATCH /me/` y `POST /register/`): `campus` (sede: `VALLEDUPAR` o `AGUACHICA`), `faculty`, `position` (cargo, para la constancia) y `photo` (foto de perfil, en `multipart/form-data`: JPG, PNG o WEBP de hasta 5 MB; `photo` vacío la quita).
+- Perfil (`GET`/`PATCH /me/` y `POST /register/`): `campus` (sede: `VALLEDUPAR` o `AGUACHICA`), `faculty`, `position` (cargo, para la constancia) y `photo` (foto de perfil, en `multipart/form-data`: JPG, PNG o WEBP de hasta 5 MB; se quita con `photo` vacío en multipart o `null` en JSON).
 - «Tus datos» en las cuatro solicitudes (asesoría, capacitación, reserva y tablet): `contact_phone`, `campus`, `education_level`, `faculty`, `program` y `semester`. Lo que no se envíe se toma del perfil.
 - Capacitación: `notes` (novedades, hasta 500 caracteres) y máximo de participantes con el parámetro `training-max-participants` (25).
 - Asesoría: `notes` (novedades).

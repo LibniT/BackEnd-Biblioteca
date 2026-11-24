@@ -152,7 +152,7 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "API Biblioteca UPC",
     "DESCRIPTION": "Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).",
-    "VERSION": "2.0.1",
+    "VERSION": "2.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     # Several models have a `status` field with different choices; name each enum.
