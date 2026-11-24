@@ -74,6 +74,7 @@ def payload(line):
         "desired_time": "10:00",
         "objective": "Aprender a buscar artículos en Scopus.",
         "group_or_subject": "Metodología de la investigación - Grupo 02",
+        "accept_terms": True,
         "estimated_participants": 25,
     }
 
@@ -135,6 +136,7 @@ class TestCreate:
             "objective",
             "group_or_subject",
             "estimated_participants",
+            "accept_terms",
         }
         assert ServiceRequest.objects.count() == 0
 

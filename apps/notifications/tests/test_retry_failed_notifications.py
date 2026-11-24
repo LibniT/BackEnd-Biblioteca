@@ -57,7 +57,7 @@ def test_a_new_failure_tries_once_and_stays_failed(user):
     notification = make_notification(user)
 
     with mock.patch(
-        "apps.notifications.services.send_mail", side_effect=SMTPException("down")
+        "django.core.mail.EmailMessage.send", side_effect=SMTPException("down")
     ) as send:
         call_command("retry_failed_notifications")
 

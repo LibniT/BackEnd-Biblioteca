@@ -7,7 +7,9 @@ from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
 from .models import Permission, RequestStatus, RequestType, Role, User, UserRole, UserType
+from .rbac import EXTRA_PERMISSIONS
 from .services import accept_privacy_policy, privacy_policy_version
+from .uploads import delete_replaced, image_error_messages, validate_image
 
 
 class PermissionSerializer(serializers.ModelSerializer):
@@ -51,6 +53,9 @@ class UserRoleSerializer(serializers.ModelSerializer):
 
 class UserWithRolesSerializer(serializers.ModelSerializer):
     roles = serializers.SerializerMethodField(help_text="Códigos de los roles del usuario.")
+    extra_permissions = serializers.SerializerMethodField(
+        help_text="Permisos adicionales de la persona, aparte de sus roles."
+    )
 
     class Meta:
         model = User
@@ -63,10 +68,14 @@ class UserWithRolesSerializer(serializers.ModelSerializer):
             "user_type",
             "is_active",
             "roles",
+            "extra_permissions",
         ]
 
     def get_roles(self, user) -> list[str]:
         return sorted(ur.role.code for ur in user.user_roles.all())
+
+    def get_extra_permissions(self, user) -> list[str]:
+        return sorted(extra.permission.code for extra in user.extra_permissions.all())
 
 
 class UserActiveSerializer(serializers.Serializer):
@@ -96,12 +105,35 @@ class MyAccessSerializer(serializers.Serializer):
     roles = serializers.ListField(
         child=serializers.CharField(), help_text="Códigos de los roles activos."
     )
-    permissions = serializers.ListField(child=serializers.CharField())
+    permissions = serializers.ListField(
+        child=serializers.CharField(), help_text="Los de sus roles más los adicionales."
+    )
+    extra_permissions = serializers.ListField(
+        child=serializers.CharField(), help_text="Permisos adicionales dados a la persona."
+    )
     is_superuser = serializers.BooleanField()
+
+
+class ExtraPermissionsSerializer(serializers.Serializer):
+    """Body of PUT /users/<id>/permissions/: the whole list, it replaces the current one."""
+
+    permissions = serializers.ListField(
+        child=serializers.ChoiceField(
+            choices=EXTRA_PERMISSIONS,
+            error_messages={"invalid_choice": "Ese permiso no se puede dar por persona."},
+        ),
+        allow_empty=True,
+        help_text="portal.manage_content (novedades), portal.manage_home_photos (fotos de "
+        "Inicio) y system_config.manage_parameters (parámetros). Lista vacía = ninguno.",
+    )
+
+    def validate_permissions(self, value):
+        return list(dict.fromkeys(value))
 
 
 # --- User profile (RF-06 / HU-06) ---------------------------------------------------
 
+STUDENT_DATA_MESSAGE = "Obligatorio para estudiantes."
 # Colombian mobile: 10 digits starting with 3, once spaces, hyphens and +57 are removed.
 MOBILE_PATTERN = re.compile(r"^3\d{9}$")
 PHONE_MESSAGE = (
@@ -115,11 +147,14 @@ class ProfileSerializer(serializers.ModelSerializer):
     """Profile of the logged-in user (HU-06, CA1).
 
     Institutional data comes from the University (HU-05) and is read only; the
-    complementary fields (phone, program, department, semester) are edited with
-    ProfileUpdateSerializer.
+    complementary fields are edited with ProfileUpdateSerializer.
     """
 
     user_type_display = serializers.CharField(source="get_user_type_display", read_only=True)
+    campus_display = serializers.CharField(source="get_campus_display", read_only=True)
+    photo = serializers.ImageField(
+        read_only=True, allow_null=True, help_text="URL de la foto de perfil; null si no tiene."
+    )
     privacy_acceptance_required = serializers.SerializerMethodField(
         help_text=(
             "true si el usuario no ha aceptado la versión vigente de la política de datos: "
@@ -141,6 +176,11 @@ class ProfileSerializer(serializers.ModelSerializer):
             "department",
             "semester",
             "phone",
+            "campus",
+            "campus_display",
+            "faculty",
+            "position",
+            "photo",
             "is_active",
             "privacy_accepted_at",
             "privacy_version",
@@ -173,15 +213,15 @@ def _text_field_messages(label: str) -> dict:
 class ProfileUpdateSerializer(serializers.ModelSerializer):
     """Complementary fields the user can fill in or change (HU-06, CA3 and CA4).
 
-    Only these four fields are writable. Institutional fields (email,
-    institutional_id, first_name, last_name, user_type, ...) are not part of this
-    serializer, so if the client sends them they are ignored and keep their value
-    (HU-06, CA2). Every field is optional and can be cleared with an empty text.
+    Only these fields are writable. Institutional fields (email, institutional_id,
+    first_name, last_name, user_type, ...) are not part of this serializer, so if the
+    client sends them they are ignored and keep their value (HU-06, CA2). Every field
+    is optional and can be cleared with an empty text.
     """
 
     class Meta:
         model = User
-        fields = ["phone", "program", "department", "semester"]
+        fields = ["phone", "program", "department", "semester", "campus", "faculty", "position"]
         extra_kwargs = {
             "phone": {
                 "help_text": (
@@ -195,6 +235,15 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
             "semester": {
                 "help_text": "Número de semestre (p. ej. 5) o periodo académico (p. ej. 2026-1).",
                 "error_messages": _text_field_messages("El semestre"),
+            },
+            "campus": {
+                "help_text": "Sede: VALLEDUPAR o AGUACHICA; texto vacío para borrarla.",
+                "error_messages": {"invalid_choice": "La sede debe ser VALLEDUPAR o AGUACHICA."},
+            },
+            "faculty": {"error_messages": _text_field_messages("La facultad")},
+            "position": {
+                "help_text": "Cargo del personal, p. ej. Auxiliar de biblioteca.",
+                "error_messages": _text_field_messages("El cargo"),
             },
         }
 
@@ -215,6 +264,98 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
         return value
 
 
+class MyProfileUpdateSerializer(ProfileUpdateSerializer):
+    """PATCH /me/: the complementary fields plus the profile photo.
+
+    The photo goes as multipart/form-data (JPG, PNG or WEBP, up to 5 MB); `photo` with an
+    empty value removes it. The other fields can go in the same multipart body or as JSON.
+    """
+
+    photo = serializers.ImageField(
+        required=False,
+        allow_null=True,
+        allow_empty_file=False,
+        error_messages=image_error_messages("La foto"),
+    )
+
+    class Meta(ProfileUpdateSerializer.Meta):
+        fields = [*ProfileUpdateSerializer.Meta.fields, "photo"]
+
+    def validate_photo(self, photo):
+        return validate_image(photo, "La foto")
+
+    def update(self, instance, validated_data):
+        old = instance.photo.name if "photo" in validated_data else ""
+        user = super().update(instance, validated_data)
+        if old != user.photo.name:
+            delete_replaced(user.photo.storage, old)
+        return user
+
+
+# --- The requester's data in the request forms ("Tus datos") --------------------------------
+
+TERMS_MESSAGE = "Debes aceptar los términos y el tratamiento de datos."
+# Form field -> profile field that fills it when the form leaves it empty.
+PROFILE_DEFAULTS = {
+    "contact_phone": "phone",
+    "campus": "campus",
+    "faculty": "faculty",
+    "program": "program",
+    "semester": "semester",
+}
+REQUESTER_FIELDS = ["contact_phone", "campus", "education_level", "faculty", "program", "semester"]
+
+
+def accept_terms_field() -> serializers.BooleanField:
+    return serializers.BooleanField(
+        write_only=True, help_text="Debe ser true: acepta los términos y el tratamiento de datos."
+    )
+
+
+class RequesterDataSerializer(serializers.Serializer):
+    """Shared by the four request forms. The form comes prefilled from the profile and the
+    person confirms or corrects it; an empty field takes the profile's value. Name, e-mail
+    and identification come from the account and are not part of the form."""
+
+    # Fields a student must end up with (from the form or the profile).
+    student_required_fields: tuple[str, ...] = ()
+
+    def validate_contact_phone(self, value: str) -> str:
+        if not value:
+            return value
+        digits = re.sub(r"[\s\-]", "", value).removeprefix("+57")
+        if not MOBILE_PATTERN.match(digits):
+            raise serializers.ValidationError(PHONE_MESSAGE)
+        return digits
+
+    def validate_semester(self, value: str) -> str:
+        if value and not SEMESTER_PATTERN.match(value):
+            raise serializers.ValidationError(
+                "El semestre debe ser un número (p. ej. 5) o un periodo académico (p. ej. 2026-1)."
+            )
+        return value
+
+    def validate_accept_terms(self, value):
+        if value is not True:
+            raise serializers.ValidationError(TERMS_MESSAGE)
+        return value
+
+    def fill_requester_data(self, attrs: dict) -> dict:
+        attrs.pop("accept_terms", None)
+        user = self.context["request"].user
+        for field, profile_field in PROFILE_DEFAULTS.items():
+            attrs[field] = attrs.get(field) or getattr(user, profile_field)
+        if user.user_type == UserType.STUDENT:
+            missing = {
+                field: [STUDENT_DATA_MESSAGE]
+                for field in self.student_required_fields
+                if not attrs.get(field)
+            }
+            if missing:
+                raise serializers.ValidationError(missing)
+        return attrs
+
+
 # --- Registration -----------------------------------------------------------------------
 
 # shortcut: only the domain is checked, nobody confirms the person owns the address;
@@ -224,7 +365,6 @@ DOMAIN_MESSAGE = f"Usa tu correo institucional ({INSTITUTIONAL_DOMAIN})."
 EMAIL_TAKEN_MESSAGE = "Ya existe una cuenta con ese correo."
 ID_TAKEN_MESSAGE = "Ya existe una cuenta con esa identificación."
 PRIVACY_REQUIRED_MESSAGE = "Debes aceptar la política de tratamiento de datos personales."
-STUDENT_DATA_MESSAGE = "Obligatorio para estudiantes."
 
 
 class RegisterSerializer(ProfileUpdateSerializer):
@@ -386,8 +526,37 @@ class AttendanceScanSerializer(serializers.Serializer):
 
 
 class AttendanceRecordSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
     request_id = serializers.IntegerField(source="service_request_id")
+    user_id = serializers.UUIDField(allow_null=True, help_text="null si no tiene cuenta.")
     full_name = serializers.CharField()
+    user_type = serializers.CharField(help_text="STUDENT, TEACHER, ADMINISTRATIVE o vacío.")
     program = serializers.CharField()
     semester = serializers.CharField()
+    method = serializers.CharField(help_text="QR o MANUAL.")
     created_at = serializers.DateTimeField()
+
+
+class AttendanceManualSerializer(serializers.Serializer):
+    """Someone with an account (`user`) or, without one, their name."""
+
+    user = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.filter(is_active=True),
+        required=False,
+        allow_null=True,
+        help_text="id de la persona si tiene cuenta; sus datos salen del perfil.",
+        error_messages={"does_not_exist": "El usuario no existe o está inactivo."},
+    )
+    full_name = serializers.CharField(
+        required=False, allow_blank=True, max_length=201, help_text="Sin cuenta: obligatorio."
+    )
+    user_type = serializers.ChoiceField(choices=UserType.choices, required=False, allow_blank=True)
+    program = serializers.CharField(required=False, allow_blank=True, max_length=150)
+    semester = serializers.CharField(required=False, allow_blank=True, max_length=10)
+
+    def validate(self, attrs):
+        if not attrs.get("user") and not attrs.get("full_name", "").strip():
+            raise serializers.ValidationError(
+                {"full_name": ["Escribe el nombre de quien asistió o elige su cuenta."]}
+            )
+        return attrs

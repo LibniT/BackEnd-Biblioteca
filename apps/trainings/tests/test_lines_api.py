@@ -95,6 +95,7 @@ class TestCA1CreatedLineIsAvailable:
                 "desired_time": TEN.strftime("%H:%M"),
                 "objective": "Citar bien mi tesis",
                 "group_or_subject": "Derecho 9A",
+                "accept_terms": True,
                 "estimated_participants": 12,
             },
         )
@@ -212,6 +213,7 @@ def test_new_training_request_is_recorded_for_statistics(
                 "desired_time": "10:00",
                 "objective": "Buscar en Scopus",
                 "group_or_subject": "Ingeniería 5A",
+                "accept_terms": True,
                 "estimated_participants": 20,
             },
         )

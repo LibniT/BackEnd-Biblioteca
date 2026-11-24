@@ -140,7 +140,7 @@ class TestRetries:
     def test_transient_failure_is_retried_until_sent(self, user, on_commit):
         with (
             mock.patch(
-                "apps.notifications.services.send_mail", side_effect=[SMTPException("timeout"), 1]
+                "django.core.mail.EmailMessage.send", side_effect=[SMTPException("timeout"), 1]
             ) as send_mail,
             on_commit(),
         ):
@@ -157,7 +157,7 @@ class TestRetries:
     ):
         with (
             mock.patch(
-                "apps.notifications.services.send_mail", side_effect=SMTPException("refused")
+                "django.core.mail.EmailMessage.send", side_effect=SMTPException("refused")
             ) as send_mail,
             on_commit(),
         ):

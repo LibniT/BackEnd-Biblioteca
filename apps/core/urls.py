@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     AttendanceListView,
+    AttendanceManualView,
     AttendanceQRView,
     AttendanceScanView,
     HealthCheckView,
@@ -17,6 +18,7 @@ from .views import (
     TokenObtainView,
     TokenRefreshThrottledView,
     UserDetailView,
+    UserExtraPermissionsView,
     UserRoleDetailView,
     UserRoleListView,
     UserSearchView,
@@ -33,6 +35,11 @@ urlpatterns = [
     path("users/<uuid:user_id>/", UserDetailView.as_view(), name="user-detail"),
     path("users/<uuid:user_id>/roles/", UserRoleListView.as_view(), name="user-role-list"),
     path(
+        "users/<uuid:user_id>/permissions/",
+        UserExtraPermissionsView.as_view(),
+        name="user-extra-permissions",
+    ),
+    path(
         "users/<uuid:user_id>/roles/<int:role_id>/",
         UserRoleDetailView.as_view(),
         name="user-role-detail",
@@ -46,6 +53,7 @@ urlpatterns = [
     path("attendance/", AttendanceScanView.as_view(), name="attendance-scan"),
     path("attendance/<int:pk>/", AttendanceListView.as_view(), name="attendance-list"),
     path("attendance/<int:pk>/qr/", AttendanceQRView.as_view(), name="attendance-qr"),
+    path("attendance/<int:pk>/manual/", AttendanceManualView.as_view(), name="attendance-manual"),
     # User profile (HU-06)
     path("me/", MyProfileView.as_view(), name="my-profile"),
     path("me/privacy-acceptance/", MyPrivacyAcceptanceView.as_view(), name="my-privacy-acceptance"),

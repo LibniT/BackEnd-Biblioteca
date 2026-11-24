@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.db import models
 
-from apps.core.models import TimeStampedModel
+from apps.core.models import RequesterData, TimeStampedModel
 
 
 class OperationalStatus(models.TextChoices):
@@ -21,6 +21,10 @@ class Tablet(TimeStampedModel):
     serial = models.CharField("serial", max_length=100, unique=True)
     model = models.CharField("modelo", max_length=100)
     accessories = models.TextField("accesorios", blank=True)
+    # Data of the loan receipt (#252).
+    device_type = models.CharField("tipo de equipo", max_length=50, default="Tablet")
+    brand = models.CharField("marca", max_length=100, blank=True)
+    asset_value = models.PositiveIntegerField("valor del bien (pesos)", null=True, blank=True)
     operational_status = models.CharField(
         "estado operativo",
         max_length=20,
@@ -37,7 +41,7 @@ class Tablet(TimeStampedModel):
         return f"{self.internal_code} ({self.model})"
 
 
-class TabletLoan(TimeStampedModel):
+class TabletLoan(RequesterData, TimeStampedModel):
     """Detalle de una solicitud o reserva de tablet (RF-22, RF-24).
 
     La tablet concreta puede asignarse al aprobar o al entregar.
@@ -65,6 +69,12 @@ class TabletLoan(TimeStampedModel):
     conditions_accepted_at = models.DateTimeField("fecha de aceptación", null=True, blank=True)
     overdue_notified_at = models.DateTimeField(
         "alerta de vencimiento enviada", null=True, blank=True
+    )
+    receipt_code = models.CharField(
+        "código de la constancia",
+        max_length=64,
+        blank=True,
+        help_text="SHA-256 de los datos de la constancia, calculado al registrar la devolución.",
     )
 
     class Meta:
@@ -95,6 +105,14 @@ class DeviceCondition(models.TextChoices):
     DAMAGED = "DAMAGED", "Dañada"
 
 
+class FormatCondition(models.TextChoices):
+    """State of the equipment as the library's receipt format names it."""
+
+    NEW = "NEW", "Nuevo"
+    OPTIMAL = "OPTIMAL", "Óptimo"
+    OTHER = "OTHER", "Otro"
+
+
 class LoanDelivery(TimeStampedModel):
     """Registro de la entrega de la tablet al usuario (RF-23)."""
 
@@ -105,8 +123,18 @@ class LoanDelivery(TimeStampedModel):
     device_condition = models.CharField(
         "estado del equipo", max_length=20, choices=DeviceCondition.choices
     )
+    format_condition = models.CharField(
+        "estado según el formato", max_length=10, choices=FormatCondition.choices, blank=True
+    )
     accessories = models.TextField("accesorios entregados", blank=True)
     observations = models.TextField("observaciones", blank=True)
+    signature = models.JSONField(
+        "firma del usuario",
+        null=True,
+        blank=True,
+        help_text="Firma electrónica en pantalla: {path, width, height, signed_at}. "
+        "Vacía si firmó en papel.",
+    )
     responsible = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,

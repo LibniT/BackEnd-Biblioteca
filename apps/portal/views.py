@@ -10,6 +10,7 @@ from rest_framework.generics import (
     ListAPIView,
     ListCreateAPIView,
     RetrieveAPIView,
+    RetrieveUpdateAPIView,
     RetrieveUpdateDestroyAPIView,
 )
 from rest_framework.permissions import AllowAny
@@ -17,23 +18,41 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.permissions import HasPermissionCode
+from apps.core.uploads import delete_replaced
 
 from . import selectors, services
-from .models import Content, ContentKind, ContentStatus, ResourceCategory
+from .models import (
+    MAX_PUBLISHED_HOME_PHOTOS,
+    Content,
+    ContentKind,
+    ContentStatus,
+    Guide,
+    HomePhoto,
+    ResourceCategory,
+    Service,
+    ServiceCategory,
+)
 from .serializers import (
+    TOO_MANY_PHOTOS_MESSAGE,
     AcademicResourceWriteSerializer,
     ContentReorderSerializer,
     ContentSerializer,
     ContentWriteSerializer,
+    GuideSerializer,
+    GuideWriteSerializer,
+    HomePhotoReorderSerializer,
+    HomePhotoSerializer,
     KohaOpacStatusSerializer,
     RepositoryStatusSerializer,
     ResourceCategoryWithResourcesSerializer,
     ResourceCategoryWriteSerializer,
     ResourceListResponseSerializer,
     SelfArchiveSerializer,
+    ServiceCategoryManageSerializer,
     ServiceCategoryWithServicesSerializer,
     ServiceDetailSerializer,
     ServiceListResponseSerializer,
+    ServiceWriteSerializer,
 )
 
 NO_SERVICES_MESSAGE = "En este momento no hay servicios publicados. Vuelve a consultar más tarde."
@@ -502,3 +521,249 @@ class ResourceManageDetailView(ResourceManageMixin, RetrieveUpdateDestroyAPIView
 
     def get_queryset(self):
         return selectors.all_resources()
+
+
+# --- Library guides (HU-29) --------------------------------------------------------------
+
+MANAGE_HOME_PHOTOS = "portal.manage_home_photos"
+
+
+@extend_schema(
+    summary="Guías publicadas",
+    description="Las guías que publica la biblioteca, sin sesión. `updated_at` lleva fecha y "
+    "hora: sirve para saber si la copia guardada en el celular está al día.",
+    tags=["portal"],
+)
+class GuideListView(ListAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = GuideSerializer
+    queryset = Guide.objects.filter(is_published=True)
+
+
+@extend_schema(summary="Detalle de una guía publicada", tags=["portal"])
+class GuideDetailView(RetrieveAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = GuideSerializer
+    queryset = Guide.objects.filter(is_published=True)
+
+
+class GuideManageMixin:
+    """Guides are portal contents: `portal.manage_content`."""
+
+    permission_classes = [HasPermissionCode]
+    required_permission = MANAGE_CONTENT
+    serializer_class = GuideWriteSerializer
+    queryset = Guide.objects.all()
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Guías (administración)",
+        description="Todas, publicadas u ocultas.",
+        responses=GuideSerializer(many=True),
+        tags=["portal"],
+    ),
+    post=extend_schema(
+        summary="Crear guía (administración)",
+        description=(
+            "Escrita (`body`), con enlace (`link`) o con PDF (`file`, solo PDF de hasta 10 MB, "
+            "por multipart/form-data); necesita al menos una de las tres. `is_published` la "
+            "muestra a la comunidad."
+        ),
+        responses={201: GuideSerializer},
+        tags=["portal"],
+    ),
+)
+class GuideManageListView(GuideManageMixin, ListCreateAPIView):
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user, updated_by=self.request.user)
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Detalle de una guía (administración)", responses=GuideSerializer, tags=["portal"]
+    ),
+    put=extend_schema(
+        summary="Editar guía (administración)", responses=GuideSerializer, tags=["portal"]
+    ),
+    patch=extend_schema(
+        summary="Editar parcialmente una guía (administración)",
+        description="`is_published` la publica u oculta; `link: null` quita el enlace; con un "
+        "PDF nuevo va por multipart/form-data y `file: null` lo quita.",
+        responses=GuideSerializer,
+        tags=["portal"],
+    ),
+    delete=extend_schema(summary="Eliminar guía (administración)", tags=["portal"]),
+)
+class GuideManageDetailView(GuideManageMixin, RetrieveUpdateDestroyAPIView):
+    def perform_update(self, serializer):
+        old = serializer.instance.file.name
+        guide = serializer.save(updated_by=self.request.user)
+        if old != guide.file.name:
+            delete_replaced(guide.file.storage, old)
+
+    def perform_destroy(self, instance):
+        name, storage = instance.file.name, instance.file.storage
+        instance.delete()
+        delete_replaced(storage, name)
+
+
+# --- Photos of the home screen (#290) ----------------------------------------------------
+
+
+@extend_schema(
+    summary="Fotos de Inicio publicadas",
+    description="Las fotos del carrusel de Inicio, en su orden (máximo 5), sin sesión.",
+    tags=["portal"],
+)
+class HomePhotoListView(ListAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = HomePhotoSerializer
+    pagination_class = None
+    queryset = HomePhoto.objects.filter(is_published=True)
+
+
+def check_published_limit(serializer) -> None:
+    """At most 5 published photos, also when two requests publish at the same moment.
+
+    The serializer already checked it, but without a lock; here the published ones are
+    locked, so a second request waits for the first and then counts again.
+    """
+    instance = serializer.instance
+    publishing = serializer.validated_data.get(
+        "is_published", instance.is_published if instance else False
+    )
+    if not publishing:
+        return
+    published = HomePhoto.objects.select_for_update().filter(is_published=True)
+    if instance is not None:
+        published = published.exclude(pk=instance.pk)
+    if len(published) >= MAX_PUBLISHED_HOME_PHOTOS:
+        raise ValidationError({"is_published": [TOO_MANY_PHOTOS_MESSAGE]})
+
+
+class HomePhotoManageMixin:
+    """Requires `portal.manage_home_photos` (a role or the person's extra permission)."""
+
+    permission_classes = [HasPermissionCode]
+    required_permission = MANAGE_HOME_PHOTOS
+    serializer_class = HomePhotoSerializer
+    queryset = HomePhoto.objects.all()
+
+
+@extend_schema_view(
+    get=extend_schema(summary="Fotos de Inicio (administración)", tags=["portal"]),
+    post=extend_schema(
+        summary="Agregar foto de Inicio (administración)",
+        description=(
+            "Por multipart/form-data: `image` (JPG, PNG o WEBP de hasta 5 MB), `description` "
+            "(obligatoria, para el lector de pantalla), `order` e `is_published`. Con 5 "
+            "publicadas, publicar otra responde 400."
+        ),
+        tags=["portal"],
+    ),
+)
+class HomePhotoManageListView(HomePhotoManageMixin, ListCreateAPIView):
+    pagination_class = None
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        check_published_limit(serializer)
+        serializer.save(created_by=self.request.user, updated_by=self.request.user)
+
+
+@extend_schema_view(
+    get=extend_schema(summary="Detalle de una foto de Inicio (administración)", tags=["portal"]),
+    put=extend_schema(summary="Editar foto de Inicio (administración)", tags=["portal"]),
+    patch=extend_schema(
+        summary="Editar parcialmente una foto de Inicio (administración)",
+        description="`is_published` la publica u oculta (máximo 5 publicadas); una imagen "
+        "nueva va por multipart/form-data.",
+        tags=["portal"],
+    ),
+    delete=extend_schema(summary="Eliminar foto de Inicio (administración)", tags=["portal"]),
+)
+class HomePhotoManageDetailView(HomePhotoManageMixin, RetrieveUpdateDestroyAPIView):
+    @transaction.atomic
+    def perform_update(self, serializer):
+        check_published_limit(serializer)
+        old = serializer.instance.image.name
+        photo = serializer.save(updated_by=self.request.user)
+        if old != photo.image.name:
+            delete_replaced(photo.image.storage, old)
+
+    def perform_destroy(self, instance):
+        name, storage = instance.image.name, instance.image.storage
+        instance.delete()
+        delete_replaced(storage, name)
+
+
+class HomePhotoReorderView(HomePhotoManageMixin, APIView):
+    @extend_schema(
+        summary="Ordenar fotos de Inicio (administración)",
+        description="Recibe `items: [{id, order}]` y cambia el orden de todas en una sola "
+        "transacción; un id repetido o inexistente responde 400 sin cambiar nada.",
+        request=HomePhotoReorderSerializer,
+        responses=HomePhotoSerializer(many=True),
+        tags=["portal"],
+    )
+    def post(self, request):
+        serializer = HomePhotoReorderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        new_order = {item["id"]: item["order"] for item in serializer.validated_data["items"]}
+        with transaction.atomic():
+            photos = list(HomePhoto.objects.select_for_update().filter(pk__in=new_order))
+            now = timezone.now()
+            for photo in photos:
+                photo.order = new_order[photo.pk]
+                photo.updated_by = request.user
+                photo.updated_at = now  # bulk_update skips auto_now
+            HomePhoto.objects.bulk_update(photos, ["order", "updated_by", "updated_at"])
+        return Response(HomePhotoSerializer(HomePhoto.objects.all(), many=True).data)
+
+
+# --- Services of the portal: administration (HU-01) ---------------------------------------
+
+
+class ServiceManageMixin:
+    """The services are portal contents: `portal.manage_content`."""
+
+    permission_classes = [HasPermissionCode]
+    required_permission = MANAGE_CONTENT
+
+
+@extend_schema(summary="Categorías de servicios (administración)", tags=["portal"])
+class ServiceCategoryManageListView(ServiceManageMixin, ListAPIView):
+    serializer_class = ServiceCategoryManageSerializer
+    pagination_class = None
+    queryset = ServiceCategory.objects.order_by("order", "name")
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Servicios del portal (administración)",
+        description="Todos, publicados o no, activos o no.",
+        tags=["portal"],
+    ),
+    post=extend_schema(summary="Crear servicio del portal (administración)", tags=["portal"]),
+)
+class ServiceManageListView(ServiceManageMixin, ListCreateAPIView):
+    serializer_class = ServiceWriteSerializer
+    queryset = Service.objects.select_related("category")
+
+
+@extend_schema_view(
+    get=extend_schema(summary="Detalle de un servicio (administración)", tags=["portal"]),
+    put=extend_schema(summary="Editar servicio del portal (administración)", tags=["portal"]),
+    patch=extend_schema(
+        summary="Editar parcialmente un servicio (administración)",
+        description="`is_active: false` lo deja fuera de servicio (el portal lo sigue "
+        "mostrando, deshabilitado); `is_published: false` lo saca del portal. No se borran: "
+        "las solicitudes guardan su servicio.",
+        tags=["portal"],
+    ),
+)
+class ServiceManageDetailView(ServiceManageMixin, RetrieveUpdateAPIView):
+    serializer_class = ServiceWriteSerializer
+    queryset = Service.objects.select_related("category")
+    lookup_field = "slug"

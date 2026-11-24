@@ -3,7 +3,7 @@ from django.db import models
 from django.db.models.functions import Lower
 
 from apps.core.db import positive_constraint
-from apps.core.models import ActiveModel, Modality, TimeStampedModel
+from apps.core.models import ActiveModel, Modality, RequesterData, TimeStampedModel
 
 
 class TrainingLine(ActiveModel):
@@ -25,7 +25,7 @@ class TrainingLine(ActiveModel):
         return self.name
 
 
-class TrainingRequest(TimeStampedModel):
+class TrainingRequest(RequesterData, TimeStampedModel):
     """Detalle de una solicitud de capacitación (RF-10, RF-12).
 
     El estado está en ServiceRequest. Cuando el personal propone otra fecha,
@@ -50,6 +50,7 @@ class TrainingRequest(TimeStampedModel):
     objective = models.TextField("objetivo o motivo")
     group_or_subject = models.CharField("grupo o asignatura", max_length=200)
     estimated_participants = models.PositiveSmallIntegerField("participantes estimados")
+    notes = models.TextField("novedades", blank=True)
     responsible = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -71,6 +72,13 @@ class TrainingRequest(TimeStampedModel):
         "participantes reales", null=True, blank=True
     )
     result = models.TextField("resultado", blank=True)
+    quality_rating = models.PositiveSmallIntegerField(
+        "calificación",
+        null=True,
+        blank=True,
+        help_text="De 1 a 5; la da el solicitante, una vez, cuando la capacitación terminó.",
+    )
+    quality_comment = models.TextField("comentario de la calificación", blank=True)
 
     class Meta:
         verbose_name = "solicitud de capacitación"

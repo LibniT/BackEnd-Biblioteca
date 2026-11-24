@@ -14,6 +14,7 @@ from .views import (
     TrainingManageCancelView,
     TrainingManageDetailView,
     TrainingProposeDateView,
+    TrainingRateView,
     TrainingRejectView,
     TrainingRequestListCreateView,
     TrainingResponsibleListView,
@@ -59,6 +60,7 @@ urlpatterns = [
         path(f"requests/<int:pk>/{name}/", view.as_view(), name=f"request-{name}")
         for name, view in OWN_ACTIONS
     ],
+    path("requests/<int:pk>/rate/", TrainingRateView.as_view(), name="request-rate"),
     # Training lines (HU-09)
     path("lines/", TrainingLineListView.as_view(), name="line-list"),
     path("lines/manage/", TrainingLineManageListView.as_view(), name="line-manage-list"),

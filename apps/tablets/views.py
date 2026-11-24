@@ -4,7 +4,7 @@ manage/ and incidents/ require `tablets.manage_loans` (the "Responsable de
 préstamos" role); availability and loans/ need an authenticated user.
 """
 
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.permissions import HasPermissionCode
+from apps.core.serializers import REQUESTER_FIELDS
 
 from . import selectors, services
 from .models import IncidentType, LoanIncident, OperationalStatus, Tablet, TabletLoan
@@ -59,7 +60,12 @@ class ManageLoansMixin:
                 OpenApiTypes.STR,
                 enum=OperationalStatus.values,
                 description="Estado operativo.",
-            )
+            ),
+            OpenApiParameter(
+                "search",
+                OpenApiTypes.STR,
+                description="Código interno o serial (o parte de ellos), sin importar mayúsculas.",
+            ),
         ],
         tags=TAGS,
     ),
@@ -79,6 +85,10 @@ class TabletManageListView(ManageLoansMixin, ListCreateAPIView):
             if wanted not in OperationalStatus.values:
                 raise ValidationError({"status": ["Estado operativo no válido."]})
             tablets = tablets.filter(operational_status=wanted)
+        if search := self.request.query_params.get("search", "").strip():
+            tablets = tablets.filter(
+                Q(internal_code__icontains=search) | Q(serial__icontains=search)
+            )
         return tablets
 
 
@@ -140,7 +150,7 @@ def _my_loans(user):
             "asigna al entregarla. Dura `hours` horas (por defecto 3, máximo 4), dentro del "
             "horario de la Biblioteca, y se aparta con hasta `tablet-max-days-ahead` días (7) "
             "de anticipación. Si no quedan tablets responde 409 con las próximas horas libres "
-            "(CA2)."
+            "(CA2). Los datos del solicitante que no se envíen se toman del perfil."
         ),
         request=LoanRequestSerializer,
         responses={201: LoanSerializer, 409: NoTabletSerializer},
@@ -154,13 +164,18 @@ class LoanListView(ListAPIView):
         return _my_loans(self.request.user)
 
     def post(self, request):
-        data = LoanRequestSerializer(data=request.data)
+        data = LoanRequestSerializer(data=request.data, context={"request": request})
         data.is_valid(raise_exception=True)
         loan = services.request_loan(
             request.user,
             data.validated_data["date"],
             data.validated_data["start_time"],
             data.validated_data.get("hours"),
+            requester_data={
+                field: data.validated_data[field]
+                for field in REQUESTER_FIELDS
+                if field in data.validated_data
+            },
         )
         return Response(LoanSerializer(loan).data, status=status.HTTP_201_CREATED)
 
@@ -235,7 +250,10 @@ class DeliverView(ManageLoansMixin, APIView):
         description=(
             "Solo préstamos reservados. `tablet` es el código interno de la tablet que se "
             "entrega (se escanea del código de barras); debe estar operativa y no prestada. "
-            "Guarda fecha y hora, estado y accesorios, y el préstamo pasa a En curso (CA1)."
+            "Guarda fecha y hora, estado y accesorios, y el préstamo pasa a En curso (CA1). "
+            "`format_condition` es el estado del formato (con OTHER, `observations` es "
+            "obligatorio) y `signature` la firma en pantalla del usuario (null si firmó en "
+            "papel): un trazo inválido responde 400 «La firma no es válida: vuelve a firmar.»"
         ),
         request=DeliverSerializer,
         responses=StaffLoanSerializer,
@@ -252,6 +270,8 @@ class DeliverView(ManageLoansMixin, APIView):
             condition=data.validated_data["device_condition"],
             accessories=data.validated_data.get("accessories", ""),
             observations=data.validated_data.get("observations", ""),
+            format_condition=data.validated_data.get("format_condition", ""),
+            signature=data.validated_data.get("signature"),
         )
         return Response(StaffLoanSerializer(_staff_loans().get(pk=pk)).data)
 
@@ -263,7 +283,8 @@ class ReturnView(ManageLoansMixin, APIView):
             "Cierra el préstamo y la tablet vuelve a estar disponible (CA2). Un equipo dañado "
             "(con `damage_description`) o `missing_accessories` crean novedades y la tablet "
             "dañada sale del préstamo (CA3). Una devolución tardía guarda los minutos de "
-            "retraso y una novedad de devolución tardía (CA4)."
+            "retraso y una novedad de devolución tardía (CA4). Guarda `receipt_code`, el "
+            "SHA-256 de los datos de la constancia, para comprobar un PDF desde el servidor."
         ),
         request=ReturnSerializer,
         responses=StaffLoanSerializer,
