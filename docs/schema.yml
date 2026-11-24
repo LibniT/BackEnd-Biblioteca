@@ -3193,6 +3193,175 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/portal/manage/service-categories/:
+    get:
+      operationId: portal_manage_service_categories_list
+      description: 'The services are portal contents: `portal.manage_content`.'
+      summary: Categorías de servicios (administración)
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ServiceCategoryManage'
+          description: ''
+  /api/v1/portal/manage/services/:
+    get:
+      operationId: portal_manage_services_list
+      description: Todos, publicados o no, activos o no.
+      summary: Servicios del portal (administración)
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedServiceWriteList'
+          description: ''
+    post:
+      operationId: portal_manage_services_create
+      description: 'The services are portal contents: `portal.manage_content`.'
+      summary: Crear servicio del portal (administración)
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceWrite'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ServiceWrite'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ServiceWrite'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceWrite'
+          description: ''
+  /api/v1/portal/manage/services/{slug}/:
+    get:
+      operationId: portal_manage_services_retrieve
+      description: 'The services are portal contents: `portal.manage_content`.'
+      summary: Detalle de un servicio (administración)
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        required: true
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceWrite'
+          description: ''
+    put:
+      operationId: portal_manage_services_update
+      description: 'The services are portal contents: `portal.manage_content`.'
+      summary: Editar servicio del portal (administración)
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        required: true
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceWrite'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ServiceWrite'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ServiceWrite'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceWrite'
+          description: ''
+    patch:
+      operationId: portal_manage_services_partial_update
+      description: '`is_active: false` lo deja fuera de servicio (el portal lo sigue
+        mostrando, deshabilitado); `is_published: false` lo saca del portal. No se
+        borran: las solicitudes guardan su servicio.'
+      summary: Editar parcialmente un servicio (administración)
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        required: true
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedServiceWrite'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedServiceWrite'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedServiceWrite'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceWrite'
+          description: ''
   /api/v1/portal/resources/:
     get:
       operationId: portal_resources_list
@@ -4862,6 +5031,11 @@ paths:
         schema:
           type: integer
       - in: query
+        name: search
+        schema:
+          type: string
+        description: Código interno o serial (o parte de ellos), sin importar mayúsculas.
+      - in: query
         name: status
         schema:
           type: string
@@ -5642,6 +5816,43 @@ paths:
           description: ''
         '409':
           description: La acción no es válida en el estado actual de la solicitud.
+  /api/v1/trainings/requests/{id}/rate/:
+    post:
+      operationId: trainings_requests_rate_create
+      description: El solicitante la califica de 1 a 5, con un comentario opcional,
+        una sola vez y cuando ya terminó (Finalizada). Otro estado responde 409; calificarla
+        de nuevo, 400. Una capacitación de otra persona responde 404.
+      summary: Calificar mi capacitación
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - trainings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateTraining'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RateTraining'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RateTraining'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainingRequest'
+          description: ''
   /api/v1/trainings/requests/manage/:
     get:
       operationId: trainings_requests_manage_list
@@ -8592,6 +8803,17 @@ components:
         result:
           type: string
           title: Resultado
+        quality_rating:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+          title: Calificación
+          description: De 1 a 5; la da el solicitante, una vez, cuando la capacitación
+            terminó.
+        quality_comment:
+          type: string
+          title: Comentario de la calificación
         history:
           type: array
           items:
@@ -9366,6 +9588,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Role'
+    PaginatedServiceWriteList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceWrite'
     PaginatedSpaceBlockList:
       type: object
       required:
@@ -10082,6 +10327,79 @@ components:
           format: date-time
           readOnly: true
           title: Actualizado
+    PatchedServiceWrite:
+      type: object
+      description: |-
+        A service as the administration edits it. `is_published` shows it in the portal;
+        `is_active` false keeps it listed but marked as unavailable.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        category:
+          type: integer
+        category_name:
+          type: string
+          readOnly: true
+        name:
+          type: string
+          title: Nombre
+          maxLength: 150
+        slug:
+          type: string
+          maxLength: 160
+          pattern: ^[-a-zA-Z0-9_]+$
+        summary:
+          type: string
+          title: Resumen
+          description: Texto corto para la tarjeta del portal.
+          maxLength: 255
+        description:
+          type: string
+          title: Descripción
+        target_audience:
+          type: string
+          title: Público objetivo
+          maxLength: 255
+        request_method:
+          type: string
+          title: Forma de solicitud
+          description: Cómo se solicita o accede al servicio.
+        schedule:
+          type: string
+          title: Horarios
+        access_url:
+          type: string
+          title: Enlace a la funcionalidad
+          description: Ruta interna del frontend (p. ej. /espacios) o URL externa.
+          maxLength: 500
+        requires_authentication:
+          type: boolean
+          title: Requiere autenticación
+          description: Si está marcado, el frontend redirige al inicio de sesión antes
+            de acceder.
+        is_published:
+          type: boolean
+          title: Publicado
+        is_active:
+          type: boolean
+          title: Activo
+          description: Desmárcalo si el servicio está temporalmente fuera de servicio.
+        order:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          title: Orden
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Creado
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Actualizado
     PatchedSpaceSchedule:
       type: object
       description: |-
@@ -10603,6 +10921,19 @@ components:
           maximum: 5
           minimum: 1
           description: Calificación de la calidad de la asesoría, de 1 a 5.
+        comment:
+          type: string
+          maxLength: 1000
+      required:
+      - quality_rating
+    RateTraining:
+      type: object
+      properties:
+        quality_rating:
+          type: integer
+          maximum: 5
+          minimum: 1
+          description: Calificación de la capacitación, de 1 a 5.
         comment:
           type: string
           maxLength: 1000
@@ -11343,6 +11674,32 @@ components:
       required:
       - name
       - slug
+    ServiceCategoryManage:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Nombre
+          maxLength: 100
+        slug:
+          type: string
+          maxLength: 120
+          pattern: ^[-a-zA-Z0-9_]+$
+        description:
+          type: string
+          title: Descripción
+        order:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          title: Orden
+      required:
+      - id
+      - name
+      - slug
     ServiceCategoryWithServices:
       type: object
       properties:
@@ -11475,6 +11832,92 @@ components:
       - name
       - slug
       - summary
+    ServiceWrite:
+      type: object
+      description: |-
+        A service as the administration edits it. `is_published` shows it in the portal;
+        `is_active` false keeps it listed but marked as unavailable.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        category:
+          type: integer
+        category_name:
+          type: string
+          readOnly: true
+        name:
+          type: string
+          title: Nombre
+          maxLength: 150
+        slug:
+          type: string
+          maxLength: 160
+          pattern: ^[-a-zA-Z0-9_]+$
+        summary:
+          type: string
+          title: Resumen
+          description: Texto corto para la tarjeta del portal.
+          maxLength: 255
+        description:
+          type: string
+          title: Descripción
+        target_audience:
+          type: string
+          title: Público objetivo
+          maxLength: 255
+        request_method:
+          type: string
+          title: Forma de solicitud
+          description: Cómo se solicita o accede al servicio.
+        schedule:
+          type: string
+          title: Horarios
+        access_url:
+          type: string
+          title: Enlace a la funcionalidad
+          description: Ruta interna del frontend (p. ej. /espacios) o URL externa.
+          maxLength: 500
+        requires_authentication:
+          type: boolean
+          title: Requiere autenticación
+          description: Si está marcado, el frontend redirige al inicio de sesión antes
+            de acceder.
+        is_published:
+          type: boolean
+          title: Publicado
+        is_active:
+          type: boolean
+          title: Activo
+          description: Desmárcalo si el servicio está temporalmente fuera de servicio.
+        order:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          title: Orden
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Creado
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Actualizado
+      required:
+      - category
+      - category_name
+      - created_at
+      - description
+      - id
+      - name
+      - request_method
+      - schedule
+      - slug
+      - summary
+      - target_audience
+      - updated_at
     Signature:
       type: object
       description: Electronic signature drawn on the screen (Ley 527 de 1999), not
@@ -12553,6 +12996,17 @@ components:
           format: time
           nullable: true
           title: Hora propuesta
+        quality_rating:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+          title: Calificación
+          description: De 1 a 5; la da el solicitante, una vez, cuando la capacitación
+            terminó.
+        quality_comment:
+          type: string
+          title: Comentario de la calificación
         created_at:
           type: string
           format: date-time

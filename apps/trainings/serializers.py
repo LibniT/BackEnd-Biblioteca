@@ -195,6 +195,8 @@ class TrainingRequestSerializer(serializers.ModelSerializer):
             *REQUESTER_FIELDS,
             "proposed_date",
             "proposed_time",
+            "quality_rating",
+            "quality_comment",
             "created_at",
         ]
 
@@ -260,6 +262,8 @@ class ManageTrainingRequestDetailSerializer(ManageTrainingRequestSerializer):
             "held_at",
             "actual_participants",
             "result",
+            "quality_rating",
+            "quality_comment",
             "history",
         ]
 
@@ -361,3 +365,13 @@ class CloseSerializer(serializers.Serializer):
     held_at = serializers.DateTimeField(
         required=False, help_text="Cuándo se realizó; por defecto, ahora."
     )
+
+
+class RateTrainingSerializer(serializers.Serializer):
+    quality_rating = serializers.IntegerField(
+        min_value=1,
+        max_value=5,
+        help_text="Calificación de la capacitación, de 1 a 5.",
+        error_messages={"required": "Califica la capacitación de 1 a 5."},
+    )
+    comment = serializers.CharField(required=False, allow_blank=True, max_length=1000)

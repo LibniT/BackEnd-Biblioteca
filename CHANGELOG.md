@@ -18,10 +18,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 - Guías de la biblioteca (HU-29): `GET /portal/guides/` sin sesión y su administración en `/portal/manage/guides/`, escritas, con enlace o con PDF (hasta 10 MB).
 - Fotos de Inicio (#290): `GET /portal/home-photos/` sin sesión y su administración en `/portal/manage/home-photos/` (máximo 5 publicadas, con orden); permiso nuevo `portal.manage_home_photos`.
 - Permisos adicionales por persona (#256, #296): `GET`/`PUT /users/{id}/permissions/` con novedades, fotos de Inicio y parámetros; se suman a los roles y solo valen con al menos un rol. `/me/access/` y la búsqueda de usuarios traen `extra_permissions`.
+- Servicios del portal: administración en `/portal/manage/services/` (crear, editar, activar o desactivar, publicar u ocultar) y `/portal/manage/service-categories/` para el formulario.
+- Calificar la capacitación: `POST /trainings/requests/{id}/rate/` (1 a 5 y comentario, una vez, cuando ya terminó).
+- Inventario de tablets: `?search=` por código interno o serial.
+- Correo institucional: los parámetros `email-sender-name`, `email-reply-to` y `email-signature` se aplican a cada correo (nombre del remitente, dirección de respuesta y firma).
+- Página `condiciones-tablets` del portal, en borrador, para el texto de las condiciones del préstamo.
 
 ### Al desplegar
 
 - `migrate` y después `python manage.py backfill_usage --refresh` una vez, para llenar la sede, la temática, los tiempos y la calificación de los registros de uso que ya existen.
+- La biblioteca escribe y publica la página `condiciones-tablets`; mientras sea borrador, `GET /portal/contents/condiciones-tablets/` responde 404.
 
 ### ⚠️ Cambia el contrato
 

@@ -332,6 +332,30 @@ Filtros nuevos: `department` (facultad) y `campus` (`Valledupar`, `Aguachica` o 
 - Solo a quien tiene al menos un rol (si no, 400), y dejan de valer si se queda sin roles.
 - `GET me/access/` trae `extra_permissions` y `permissions` ya los incluye; la búsqueda `GET users/` trae `extra_permissions` en cada persona.
 
+### Servicios del portal 🟢
+
+Administración (`portal.manage_content`):
+- `GET`/`POST portal/manage/services/` y `GET`/`PUT`/`PATCH portal/manage/services/{slug}/`. No se borran: `is_active: false` lo deja fuera de servicio (el portal lo sigue mostrando deshabilitado) e `is_published: false` lo saca del portal.
+- `GET portal/manage/service-categories/` trae las categorías para el formulario.
+
+### Calificar la capacitación 🟢
+
+`POST trainings/requests/{id}/rate/` con `{"quality_rating": 1..5, "comment": "…"}`, igual que la asesoría: una vez y cuando ya está Finalizada (si no, 409; repetir, 400). La solicitud devuelve `quality_rating` y `quality_comment`.
+
+### Tablets 🟢
+
+- `GET tablets/manage/?search=` busca por código interno o serial.
+- Condiciones del préstamo: la página del portal `condiciones-tablets` (`GET portal/contents/condiciones-tablets/`). Empieza en borrador y responde 404 hasta que la biblioteca la publique.
+
+### Correo institucional 🟢
+
+En `config/parameters/`:
+- `email-sender-name`: nombre del remitente; la dirección sigue siendo la del servidor de correo.
+- `email-reply-to`: dirección de respuesta. No viene creado: se crea con `POST config/parameters/` (tipo `STRING`).
+- `email-signature`: firma al final de cada correo.
+
+Se aplican a todos los correos. El logo no aplica, porque los correos son texto plano.
+
 ---
 
 ## Valores que la administración puede cambiar
@@ -349,5 +373,6 @@ No conviene dejar estos valores fijos en el código del frontend. Se leen en `GE
 | `tablet-pickup-minutes` | 60 | tiempo para recoger la tablet |
 | `attendance-qr-hours` | 4 | vigencia del QR desde el inicio de la sesión |
 | `training-max-participants` | 25 | participantes por solicitud de capacitación |
+| `email-sender-name`, `email-reply-to`, `email-signature` | Biblioteca UPC, —, firma | remitente, respuesta y firma de los correos |
 
 Si el formulario muestra textos como "mínimo 3 días", lo más seguro es mostrar el mensaje de error que devuelve el backend, que siempre usa el valor vigente.

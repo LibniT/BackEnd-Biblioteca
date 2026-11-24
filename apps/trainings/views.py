@@ -26,6 +26,7 @@ from .serializers import (
     PersonBriefSerializer,
     ProposeDateSerializer,
     PublicTrainingLineSerializer,
+    RateTrainingSerializer,
     ReasonSerializer,
     RequiredReasonSerializer,
     TrainingInboxQuerySerializer,
@@ -378,3 +379,31 @@ TrainingCancelView = _action_view(
     "de la fecha que fija el parámetro general `cancel-min-hours` (por defecto 24); después "
     "responde 400. El motivo es obligatorio.",
 )
+
+
+class TrainingRateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Calificar mi capacitación",
+        description=(
+            "El solicitante la califica de 1 a 5, con un comentario opcional, una sola vez y "
+            "cuando ya terminó (Finalizada). Otro estado responde 409; calificarla de nuevo, "
+            "400. Una capacitación de otra persona responde 404."
+        ),
+        request=RateTrainingSerializer,
+        responses={200: TrainingRequestSerializer},
+        tags=["trainings"],
+    )
+    def post(self, request, pk):
+        training = get_object_or_404(
+            TrainingRequest, service_request_id=pk, service_request__requester=request.user
+        )
+        data = RateTrainingSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        training = services.rate_training(
+            training,
+            quality_rating=data.validated_data["quality_rating"],
+            comment=data.validated_data.get("comment", ""),
+        )
+        return Response(TrainingRequestSerializer(training).data)

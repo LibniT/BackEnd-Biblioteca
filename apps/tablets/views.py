@@ -4,7 +4,7 @@ manage/ and incidents/ require `tablets.manage_loans` (the "Responsable de
 préstamos" role); availability and loans/ need an authenticated user.
 """
 
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -60,7 +60,12 @@ class ManageLoansMixin:
                 OpenApiTypes.STR,
                 enum=OperationalStatus.values,
                 description="Estado operativo.",
-            )
+            ),
+            OpenApiParameter(
+                "search",
+                OpenApiTypes.STR,
+                description="Código interno o serial (o parte de ellos), sin importar mayúsculas.",
+            ),
         ],
         tags=TAGS,
     ),
@@ -80,6 +85,10 @@ class TabletManageListView(ManageLoansMixin, ListCreateAPIView):
             if wanted not in OperationalStatus.values:
                 raise ValidationError({"status": ["Estado operativo no válido."]})
             tablets = tablets.filter(operational_status=wanted)
+        if search := self.request.query_params.get("search", "").strip():
+            tablets = tablets.filter(
+                Q(internal_code__icontains=search) | Q(serial__icontains=search)
+            )
         return tablets
 
 

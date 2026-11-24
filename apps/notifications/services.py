@@ -1,12 +1,15 @@
 """E-mail notifications built from the configured templates (RF-27 / HU-27)."""
 
 import logging
+from email.utils import formataddr, parseaddr
 
-from django.core.mail import send_mail
+from django.conf import settings
+from django.core.mail import EmailMessage
 from django.db import transaction
 from django.utils import timezone
 
 from apps.core.models import ServiceRequest, User
+from apps.system_config.models import GeneralParameter
 
 from .models import EventType, Notification, NotificationStatus, NotificationTemplate
 
@@ -96,6 +99,30 @@ def notify(
         return None
 
 
+def _parameter(code: str) -> str:
+    parameter = GeneralParameter.objects.filter(code=code).first()
+    return parameter.value.strip() if parameter else ""
+
+
+def _email(notification: Notification) -> EmailMessage:
+    """The e-mail with the institutional parameters: the sender's name (the address stays
+    DEFAULT_FROM_EMAIL, the one the SMTP server accepts), the reply-to address and the
+    signature at the end of the body."""
+    name = _parameter("email-sender-name")
+    address = parseaddr(settings.DEFAULT_FROM_EMAIL)[1]
+    sender = formataddr((name, address)) if name and address else None
+    reply_to = _parameter("email-reply-to")
+    signature = _parameter("email-signature")
+    body = f"{notification.body}\n\n--\n{signature}" if signature else notification.body
+    return EmailMessage(
+        notification.subject,
+        body,
+        sender,
+        [notification.recipient_email],
+        reply_to=[reply_to] if reply_to else None,
+    )
+
+
 def send_notification(notification: Notification, tries: int = MAX_ATTEMPTS) -> None:
     """Send the e-mail, trying up to `tries` times now (HU-27, CA3).
 
@@ -106,7 +133,7 @@ def send_notification(notification: Notification, tries: int = MAX_ATTEMPTS) -> 
     for _ in range(tries):
         notification.attempts += 1
         try:
-            send_mail(notification.subject, notification.body, None, [notification.recipient_email])
+            _email(notification).send()
         # shortcut: immediate synchronous retries; move to a Celery task with backoff
         # if the SMTP server needs time to recover.
         except Exception as exc:

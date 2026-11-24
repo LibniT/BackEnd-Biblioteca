@@ -10,6 +10,7 @@ from rest_framework.generics import (
     ListAPIView,
     ListCreateAPIView,
     RetrieveAPIView,
+    RetrieveUpdateAPIView,
     RetrieveUpdateDestroyAPIView,
 )
 from rest_framework.permissions import AllowAny
@@ -19,7 +20,16 @@ from rest_framework.views import APIView
 from apps.core.permissions import HasPermissionCode
 
 from . import selectors, services
-from .models import Content, ContentKind, ContentStatus, Guide, HomePhoto, ResourceCategory
+from .models import (
+    Content,
+    ContentKind,
+    ContentStatus,
+    Guide,
+    HomePhoto,
+    ResourceCategory,
+    Service,
+    ServiceCategory,
+)
 from .serializers import (
     AcademicResourceWriteSerializer,
     ContentReorderSerializer,
@@ -35,9 +45,11 @@ from .serializers import (
     ResourceCategoryWriteSerializer,
     ResourceListResponseSerializer,
     SelfArchiveSerializer,
+    ServiceCategoryManageSerializer,
     ServiceCategoryWithServicesSerializer,
     ServiceDetailSerializer,
     ServiceListResponseSerializer,
+    ServiceWriteSerializer,
 )
 
 NO_SERVICES_MESSAGE = "En este momento no hay servicios publicados. Vuelve a consultar más tarde."
@@ -694,3 +706,50 @@ class HomePhotoReorderView(HomePhotoManageMixin, APIView):
                 photo.updated_at = now  # bulk_update skips auto_now
             HomePhoto.objects.bulk_update(photos, ["order", "updated_by", "updated_at"])
         return Response(HomePhotoSerializer(HomePhoto.objects.all(), many=True).data)
+
+
+# --- Services of the portal: administration (HU-01) ---------------------------------------
+
+
+class ServiceManageMixin:
+    """The services are portal contents: `portal.manage_content`."""
+
+    permission_classes = [HasPermissionCode]
+    required_permission = MANAGE_CONTENT
+
+
+@extend_schema(summary="Categorías de servicios (administración)", tags=["portal"])
+class ServiceCategoryManageListView(ServiceManageMixin, ListAPIView):
+    serializer_class = ServiceCategoryManageSerializer
+    pagination_class = None
+    queryset = ServiceCategory.objects.order_by("order", "name")
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Servicios del portal (administración)",
+        description="Todos, publicados o no, activos o no.",
+        tags=["portal"],
+    ),
+    post=extend_schema(summary="Crear servicio del portal (administración)", tags=["portal"]),
+)
+class ServiceManageListView(ServiceManageMixin, ListCreateAPIView):
+    serializer_class = ServiceWriteSerializer
+    queryset = Service.objects.select_related("category")
+
+
+@extend_schema_view(
+    get=extend_schema(summary="Detalle de un servicio (administración)", tags=["portal"]),
+    put=extend_schema(summary="Editar servicio del portal (administración)", tags=["portal"]),
+    patch=extend_schema(
+        summary="Editar parcialmente un servicio (administración)",
+        description="`is_active: false` lo deja fuera de servicio (el portal lo sigue "
+        "mostrando, deshabilitado); `is_published: false` lo saca del portal. No se borran: "
+        "las solicitudes guardan su servicio.",
+        tags=["portal"],
+    ),
+)
+class ServiceManageDetailView(ServiceManageMixin, RetrieveUpdateAPIView):
+    serializer_class = ServiceWriteSerializer
+    queryset = Service.objects.select_related("category")
+    lookup_field = "slug"

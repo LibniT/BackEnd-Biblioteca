@@ -483,7 +483,7 @@ class TestGeneralParameters:
         # cancel-min-hours: system_config.0003, privacy-policy-version: system_config.0004,
         # min-notice-days: system_config.0005, advisory-*: advisories.0007, tablet-*:
         # tablets.0003, attendance-qr-hours: core.0007, training-max-participants:
-        # system_config.0006).
+        # system_config.0006, email-*: system_config.0007).
         assert codes == [
             "a",
             "advisory-duration-minutes",
@@ -491,6 +491,8 @@ class TestGeneralParameters:
             "attendance-qr-hours",
             "b",
             "cancel-min-hours",
+            "email-sender-name",
+            "email-signature",
             MIN_NOTICE_PARAMETER,
             "privacy-policy-version",
             "repository-url",

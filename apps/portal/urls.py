@@ -24,8 +24,11 @@ from .views import (
     ResourceManageDetailView,
     ResourceManageListView,
     SelfArchiveView,
+    ServiceCategoryManageListView,
     ServiceDetailView,
     ServiceListView,
+    ServiceManageDetailView,
+    ServiceManageListView,
 )
 
 app_name = "portal"
@@ -78,6 +81,18 @@ urlpatterns = [
         "manage/resources/<int:pk>/",
         ResourceManageDetailView.as_view(),
         name="manage-resource-detail",
+    ),
+    # Services: administration (HU-01)
+    path(
+        "manage/service-categories/",
+        ServiceCategoryManageListView.as_view(),
+        name="manage-service-category-list",
+    ),
+    path("manage/services/", ServiceManageListView.as_view(), name="manage-service-list"),
+    path(
+        "manage/services/<slug:slug>/",
+        ServiceManageDetailView.as_view(),
+        name="manage-service-detail",
     ),
     # Library guides (HU-29)
     path("guides/", GuideListView.as_view(), name="guide-list"),

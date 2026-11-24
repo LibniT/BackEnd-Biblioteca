@@ -72,6 +72,13 @@ class TrainingRequest(RequesterData, TimeStampedModel):
         "participantes reales", null=True, blank=True
     )
     result = models.TextField("resultado", blank=True)
+    quality_rating = models.PositiveSmallIntegerField(
+        "calificación",
+        null=True,
+        blank=True,
+        help_text="De 1 a 5; la da el solicitante, una vez, cuando la capacitación terminó.",
+    )
+    quality_comment = models.TextField("comentario de la calificación", blank=True)
 
     class Meta:
         verbose_name = "solicitud de capacitación"

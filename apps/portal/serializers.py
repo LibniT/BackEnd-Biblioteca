@@ -592,3 +592,56 @@ class HomePhotoReorderSerializer(serializers.Serializer):
                 f"No existen fotos con id: {', '.join(map(str, missing))}."
             )
         return items
+
+
+# --- Services of the portal: administration (HU-01) ---------------------------------------
+
+
+class ServiceCategoryManageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ServiceCategory
+        fields = ["id", "name", "slug", "description", "order"]
+
+
+class ServiceWriteSerializer(serializers.ModelSerializer):
+    """A service as the administration edits it. `is_published` shows it in the portal;
+    `is_active` false keeps it listed but marked as unavailable."""
+
+    category = serializers.PrimaryKeyRelatedField(
+        queryset=ServiceCategory.objects.all(),
+        error_messages={"does_not_exist": "La categoría no existe."},
+    )
+    category_name = serializers.CharField(source="category.name", read_only=True)
+
+    class Meta:
+        model = Service
+        fields = [
+            "id",
+            "category",
+            "category_name",
+            "name",
+            "slug",
+            "summary",
+            "description",
+            "target_audience",
+            "request_method",
+            "schedule",
+            "access_url",
+            "requires_authentication",
+            "is_published",
+            "is_active",
+            "order",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        extra_kwargs = {
+            "slug": {
+                "validators": [
+                    UniqueValidator(
+                        queryset=Service.objects.all(),
+                        message="Ya existe un servicio con ese slug.",
+                    )
+                ]
+            }
+        }
