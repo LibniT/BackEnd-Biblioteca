@@ -18,9 +18,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.permissions import HasPermissionCode
+from apps.core.uploads import delete_replaced
 
 from . import selectors, services
 from .models import (
+    MAX_PUBLISHED_HOME_PHOTOS,
     Content,
     ContentKind,
     ContentStatus,
@@ -31,6 +33,7 @@ from .models import (
     ServiceCategory,
 )
 from .serializers import (
+    TOO_MANY_PHOTOS_MESSAGE,
     AcademicResourceWriteSerializer,
     ContentReorderSerializer,
     ContentSerializer,
@@ -525,12 +528,6 @@ class ResourceManageDetailView(ResourceManageMixin, RetrieveUpdateDestroyAPIView
 MANAGE_HOME_PHOTOS = "portal.manage_home_photos"
 
 
-def _delete_replaced(field_file_name: str, storage) -> None:
-    """The bucket keeps every file: remove the one a guide or photo no longer uses."""
-    if field_file_name:
-        storage.delete(field_file_name)
-
-
 @extend_schema(
     summary="Guías publicadas",
     description="Las guías que publica la biblioteca, sin sesión. `updated_at` lleva fecha y "
@@ -603,12 +600,12 @@ class GuideManageDetailView(GuideManageMixin, RetrieveUpdateDestroyAPIView):
         old = serializer.instance.file.name
         guide = serializer.save(updated_by=self.request.user)
         if old != guide.file.name:
-            _delete_replaced(old, guide.file.storage)
+            delete_replaced(guide.file.storage, old)
 
     def perform_destroy(self, instance):
         name, storage = instance.file.name, instance.file.storage
         instance.delete()
-        _delete_replaced(name, storage)
+        delete_replaced(storage, name)
 
 
 # --- Photos of the home screen (#290) ----------------------------------------------------
@@ -624,6 +621,25 @@ class HomePhotoListView(ListAPIView):
     serializer_class = HomePhotoSerializer
     pagination_class = None
     queryset = HomePhoto.objects.filter(is_published=True)
+
+
+def check_published_limit(serializer) -> None:
+    """At most 5 published photos, also when two requests publish at the same moment.
+
+    The serializer already checked it, but without a lock; here the published ones are
+    locked, so a second request waits for the first and then counts again.
+    """
+    instance = serializer.instance
+    publishing = serializer.validated_data.get(
+        "is_published", instance.is_published if instance else False
+    )
+    if not publishing:
+        return
+    published = HomePhoto.objects.select_for_update().filter(is_published=True)
+    if instance is not None:
+        published = published.exclude(pk=instance.pk)
+    if len(published) >= MAX_PUBLISHED_HOME_PHOTOS:
+        raise ValidationError({"is_published": [TOO_MANY_PHOTOS_MESSAGE]})
 
 
 class HomePhotoManageMixin:
@@ -652,9 +668,7 @@ class HomePhotoManageListView(HomePhotoManageMixin, ListCreateAPIView):
 
     @transaction.atomic
     def perform_create(self, serializer):
-        # Lock the published ones so two requests cannot publish the sixth at once.
-        list(HomePhoto.objects.select_for_update().filter(is_published=True))
-        serializer.is_valid(raise_exception=True)
+        check_published_limit(serializer)
         serializer.save(created_by=self.request.user, updated_by=self.request.user)
 
 
@@ -672,16 +686,16 @@ class HomePhotoManageListView(HomePhotoManageMixin, ListCreateAPIView):
 class HomePhotoManageDetailView(HomePhotoManageMixin, RetrieveUpdateDestroyAPIView):
     @transaction.atomic
     def perform_update(self, serializer):
-        list(HomePhoto.objects.select_for_update().filter(is_published=True))
+        check_published_limit(serializer)
         old = serializer.instance.image.name
         photo = serializer.save(updated_by=self.request.user)
         if old != photo.image.name:
-            _delete_replaced(old, photo.image.storage)
+            delete_replaced(photo.image.storage, old)
 
     def perform_destroy(self, instance):
         name, storage = instance.image.name, instance.image.storage
         instance.delete()
-        _delete_replaced(name, storage)
+        delete_replaced(storage, name)
 
 
 class HomePhotoReorderView(HomePhotoManageMixin, APIView):

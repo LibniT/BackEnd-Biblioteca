@@ -256,3 +256,18 @@ def test_advisory_keeps_campus_and_notes(teacher):
     appointment = AdvisoryAppointment.objects.get()
     assert (appointment.campus, appointment.notes) == (Campus.AGUACHICA, "Tengo el borrador listo")
     assert appointment.contact_phone == "3001234567"  # from the profile
+
+
+def test_a_storage_failure_does_not_break_the_photo_change(teacher, monkeypatch, caplog):
+    client = client_for(teacher)
+    client.patch(PROFILE_URL, {"photo": image_file()}, format="multipart")
+
+    def fail(self, name):
+        raise OSError("bucket down")
+
+    monkeypatch.setattr("django.core.files.storage.FileSystemStorage.delete", fail)
+    response = client.patch(PROFILE_URL, {"photo": None}, format="json")
+
+    assert response.status_code == 200
+    assert response.json()["photo"] is None
+    assert "Could not delete the replaced file" in caplog.text

@@ -94,6 +94,17 @@ class TestManualAttendance:
             (str(attendee.pk), UserType.STUDENT, "MANUAL")
         ]
 
+    def test_a_double_click_does_not_repeat_the_name(self, facilitator, attendee):
+        session = advisory_starting(facilitator, attendee, -datetime.timedelta(hours=1))
+        client = client_for(facilitator)
+        url = manual_url(session.service_request_id)
+
+        first = client.post(url, {"full_name": "Pedro  Ruiz"}, format="json")
+        second = client.post(url, {"full_name": "pedro ruiz"}, format="json")
+
+        assert (first.status_code, second.status_code) == (201, 200)
+        assert AttendanceRecord.objects.count() == 1
+
     def test_a_name_or_an_account_is_needed(self, facilitator, attendee):
         session = advisory_starting(facilitator, attendee, -datetime.timedelta(hours=1))
         response = client_for(facilitator).post(

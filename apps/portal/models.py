@@ -177,6 +177,7 @@ class Guide(AuditModel):
     link = models.URLField("enlace", max_length=500, blank=True)
     file = models.FileField("PDF", upload_to="guides/", blank=True)
     file_name = models.CharField("nombre del archivo", max_length=255, blank=True)
+    file_size = models.PositiveIntegerField("tamaño del archivo (bytes)", default=0)
     campus = models.CharField("sede", max_length=20, choices=Campus.choices, blank=True)
     is_published = models.BooleanField("publicada", default=False)
 

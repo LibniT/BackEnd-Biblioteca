@@ -486,7 +486,8 @@ class GuideSerializer(serializers.ModelSerializer):
         return {
             "url": request.build_absolute_uri(url) if request else url,
             "name": guide.file_name or guide.file.name.rsplit("/", 1)[-1],
-            "size": guide.file.size,
+            # Stored on upload: asking the bucket would be one request per guide.
+            "size": guide.file_size,
         }
 
 
@@ -525,8 +526,10 @@ class GuideWriteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"detail": [GUIDE_EMPTY_MESSAGE]})
         if attrs.get("file"):
             attrs["file_name"] = attrs["file"].name
+            attrs["file_size"] = attrs["file"].size
         elif "file" in attrs:
             attrs["file_name"] = ""
+            attrs["file_size"] = 0
         return attrs
 
     def to_representation(self, instance):

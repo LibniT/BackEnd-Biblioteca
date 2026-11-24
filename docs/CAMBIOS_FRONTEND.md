@@ -252,7 +252,7 @@ Los correos de recordatorio salen 3 días y 1 día antes para espacios, asesorí
 | `campus` | `VALLEDUPAR` o `AGUACHICA` (`campus_display` trae el nombre) |
 | `faculty` | texto, p. ej. «Ciencias Básicas» |
 | `position` | cargo del personal, p. ej. «Auxiliar de biblioteca»; sale en la constancia |
-| `photo` | solo en `PATCH /me/`, por `multipart/form-data`: JPG, PNG o WEBP de hasta 5 MB. `photo` vacío o `null` la quita. `GET /me/` devuelve la URL o `null` |
+| `photo` | solo en `PATCH /me/`, por `multipart/form-data`: JPG, PNG o WEBP de hasta 5 MB. Se quita con `photo` vacío en multipart o `"photo": null` en JSON. `GET /me/` devuelve la URL o `null` |
 
 Web: con esto la foto de perfil deja de guardarse en `localStorage`.
 

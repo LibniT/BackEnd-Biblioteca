@@ -7,8 +7,9 @@ from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
 from .models import Permission, RequestStatus, RequestType, Role, User, UserRole, UserType
+from .rbac import EXTRA_PERMISSIONS
 from .services import accept_privacy_policy, privacy_policy_version
-from .uploads import image_error_messages, validate_image
+from .uploads import delete_replaced, image_error_messages, validate_image
 
 
 class PermissionSerializer(serializers.ModelSerializer):
@@ -118,11 +119,7 @@ class ExtraPermissionsSerializer(serializers.Serializer):
 
     permissions = serializers.ListField(
         child=serializers.ChoiceField(
-            choices=[
-                "portal.manage_content",
-                "portal.manage_home_photos",
-                "system_config.manage_parameters",
-            ],
+            choices=EXTRA_PERMISSIONS,
             error_messages={"invalid_choice": "Ese permiso no se puede dar por persona."},
         ),
         allow_empty=True,
@@ -290,9 +287,8 @@ class MyProfileUpdateSerializer(ProfileUpdateSerializer):
     def update(self, instance, validated_data):
         old = instance.photo.name if "photo" in validated_data else ""
         user = super().update(instance, validated_data)
-        if old and old != user.photo.name:
-            # The previous file would stay in the bucket forever.
-            user.photo.storage.delete(old)
+        if old != user.photo.name:
+            delete_replaced(user.photo.storage, old)
         return user
 
 

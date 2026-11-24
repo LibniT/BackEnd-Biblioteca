@@ -411,9 +411,10 @@ class MyProfileView(APIView):
         description=(
             "Actualiza solo los campos complementarios: `phone`, `program`, `department`, "
             "`semester`, `campus` (sede), `faculty`, `position` (cargo) y `photo` (HU-06, "
-            "CA3). La foto va en multipart/form-data (JPG, PNG o WEBP, hasta 5 MB) y `photo` "
-            "vacío la quita. Los datos institucionales (correo, identificación, nombres, "
-            "apellidos, tipo de usuario) son de solo lectura: si se envían, se ignoran y "
+            "CA3). La foto va en multipart/form-data (JPG, PNG o WEBP, hasta 5 MB); se quita "
+            "con `photo` vacío en multipart o `null` en JSON. Los datos institucionales "
+            "(correo, identificación, nombres, apellidos, tipo de usuario) son de solo "
+            "lectura: si se envían, se ignoran y "
             "conservan su valor (CA2). Los datos inválidos responden 400 con el mensaje de "
             "cada campo (CA4). Devuelve el perfil completo actualizado."
         ),
@@ -602,7 +603,7 @@ class AttendanceManualView(APIView):
             "salen del perfil; sin cuenta, `full_name` es obligatorio y se pueden enviar "
             "`user_type`, `program` y `semester`. Se puede desde el inicio de la sesión, "
             "también después de que vence el QR. Mismo permiso que el código QR. 201 la "
-            "primera vez y 200 si esa cuenta ya estaba registrada."
+            "primera vez y 200 si esa cuenta, o ese nombre sin cuenta, ya estaba registrado."
         ),
         request=AttendanceManualSerializer,
         responses={200: AttendanceRecordSerializer, 201: AttendanceRecordSerializer},

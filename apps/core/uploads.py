@@ -1,6 +1,11 @@
-"""Checks shared by every uploaded image (space photos, avatars)."""
+"""Checks shared by every uploaded image (space photos, avatars) and the cleanup of
+replaced files."""
+
+import logging
 
 from rest_framework import serializers
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_IMAGE_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -29,3 +34,17 @@ def validate_image(image_file, label: str):
     if image is None or image.format not in ALLOWED_IMAGE_FORMATS:
         raise serializers.ValidationError(image_error_messages(label)["invalid_image"])
     return image_file
+
+
+def delete_replaced(storage, name: str) -> None:
+    """Remove a file nothing uses any more (the bucket would keep it forever).
+
+    The change is already saved, so a storage failure is only logged: the request
+    still succeeds and the orphan file can be removed by hand.
+    """
+    if not name:
+        return
+    try:
+        storage.delete(name)
+    except Exception:
+        logger.exception("Could not delete the replaced file %s.", name)

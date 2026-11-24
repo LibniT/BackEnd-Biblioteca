@@ -138,9 +138,16 @@ def register_manually(
         return _record_user(
             service_request, user, method=AttendanceMethod.MANUAL, registered_by=actor
         )
+    full_name = " ".join(person["full_name"].split()).upper()
+    # Without an account the name is the only key: the same name twice is a double click.
+    existing = AttendanceRecord.objects.filter(
+        service_request=service_request, user=None, full_name=full_name
+    ).first()
+    if existing:
+        return existing, False
     record = AttendanceRecord.objects.create(
         service_request=service_request,
-        full_name=person["full_name"].strip().upper(),
+        full_name=full_name,
         program=person.get("program", ""),
         semester=person.get("semester", ""),
         user_type=person.get("user_type", ""),

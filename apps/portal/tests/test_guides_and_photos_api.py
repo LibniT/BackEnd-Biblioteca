@@ -51,7 +51,8 @@ class TestGuides:
         listed = api_client.get(GUIDES_URL).json()["results"]
         assert [guide["title"] for guide in listed] == ["Normas APA"]
         file = listed[0]["file"]
-        assert file["name"] == "apa.pdf" and file["size"] > 0
+        assert (file["name"], file["size"]) == ("apa.pdf", 15)
+        assert Guide.objects.get().file_size == 15  # stored, not asked to the bucket
         assert file["url"].startswith("http://testserver/media/guides/")
         assert "T" in listed[0]["updated_at"]  # date and time
 
@@ -129,6 +130,22 @@ class TestHomePhotos:
             MANAGE_PHOTOS_URL, {"image": image(), "description": "Después"}, format="multipart"
         )
         assert hidden.status_code == 201
+        assert HomePhoto.objects.filter(is_published=True).count() == 5
+
+    def test_publishing_by_editing_also_respects_the_limit(self, admin_client):
+        for number in range(5):
+            self.publish(admin_client, f"Foto {number}")
+        hidden = admin_client.post(
+            MANAGE_PHOTOS_URL, {"image": image(), "description": "Oculta"}, format="multipart"
+        ).json()["id"]
+
+        response = admin_client.patch(
+            reverse("portal:manage-home-photo-detail", args=[hidden]),
+            {"is_published": True},
+            format="json",
+        )
+
+        assert response.status_code == 400
         assert HomePhoto.objects.filter(is_published=True).count() == 5
 
     def test_the_description_is_required(self, admin_client):
