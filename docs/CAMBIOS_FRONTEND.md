@@ -241,6 +241,123 @@ Los correos de recordatorio salen 3 días y 1 día antes para espacios, asesorí
 
 ---
 
+## 10. Versión 2.1.0: datos de la persona, solicitudes, constancia, asistencia, estadísticas, guías, fotos y permisos
+
+### Perfil y registro 🟢
+
+`GET /me/`, `PATCH /me/` y `POST /register/` tienen cuatro campos nuevos, todos opcionales:
+
+| Campo | Valores |
+|---|---|
+| `campus` | `VALLEDUPAR` o `AGUACHICA` (`campus_display` trae el nombre) |
+| `faculty` | texto, p. ej. «Ciencias Básicas» |
+| `position` | cargo del personal, p. ej. «Auxiliar de biblioteca»; sale en la constancia |
+| `photo` | solo en `PATCH /me/`, por `multipart/form-data`: JPG, PNG o WEBP de hasta 5 MB. Se quita con `photo` vacío en multipart o `"photo": null` en JSON. `GET /me/` devuelve la URL o `null` |
+
+Web: con esto la foto de perfil deja de guardarse en `localStorage`.
+
+### «Tus datos» en las solicitudes 🟢
+
+Asesoría, capacitación, reserva y tablet reciben `contact_phone`, `campus`, `education_level` (`UNDERGRADUATE`, `POSTGRADUATE`, `OTHER`), `faculty`, `program` y `semester`. El formulario puede ir prellenado con el perfil: lo que no se envíe se toma del perfil, y lo que se corrija queda solo en esa solicitud. Las respuestas los devuelven. El nombre, el correo y la identificación salen de la cuenta.
+
+### Capacitación 🔴
+
+- `accept_terms: true` es **obligatorio**; sin él, 400.
+- `notes`: novedades, opcional, hasta 500 caracteres.
+- `estimated_participants`: de 1 a 25 (parámetro `training-max-participants`). Si son más, 400 con «divide el grupo en dos solicitudes».
+
+### Reserva de espacio 🔴
+
+- `accept_terms: true` es **obligatorio**; sin él, 400.
+- `support_resources`: lista con `LAPTOP`, `HDMI`, `NETWORK_CABLE`, `MOUSE` o `MARKERS`; vacía = ninguno.
+- `additional_requirements` son las novedades (hasta 500 caracteres).
+
+### Asesoría 🟢
+
+`notes` (novedades) y `campus`.
+
+### Tablets: constancia 🟢
+
+- Inventario: `device_type` (por defecto «Tablet»), `brand` y `asset_value` (pesos).
+- Entrega (`POST tablets/manage/loans/{id}/deliver/`):
+  - `format_condition`: `NEW`, `OPTIMAL` u `OTHER`. Con `OTHER`, `observations` es obligatorio.
+  - `signature`: `{"path": "M10 20 L12 22 …", "width": 320, "height": 160, "signed_at": "2026-11-24 08:05"}`. El `path` solo admite M, L, números, espacios y puntos, hasta 60 000 caracteres. Con cualquier error, 400 `{"signature": ["La firma no es válida: vuelve a firmar."]}`. `null` = firmó en papel.
+- Detalle del personal (`tablets/manage/loans/{id}/`):
+  - `tablet_serial`, `tablet_brand`, `tablet_device_type`, `tablet_asset_value` y `requester_program`;
+  - en `delivery` y `return_record`, `responsible_position` (el cargo);
+  - en `delivery`, `format_condition` y `signature`;
+  - `receipt_code`: el SHA-256 de la constancia, que se calcula al registrar la devolución. Sirve para comprobar un PDF desde el servidor.
+
+### Asistencia: registro a mano 🟢
+
+- `POST attendance/{request_id}/manual/` (quien atiende la sesión o la gestiona):
+  - con cuenta: `{"user": "<uuid>"}`; los datos salen del perfil y, si ya escaneó, responde 200 sin duplicar;
+  - sin cuenta: `{"full_name": "Pedro Ruiz", "user_type": "STUDENT", "program": "Música", "semester": "3"}`.
+- Se puede desde el inicio de la sesión, también después de que vence el QR. No hay que «abrir» ni «cerrar»: el QR vale `attendance-qr-hours` (4) desde el inicio.
+- Cualquiera con cuenta puede escanear (no se exige estar inscrito: hay capacitaciones grupales).
+- `GET attendance/{request_id}/` trae en cada asistente `id`, `user_id` (null sin cuenta), `user_type` y `method` (`QR` o `MANUAL`).
+
+### Estadísticas 🟢
+
+`GET statistics/summary/` suma:
+
+| Campo | Qué es |
+|---|---|
+| `by_campus`, `by_topic`, `by_weekday` | series `{labels, values}`; la temática es el tema de la asesoría o la línea de la capacitación; el día va de lunes a domingo |
+| `response_hours` | horas promedio hasta la primera respuesta del personal (aprobar, rechazar o proponer fecha), por servicio |
+| `tablet_loans` | `returned`, `average_hours`, `standard_hours` (3), `up_to_standard` y `under_one_hour` |
+| `average_rating`, `rated` | calificación promedio (1 a 5) y cuántos servicios se calificaron |
+| `attendees`, `attendees_by_service` | asistentes registrados (QR o a mano) |
+
+Filtros nuevos: `department` (facultad) y `campus` (`Valledupar`, `Aguachica` o `No informado`). El CSV y el Excel suman las columnas Sede, Temática, Tiempo de respuesta (h), Duración del préstamo (h) y Calificación.
+
+### Guías de la biblioteca 🟢
+
+- Comunidad, sin sesión: `GET portal/guides/` y `GET portal/guides/{id}/` (solo publicadas).
+- Administración (`portal.manage_content`): `GET`/`POST portal/manage/guides/` y `GET`/`PUT`/`PATCH`/`DELETE portal/manage/guides/{id}/`.
+- Campos: `title`, `description`, `body` (escrita), `link`, `file`, `campus` e `is_published`. Necesita al menos el texto, el enlace o el PDF.
+- El PDF va en `file` por `multipart/form-data` (solo PDF, hasta 10 MB); sin PDF nuevo puede ir JSON, y `file: null` lo quita. `link: null` quita el enlace.
+- La respuesta trae `file: {url, name, size}` o `null`, y `updated_at` con fecha y hora para saber si la copia del celular está al día.
+
+### Fotos de Inicio 🟢
+
+- Comunidad, sin sesión: `GET portal/home-photos/` (las publicadas, en orden, sin paginar).
+- Administración (`portal.manage_home_photos`): `GET`/`POST portal/manage/home-photos/`, `GET`/`PUT`/`PATCH`/`DELETE portal/manage/home-photos/{id}/` y `POST portal/manage/home-photos/reorder/` con `{"items": [{"id", "order"}]}`.
+- La imagen va en `image` por `multipart/form-data` (JPG, PNG o WEBP, hasta 5 MB). `description` es obligatoria (la lee el lector de pantalla).
+- Máximo 5 publicadas: publicar la sexta responde 400 en `is_published`.
+
+### Permisos adicionales por persona 🟢
+
+- `GET`/`PUT users/{id}/permissions/` (con `core.manage_roles`). El `PUT` recibe la lista completa: `{"permissions": ["portal.manage_content", "portal.manage_home_photos", "system_config.manage_parameters"]}` (novedades, fotos de Inicio y parámetros); lista vacía = ninguno.
+- Solo a quien tiene al menos un rol (si no, 400), y dejan de valer si se queda sin roles.
+- `GET me/access/` trae `extra_permissions` y `permissions` ya los incluye; la búsqueda `GET users/` trae `extra_permissions` en cada persona.
+
+### Servicios del portal 🟢
+
+Administración (`portal.manage_content`):
+- `GET`/`POST portal/manage/services/` y `GET`/`PUT`/`PATCH portal/manage/services/{slug}/`. No se borran: `is_active: false` lo deja fuera de servicio (el portal lo sigue mostrando deshabilitado) e `is_published: false` lo saca del portal.
+- `GET portal/manage/service-categories/` trae las categorías para el formulario.
+
+### Calificar la capacitación 🟢
+
+`POST trainings/requests/{id}/rate/` con `{"quality_rating": 1..5, "comment": "…"}`, igual que la asesoría: una vez y cuando ya está Finalizada (si no, 409; repetir, 400). La solicitud devuelve `quality_rating` y `quality_comment`.
+
+### Tablets 🟢
+
+- `GET tablets/manage/?search=` busca por código interno o serial.
+- Condiciones del préstamo: la página del portal `condiciones-tablets` (`GET portal/contents/condiciones-tablets/`). Empieza en borrador y responde 404 hasta que la biblioteca la publique.
+
+### Correo institucional 🟢
+
+En `config/parameters/`:
+- `email-sender-name`: nombre del remitente; la dirección sigue siendo la del servidor de correo.
+- `email-reply-to`: dirección de respuesta. No viene creado: se crea con `POST config/parameters/` (tipo `STRING`).
+- `email-signature`: firma al final de cada correo.
+
+Se aplican a todos los correos. El logo no aplica, porque los correos son texto plano.
+
+---
+
 ## Valores que la administración puede cambiar
 
 No conviene dejar estos valores fijos en el código del frontend. Se leen en `GET config/parameters/`, una ruta de administración.
@@ -255,5 +372,7 @@ No conviene dejar estos valores fijos en el código del frontend. Se leen en `GE
 | `tablet-max-days-ahead` | 7 | días máximos de anticipación para una tablet |
 | `tablet-pickup-minutes` | 60 | tiempo para recoger la tablet |
 | `attendance-qr-hours` | 4 | vigencia del QR desde el inicio de la sesión |
+| `training-max-participants` | 25 | participantes por solicitud de capacitación |
+| `email-sender-name`, `email-reply-to`, `email-signature` | Biblioteca UPC, —, firma | remitente, respuesta y firma de los correos |
 
 Si el formulario muestra textos como "mínimo 3 días", lo más seguro es mostrar el mensaje de error que devuelve el backend, que siempre usa el valor vigente.

@@ -7,7 +7,7 @@ the rules hold no matter which endpoint (or the admin) triggers the change.
 from django.db import IntegrityError, transaction
 from rest_framework.exceptions import NotFound, ValidationError
 
-from .models import Role, User, UserRole
+from .models import Permission, Role, User, UserPermission, UserRole
 
 # Codes of the three staff roles (core.0004). The community has no role.
 ADMIN_ROLE_CODE = "administrador"
@@ -16,6 +16,15 @@ SPACES_MANAGER_ROLE_CODE = "gestor_espacios"
 
 # Permission codes used by this module (they live in core_permission).
 MANAGE_ROLES = "core.manage_roles"
+
+# The permissions that can be given to one person besides their roles (#256, #296):
+# notices and news, the photos of the home screen and the general parameters.
+EXTRA_PERMISSIONS = (
+    "portal.manage_content",
+    "portal.manage_home_photos",
+    "system_config.manage_parameters",
+)
+NO_ROLE_MESSAGE = "Los permisos adicionales solo se dan a quien tiene al menos un rol."
 
 ADMIN_ROLE_LOCKED = (
     "El rol de administración de la biblioteca no se asigna ni se retira desde la app: "
@@ -47,6 +56,24 @@ def revoke_role(*, user: User, role: Role, revoked_by: User | None) -> None:
     deleted, _ = UserRole.objects.filter(user=user, role=role).delete()
     if not deleted:
         raise NotFound("El usuario no tiene este rol.")
+
+
+@transaction.atomic
+def set_extra_permissions(*, user: User, codes: list[str], granted_by: User) -> list[str]:
+    """Replace the person's extra permissions with `codes` (all of EXTRA_PERMISSIONS)."""
+    if codes and not user.user_roles.filter(role__is_active=True).exists():
+        raise ValidationError({"permissions": [NO_ROLE_MESSAGE]})
+    permissions = Permission.objects.filter(code__in=codes)
+    UserPermission.objects.filter(user=user).exclude(permission__in=permissions).delete()
+    for permission in permissions:
+        UserPermission.objects.get_or_create(
+            user=user, permission=permission, defaults={"granted_by": granted_by}
+        )
+    return extra_permission_codes(user)
+
+
+def extra_permission_codes(user: User) -> list[str]:
+    return sorted(user.extra_permissions.values_list("permission__code", flat=True))
 
 
 def set_user_active(*, user: User, is_active: bool, changed_by: User) -> User:

@@ -38,6 +38,7 @@ ADMIN_PERMISSIONS = sorted(
     [
         MANAGE_ROLES,
         MANAGE_CONTENT,
+        "portal.manage_home_photos",
         MANAGE_RESOURCES,
         MANAGE_PARAMETERS,
         MANAGE_RESERVATIONS,
@@ -345,6 +346,7 @@ class TestMyAccess:
         assert response.json() == {
             "roles": [ADMIN_ROLE_CODE],
             "permissions": ADMIN_PERMISSIONS,
+            "extra_permissions": [],
             "is_superuser": False,
         }
 

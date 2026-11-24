@@ -185,11 +185,13 @@ def create_space_reservation(
     purpose: str = "",
     additional_requirements: str = "",
     created_by=None,
+    details: dict | None = None,
 ) -> dict:
     """Crea una nueva reserva de espacio y valida quién la pide y la disponibilidad.
 
     `created_by` es el personal que la registra en nombre de `user` (HU-19); sin él,
     la crea el propio usuario (HU-18) y debe respetar la anticipación mínima.
+    `details` son los recursos de apoyo y los datos del solicitante del formulario.
 
     Los estudiantes no reservan espacios (respuesta 1.3). La reserva siempre queda
     Pendiente: la aprueba el gestor de espacios (decisión 3).
@@ -239,6 +241,7 @@ def create_space_reservation(
         additional_requirements=additional_requirements,
         estimated_attendees=estimated_attendees,
         service_request=service_request,
+        **(details or {}),
     )
     notify(
         EventType.REQUEST_CREATED,

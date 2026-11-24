@@ -72,6 +72,7 @@ def test_full_flow_training_to_my_requests(django_capture_on_commit_callbacks):
                 "desired_time": "10:00",
                 "objective": "Buscar en Scopus",
                 "group_or_subject": "Ingeniería 5A",
+                "accept_terms": True,
                 "estimated_participants": 20,
             },
         )

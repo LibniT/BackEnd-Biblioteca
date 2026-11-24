@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: API Biblioteca UPC
-  version: 2.0.1
+  version: 2.1.0
   description: Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).
 paths:
   /api/v1/advisories/agenda/:
@@ -716,8 +716,9 @@ paths:
   /api/v1/attendance/{id}/:
     get:
       operationId: attendance_list
-      description: Quiénes escanearon el QR, con nombre, programa y semestre. Mismo
-        permiso que el código QR.
+      description: Quiénes asistieron, con su id de usuario (null si no tiene cuenta),
+        nombre, tipo, programa, semestre y medio (`QR` o `MANUAL`). Mismo permiso
+        que el código QR.
       summary: Asistentes de una sesión
       parameters:
       - in: path
@@ -738,6 +739,51 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/AttendanceRecord'
+          description: ''
+  /api/v1/attendance/{id}/manual/:
+    post:
+      operationId: attendance_manual_create
+      description: Para quien no puede escanear (sin celular o sin cuenta). Con `user`
+        los datos salen del perfil; sin cuenta, `full_name` es obligatorio y se pueden
+        enviar `user_type`, `program` y `semester`. Se puede desde el inicio de la
+        sesión, también después de que vence el QR. Mismo permiso que el código QR.
+        201 la primera vez y 200 si esa cuenta, o ese nombre sin cuenta, ya estaba
+        registrado.
+      summary: Registrar asistencia a mano
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - attendance
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceManual'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AttendanceManual'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AttendanceManual'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceRecord'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceRecord'
           description: ''
   /api/v1/attendance/{id}/qr/:
     get:
@@ -1526,10 +1572,13 @@ paths:
     patch:
       operationId: me_partial_update
       description: 'Actualiza solo los campos complementarios: `phone`, `program`,
-        `department` y `semester` (HU-06, CA3). Los datos institucionales (correo,
-        identificación, nombres, apellidos, tipo de usuario) son de solo lectura:
-        si se envían, se ignoran y conservan su valor (CA2). Los datos inválidos responden
-        400 con el mensaje de cada campo (CA4). Devuelve el perfil completo actualizado.'
+        `department`, `semester`, `campus` (sede), `faculty`, `position` (cargo) y
+        `photo` (HU-06, CA3). La foto va en multipart/form-data (JPG, PNG o WEBP,
+        hasta 5 MB); se quita con `photo` vacío en multipart o `null` en JSON. Los
+        datos institucionales (correo, identificación, nombres, apellidos, tipo de
+        usuario) son de solo lectura: si se envían, se ignoran y conservan su valor
+        (CA2). Los datos inválidos responden 400 con el mensaje de cada campo (CA4).
+        Devuelve el perfil completo actualizado.'
       summary: Actualizar mi perfil
       tags:
       - core
@@ -1538,12 +1587,9 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PatchedProfileUpdate'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/PatchedProfileUpdate'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/PatchedProfileUpdate'
+              $ref: '#/components/schemas/PatchedMyProfileUpdate'
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -2092,6 +2138,82 @@ paths:
               schema:
                 $ref: '#/components/schemas/Content'
           description: ''
+  /api/v1/portal/guides/:
+    get:
+      operationId: portal_guides_list
+      description: 'Las guías que publica la biblioteca, sin sesión. `updated_at`
+        lleva fecha y hora: sirve para saber si la copia guardada en el celular está
+        al día.'
+      summary: Guías publicadas
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedGuideList'
+          description: ''
+  /api/v1/portal/guides/{id}/:
+    get:
+      operationId: portal_guides_retrieve
+      summary: Detalle de una guía publicada
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Guide'
+          description: ''
+  /api/v1/portal/home-photos/:
+    get:
+      operationId: portal_home_photos_list
+      description: Las fotos del carrusel de Inicio, en su orden (máximo 5), sin sesión.
+      summary: Fotos de Inicio publicadas
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HomePhoto'
+          description: ''
   /api/v1/portal/koha-opac/:
     get:
       operationId: portal_koha_opac_status
@@ -2365,6 +2487,369 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/ContentWrite'
+          description: ''
+  /api/v1/portal/manage/guides/:
+    get:
+      operationId: portal_manage_guides_list
+      description: Todas, publicadas u ocultas.
+      summary: Guías (administración)
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedGuideList'
+          description: ''
+    post:
+      operationId: portal_manage_guides_create
+      description: Escrita (`body`), con enlace (`link`) o con PDF (`file`, solo PDF
+        de hasta 10 MB, por multipart/form-data); necesita al menos una de las tres.
+        `is_published` la muestra a la comunidad.
+      summary: Crear guía (administración)
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuideWrite'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/GuideWrite'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/GuideWrite'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Guide'
+          description: ''
+  /api/v1/portal/manage/guides/{id}/:
+    get:
+      operationId: portal_manage_guides_retrieve
+      description: 'Guides are portal contents: `portal.manage_content`.'
+      summary: Detalle de una guía (administración)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Guide'
+          description: ''
+    put:
+      operationId: portal_manage_guides_update
+      description: 'Guides are portal contents: `portal.manage_content`.'
+      summary: Editar guía (administración)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuideWrite'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/GuideWrite'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/GuideWrite'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Guide'
+          description: ''
+    patch:
+      operationId: portal_manage_guides_partial_update
+      description: '`is_published` la publica u oculta; `link: null` quita el enlace;
+        con un PDF nuevo va por multipart/form-data y `file: null` lo quita.'
+      summary: Editar parcialmente una guía (administración)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedGuideWrite'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedGuideWrite'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedGuideWrite'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Guide'
+          description: ''
+    delete:
+      operationId: portal_manage_guides_destroy
+      description: 'Guides are portal contents: `portal.manage_content`.'
+      summary: Eliminar guía (administración)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/portal/manage/home-photos/:
+    get:
+      operationId: portal_manage_home_photos_list
+      description: Requires `portal.manage_home_photos` (a role or the person's extra
+        permission).
+      summary: Fotos de Inicio (administración)
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HomePhoto'
+          description: ''
+    post:
+      operationId: portal_manage_home_photos_create
+      description: 'Por multipart/form-data: `image` (JPG, PNG o WEBP de hasta 5 MB),
+        `description` (obligatoria, para el lector de pantalla), `order` e `is_published`.
+        Con 5 publicadas, publicar otra responde 400.'
+      summary: Agregar foto de Inicio (administración)
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HomePhoto'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HomePhoto'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HomePhoto'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomePhoto'
+          description: ''
+  /api/v1/portal/manage/home-photos/{id}/:
+    get:
+      operationId: portal_manage_home_photos_retrieve
+      description: Requires `portal.manage_home_photos` (a role or the person's extra
+        permission).
+      summary: Detalle de una foto de Inicio (administración)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomePhoto'
+          description: ''
+    put:
+      operationId: portal_manage_home_photos_update
+      description: Requires `portal.manage_home_photos` (a role or the person's extra
+        permission).
+      summary: Editar foto de Inicio (administración)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HomePhoto'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HomePhoto'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HomePhoto'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomePhoto'
+          description: ''
+    patch:
+      operationId: portal_manage_home_photos_partial_update
+      description: '`is_published` la publica u oculta (máximo 5 publicadas); una
+        imagen nueva va por multipart/form-data.'
+      summary: Editar parcialmente una foto de Inicio (administración)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedHomePhoto'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedHomePhoto'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedHomePhoto'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomePhoto'
+          description: ''
+    delete:
+      operationId: portal_manage_home_photos_destroy
+      description: Requires `portal.manage_home_photos` (a role or the person's extra
+        permission).
+      summary: Eliminar foto de Inicio (administración)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/portal/manage/home-photos/reorder/:
+    post:
+      operationId: portal_manage_home_photos_reorder_create
+      description: 'Recibe `items: [{id, order}]` y cambia el orden de todas en una
+        sola transacción; un id repetido o inexistente responde 400 sin cambiar nada.'
+      summary: Ordenar fotos de Inicio (administración)
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HomePhotoReorder'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HomePhotoReorder'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HomePhotoReorder'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HomePhoto'
           description: ''
   /api/v1/portal/manage/resource-categories/:
     get:
@@ -2710,6 +3195,175 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/portal/manage/service-categories/:
+    get:
+      operationId: portal_manage_service_categories_list
+      description: 'The services are portal contents: `portal.manage_content`.'
+      summary: Categorías de servicios (administración)
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ServiceCategoryManage'
+          description: ''
+  /api/v1/portal/manage/services/:
+    get:
+      operationId: portal_manage_services_list
+      description: Todos, publicados o no, activos o no.
+      summary: Servicios del portal (administración)
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedServiceWriteList'
+          description: ''
+    post:
+      operationId: portal_manage_services_create
+      description: 'The services are portal contents: `portal.manage_content`.'
+      summary: Crear servicio del portal (administración)
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceWrite'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ServiceWrite'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ServiceWrite'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceWrite'
+          description: ''
+  /api/v1/portal/manage/services/{slug}/:
+    get:
+      operationId: portal_manage_services_retrieve
+      description: 'The services are portal contents: `portal.manage_content`.'
+      summary: Detalle de un servicio (administración)
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        required: true
+      tags:
+      - portal
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceWrite'
+          description: ''
+    put:
+      operationId: portal_manage_services_update
+      description: 'The services are portal contents: `portal.manage_content`.'
+      summary: Editar servicio del portal (administración)
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        required: true
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceWrite'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ServiceWrite'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ServiceWrite'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceWrite'
+          description: ''
+    patch:
+      operationId: portal_manage_services_partial_update
+      description: '`is_active: false` lo deja fuera de servicio (el portal lo sigue
+        mostrando, deshabilitado); `is_published: false` lo saca del portal. No se
+        borran: las solicitudes guardan su servicio.'
+      summary: Editar parcialmente un servicio (administración)
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        required: true
+      tags:
+      - portal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedServiceWrite'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedServiceWrite'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedServiceWrite'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceWrite'
+          description: ''
   /api/v1/portal/resources/:
     get:
       operationId: portal_resources_list
@@ -3823,9 +4477,11 @@ paths:
       operationId: spaces_reservations_create
       description: 'Solo docentes y administrativos (403 para estudiantes). Exige
         la anticipación mínima del parámetro general `min-notice-days` (por defecto
-        3 días; si no, 400 `TOO_SOON`). La capacidad no limita. 409 si hay conflicto
-        de horario y 201 si se crea. Siempre queda Pendiente: la aprueba el gestor
-        de espacios.'
+        3 días; si no, 400 `TOO_SOON`). La capacidad no limita. Exige `accept_terms:
+        true`; `additional_requirements` son las novedades y `support_resources` los
+        recursos de apoyo. Los datos del solicitante que no se envíen se toman del
+        perfil. 409 si hay conflicto de horario y 201 si se crea. Siempre queda Pendiente:
+        la aprueba el gestor de espacios.'
       summary: Crea una reserva de espacio
       tags:
       - spaces
@@ -3905,6 +4561,28 @@ paths:
         responde 404 con `message`.'
       summary: Exportar estadísticas
       parameters:
+      - in: query
+        name: campus
+        schema:
+          enum:
+          - Valledupar
+          - Aguachica
+          - No informado
+          type: string
+          minLength: 1
+        description: |-
+          Sede, como la devuelve `by_campus`.
+
+          * `Valledupar` - Valledupar
+          * `Aguachica` - Aguachica
+          * `No informado` - No informado
+      - in: query
+        name: department
+        schema:
+          type: string
+          maxLength: 150
+          minLength: 1
+        description: Dependencia o facultad del perfil.
       - in: query
         name: format
         schema:
@@ -4024,14 +4702,40 @@ paths:
       description: 'Total de usos, usuarios distintos (`unique_users`) y series para
         graficar (`labels` y `values`) por servicio, mes, tipo de usuario, programa,
         dependencia, estado y modalidad (CA1), más los cruces servicio × mes (`by_service_month`)
-        y servicio × dependencia (`by_service_department`). Las fechas `from` y `to`
-        son las del servicio, ambas incluidas. Un uso es un servicio que ya ocurrió
-        o empezó: un `to` posterior a hoy se recorta a hoy (la respuesta trae el `to`
-        aplicado) y un `from` futuro responde 400. Sin `from`, los 12 meses calendario
-        hasta `to`, el mes en curso incluido; máximo dos años. Sin datos responde
-        200 con `total` 0 y `message` (CA3).'
+        y servicio × dependencia (`by_service_department`). También sede (`by_campus`),
+        temática (`by_topic`), día de la semana (`by_weekday`), horas hasta la primera
+        respuesta del personal (`response_hours`), préstamos de tablet (`tablet_loans`),
+        calificación promedio (`average_rating`) y asistentes (`attendees`). Filtra
+        también por `department` y `campus`. Las fechas `from` y `to` son las del
+        servicio, ambas incluidas. Un uso es un servicio que ya ocurrió o empezó:
+        un `to` posterior a hoy se recorta a hoy (la respuesta trae el `to` aplicado)
+        y un `from` futuro responde 400. Sin `from`, los 12 meses calendario hasta
+        `to`, el mes en curso incluido; máximo dos años. Sin datos responde 200 con
+        `total` 0 y `message` (CA3).'
       summary: Indicadores de uso
       parameters:
+      - in: query
+        name: campus
+        schema:
+          enum:
+          - Valledupar
+          - Aguachica
+          - No informado
+          type: string
+          minLength: 1
+        description: |-
+          Sede, como la devuelve `by_campus`.
+
+          * `Valledupar` - Valledupar
+          * `Aguachica` - Aguachica
+          * `No informado` - No informado
+      - in: query
+        name: department
+        schema:
+          type: string
+          maxLength: 150
+          minLength: 1
+        description: Dependencia o facultad del perfil.
       - in: query
         name: from
         schema:
@@ -4241,7 +4945,8 @@ paths:
         8); la tablet concreta se asigna al entregarla. Dura `hours` horas (por defecto
         3, máximo 4), dentro del horario de la Biblioteca, y se aparta con hasta `tablet-max-days-ahead`
         días (7) de anticipación. Si no quedan tablets responde 409 con las próximas
-        horas libres (CA2).'
+        horas libres (CA2). Los datos del solicitante que no se envíen se toman del
+        perfil.'
       summary: Solicitar préstamo de tablet
       tags:
       - tablets
@@ -4327,6 +5032,11 @@ paths:
         description: Número de resultados a devolver por página.
         schema:
           type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Código interno o serial (o parte de ellos), sin importar mayúsculas.
       - in: query
         name: status
         schema:
@@ -4596,10 +5306,13 @@ paths:
   /api/v1/tablets/manage/loans/{id}/deliver/:
     post:
       operationId: tablets_manage_loans_deliver_create
-      description: Solo préstamos reservados. `tablet` es el código interno de la
+      description: 'Solo préstamos reservados. `tablet` es el código interno de la
         tablet que se entrega (se escanea del código de barras); debe estar operativa
         y no prestada. Guarda fecha y hora, estado y accesorios, y el préstamo pasa
-        a En curso (CA1).
+        a En curso (CA1). `format_condition` es el estado del formato (con OTHER,
+        `observations` es obligatorio) y `signature` la firma en pantalla del usuario
+        (null si firmó en papel): un trazo inválido responde 400 «La firma no es válida:
+        vuelve a firmar.»'
       summary: Registrar entrega
       parameters:
       - in: path
@@ -4637,7 +5350,9 @@ paths:
       description: Cierra el préstamo y la tablet vuelve a estar disponible (CA2).
         Un equipo dañado (con `damage_description`) o `missing_accessories` crean
         novedades y la tablet dañada sale del préstamo (CA3). Una devolución tardía
-        guarda los minutos de retraso y una novedad de devolución tardía (CA4).
+        guarda los minutos de retraso y una novedad de devolución tardía (CA4). Guarda
+        `receipt_code`, el SHA-256 de los datos de la constancia, para comprobar un
+        PDF desde el servidor.
       summary: Registrar devolución
       parameters:
       - in: path
@@ -4958,10 +5673,13 @@ paths:
           description: ''
     post:
       operationId: trainings_requests_create
-      description: Registra la solicitud en estado Pendiente y deja en cola la notificación
-        al usuario (HU-10, CA1). Todos los campos son obligatorios (CA2). Si la fecha
-        no es hábil o no cumple la anticipación mínima, responde 400 con una fecha
-        sugerida en el mensaje de `desired_date` (CA3).
+      description: 'Registra la solicitud en estado Pendiente y deja en cola la notificación
+        al usuario (HU-10, CA1). Los datos de la capacitación y `accept_terms: true`
+        son obligatorios (CA2); `estimated_participants` va de 1 a `training-max-participants`
+        (25). `notes` (novedades) es opcional. Los datos del solicitante (`contact_phone`,
+        `campus`, `education_level`, `faculty`, `program`, `semester`) que no se envíen
+        se toman del perfil. Si la fecha no es hábil o no cumple la anticipación mínima,
+        responde 400 con una fecha sugerida en el mensaje de `desired_date` (CA3).'
       summary: Solicitar una capacitación
       tags:
       - trainings
@@ -5100,6 +5818,43 @@ paths:
           description: ''
         '409':
           description: La acción no es válida en el estado actual de la solicitud.
+  /api/v1/trainings/requests/{id}/rate/:
+    post:
+      operationId: trainings_requests_rate_create
+      description: El solicitante la califica de 1 a 5, con un comentario opcional,
+        una sola vez y cuando ya terminó (Finalizada). Otro estado responde 409; calificarla
+        de nuevo, 400. Una capacitación de otra persona responde 404.
+      summary: Calificar mi capacitación
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - trainings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateTraining'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RateTraining'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RateTraining'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainingRequest'
+          description: ''
   /api/v1/trainings/requests/manage/:
     get:
       operationId: trainings_requests_manage_list
@@ -5525,6 +6280,68 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserWithRoles'
+          description: ''
+  /api/v1/users/{user_id}/permissions/:
+    get:
+      operationId: users_permissions_retrieve
+      description: 'The extra permissions of one person (#256, #296).'
+      summary: Permisos adicionales de un usuario
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - rbac
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExtraPermissions'
+          description: ''
+    put:
+      operationId: users_permissions_update
+      description: 'Reemplaza la lista: novedades (`portal.manage_content`), fotos
+        de Inicio (`portal.manage_home_photos`) y parámetros (`system_config.manage_parameters`).
+        Se suman a los de sus roles y solo valen mientras tenga al menos un rol activo:
+        a quien no tiene rol responde 400. Lista vacía = ninguno.'
+      summary: Cambiar los permisos adicionales de un usuario
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - rbac
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExtraPermissions'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ExtraPermissions'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ExtraPermissions'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExtraPermissions'
           description: ''
   /api/v1/users/{user_id}/roles/:
     get:
@@ -6032,6 +6849,15 @@ components:
           type: string
           readOnly: true
           title: Teléfono de contacto
+        campus:
+          allOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          readOnly: true
+          title: Sede
+        notes:
+          type: string
+          readOnly: true
+          title: Novedades
         rescheduled_from:
           type: integer
           readOnly: true
@@ -6062,6 +6888,7 @@ components:
           title: Comentario de la calificación
       required:
       - attended
+      - campus
       - cancelled_at
       - contact_phone
       - created_at
@@ -6076,6 +6903,7 @@ components:
       - members
       - modality
       - need_description
+      - notes
       - program
       - quality_comment
       - quality_rating
@@ -6189,7 +7017,7 @@ components:
       type: object
       description: |-
         The advisory form (answer 1.1, question 5). The requester's name and e-mail come
-        from the account; program and semester default to the profile.
+        from the account; the requester's data defaults to the profile.
       properties:
         topic:
           type: integer
@@ -6207,6 +7035,15 @@ components:
           type: string
           format: time
           title: Hora deseada
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         education_level:
           title: Nivel de formación
           oneOf:
@@ -6238,10 +7075,11 @@ components:
             type: string
             maxLength: 150
           description: Nombres completos de los demás integrantes (group_size - 1).
-        contact_phone:
+        notes:
           type: string
-          title: Teléfono de contacto
-          maxLength: 20
+          title: Novedades
+          description: Novedades (opcional).
+          maxLength: 500
         accept_terms:
           type: boolean
           writeOnly: true
@@ -6302,6 +7140,29 @@ components:
           description: id del rol que se asigna.
       required:
       - role
+    AttendanceManual:
+      type: object
+      description: Someone with an account (`user`) or, without one, their name.
+      properties:
+        user:
+          type: string
+          format: uuid
+          nullable: true
+          description: id de la persona si tiene cuenta; sus datos salen del perfil.
+        full_name:
+          type: string
+          description: 'Sin cuenta: obligatorio.'
+          maxLength: 201
+        user_type:
+          oneOf:
+          - $ref: '#/components/schemas/UserTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        program:
+          type: string
+          maxLength: 150
+        semester:
+          type: string
+          maxLength: 10
     AttendanceQR:
       type: object
       description: 'What the frontend draws as a QR: `token`, valid from `valid_from`
@@ -6325,23 +7186,40 @@ components:
     AttendanceRecord:
       type: object
       properties:
+        id:
+          type: integer
         request_id:
           type: integer
+        user_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: null si no tiene cuenta.
         full_name:
           type: string
+        user_type:
+          type: string
+          description: STUDENT, TEACHER, ADMINISTRATIVE o vacío.
         program:
           type: string
         semester:
           type: string
+        method:
+          type: string
+          description: QR o MANUAL.
         created_at:
           type: string
           format: date-time
       required:
       - created_at
       - full_name
+      - id
+      - method
       - program
       - request_id
       - semester
+      - user_id
+      - user_type
     AttendanceScan:
       type: object
       properties:
@@ -6515,6 +7393,14 @@ components:
       - message
       - next_business_day
       - time
+    CampusEnum:
+      enum:
+      - VALLEDUPAR
+      - AGUACHICA
+      type: string
+      description: |-
+        * `VALLEDUPAR` - Valledupar
+        * `AGUACHICA` - Aguachica
     CancelLoan:
       type: object
       properties:
@@ -6724,6 +7610,21 @@ components:
         * `4` - Viernes
         * `5` - Sábado
         * `6` - Domingo
+    DecimalSeries:
+      type: object
+      properties:
+        labels:
+          type: array
+          items:
+            type: string
+        values:
+          type: array
+          items:
+            type: number
+            format: double
+      required:
+      - labels
+      - values
     Deliver:
       type: object
       properties:
@@ -6738,6 +7639,21 @@ components:
           title: Código interno
           description: Código interno de la tablet que se entrega (el del código de
             barras).
+        format_condition:
+          description: |-
+            Estado como lo nombra el formato de la constancia: NEW, OPTIMAL u OTHER.
+
+            * `NEW` - Nuevo
+            * `OPTIMAL` - Óptimo
+            * `OTHER` - Otro
+          oneOf:
+          - $ref: '#/components/schemas/FormatConditionEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        signature:
+          allOf:
+          - $ref: '#/components/schemas/Signature'
+          nullable: true
+          description: Firma del usuario; null si firmó en papel.
       required:
       - device_condition
       - tablet
@@ -6801,6 +7717,30 @@ components:
         * `REMINDER` - Recordatorio previo
         * `LOAN_OVERDUE_USER` - Préstamo vencido (usuario)
         * `LOAN_OVERDUE_STAFF` - Préstamo vencido (responsable)
+    ExtraPermissions:
+      type: object
+      description: 'Body of PUT /users/<id>/permissions/: the whole list, it replaces
+        the current one.'
+      properties:
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PermissionsEnum'
+          description: portal.manage_content (novedades), portal.manage_home_photos
+            (fotos de Inicio) y system_config.manage_parameters (parámetros). Lista
+            vacía = ninguno.
+      required:
+      - permissions
+    FormatConditionEnum:
+      enum:
+      - NEW
+      - OPTIMAL
+      - OTHER
+      type: string
+      description: |-
+        * `NEW` - Nuevo
+        * `OPTIMAL` - Óptimo
+        * `OTHER` - Otro
     GeneralParameter:
       type: object
       description: |-
@@ -6849,6 +7789,118 @@ components:
       - typed_value
       - updated_at
       - value
+    Guide:
+      type: object
+      description: A guide as the community and the staff see it. `file` is null without
+        a PDF.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          title: Título
+          maxLength: 200
+        description:
+          type: string
+          title: Descripción
+          maxLength: 500
+        body:
+          type: string
+          title: Contenido
+          description: La guía escrita, si la hay.
+        link:
+          title: Enlace
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        file:
+          allOf:
+          - $ref: '#/components/schemas/GuideFile'
+          nullable: true
+          readOnly: true
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        is_published:
+          type: boolean
+          title: Publicada
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Creado
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Actualizado
+      required:
+      - created_at
+      - file
+      - id
+      - title
+      - updated_at
+    GuideFile:
+      type: object
+      properties:
+        url:
+          type: string
+        name:
+          type: string
+        size:
+          type: integer
+          description: Bytes.
+      required:
+      - name
+      - size
+      - url
+    GuideWrite:
+      type: object
+      description: |-
+        Create or edit a guide. The PDF goes as multipart/form-data in `file` (only PDF, up to
+        10 MB); without a new PDF the body can be JSON, and `file: null` removes it. `link: null`
+        removes the link (a link guide turned into a written one).
+      properties:
+        title:
+          type: string
+          title: Título
+          maxLength: 200
+        description:
+          type: string
+          title: Descripción
+          maxLength: 500
+        body:
+          type: string
+          title: Contenido
+          description: La guía escrita, si la hay.
+        link:
+          nullable: true
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        file:
+          type: string
+          format: uri
+          nullable: true
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        is_published:
+          type: boolean
+          title: Publicada
+      required:
+      - title
     HealthCheck:
       type: object
       properties:
@@ -6927,6 +7979,49 @@ components:
       required:
       - date
       - name
+    HomePhoto:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        image:
+          type: string
+          format: uri
+          description: JPG, PNG o WEBP de hasta 5 MB, por multipart/form-data.
+        description:
+          type: string
+          title: Descripción
+          description: Para el lector de pantalla.
+          maxLength: 300
+        order:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          title: Orden
+        is_published:
+          type: boolean
+          title: Publicada
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Actualizado
+      required:
+      - description
+      - id
+      - image
+      - updated_at
+    HomePhotoReorder:
+      type: object
+      description: Body of POST /api/v1/portal/manage/home-photos/reorder/.
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContentReorderItem'
+      required:
+      - items
     Incident:
       type: object
       properties:
@@ -7070,6 +8165,32 @@ components:
           format: date-time
           nullable: true
           title: Fecha de aceptación
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
       required:
       - due_date
       - due_time
@@ -7083,6 +8204,11 @@ components:
       - tablet_model
     LoanRequest:
       type: object
+      description: |-
+        The loan form. The requester's data defaults to the profile.
+
+        shortcut: the campus is not required here, so the web form keeps working; the mobile
+        app asks it of students. Require it once every client sends it.
       properties:
         date:
           type: string
@@ -7100,6 +8226,26 @@ components:
           type: boolean
           description: 'Debe ser true: sin aceptar las condiciones no se registra
             nada (CA3).'
+        contact_phone:
+          type: string
+          maxLength: 20
+        campus:
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          maxLength: 150
+        program:
+          type: string
+          maxLength: 150
+        semester:
+          type: string
+          maxLength: 10
       required:
       - accept_terms
       - date
@@ -7213,6 +8359,15 @@ components:
           type: string
           readOnly: true
           title: Teléfono de contacto
+        campus:
+          allOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          readOnly: true
+          title: Sede
+        notes:
+          type: string
+          readOnly: true
+          title: Novedades
         rescheduled_from:
           type: integer
           readOnly: true
@@ -7250,6 +8405,7 @@ components:
           readOnly: true
       required:
       - attended
+      - campus
       - cancelled_at
       - contact_phone
       - created_at
@@ -7264,6 +8420,7 @@ components:
       - members
       - modality
       - need_description
+      - notes
       - program
       - quality_comment
       - quality_rating
@@ -7381,6 +8538,15 @@ components:
           type: string
           readOnly: true
           title: Teléfono de contacto
+        campus:
+          allOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          readOnly: true
+          title: Sede
+        notes:
+          type: string
+          readOnly: true
+          title: Novedades
         rescheduled_from:
           type: integer
           readOnly: true
@@ -7423,6 +8589,7 @@ components:
           readOnly: true
       required:
       - attended
+      - campus
       - cancelled_at
       - contact_phone
       - created_at
@@ -7438,6 +8605,7 @@ components:
       - members
       - modality
       - need_description
+      - notes
       - program
       - quality_comment
       - quality_rating
@@ -7589,6 +8757,35 @@ components:
           type: string
           title: Grupo o asignatura
           maxLength: 200
+        notes:
+          type: string
+          title: Novedades
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
         proposal_accepted:
           type: boolean
           nullable: true
@@ -7608,6 +8805,17 @@ components:
         result:
           type: string
           title: Resultado
+        quality_rating:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+          title: Calificación
+          description: De 1 a 5; la da el solicitante, una vez, cuando la capacitación
+            terminó.
+        quality_comment:
+          type: string
+          title: Comentario de la calificación
         history:
           type: array
           items:
@@ -7652,9 +8860,16 @@ components:
           type: array
           items:
             type: string
+          description: Los de sus roles más los adicionales.
+        extra_permissions:
+          type: array
+          items:
+            type: string
+          description: Permisos adicionales dados a la persona.
         is_superuser:
           type: boolean
       required:
+      - extra_permissions
       - is_superuser
       - permissions
       - roles
@@ -8076,6 +9291,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/GeneralParameter'
+    PaginatedGuideList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Guide'
     PaginatedHolidayList:
       type: object
       required:
@@ -8352,6 +9590,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Role'
+    PaginatedServiceWriteList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceWrite'
     PaginatedSpaceBlockList:
       type: object
       required:
@@ -8767,6 +10028,45 @@ components:
           format: date-time
           readOnly: true
           title: Actualizado
+    PatchedGuideWrite:
+      type: object
+      description: |-
+        Create or edit a guide. The PDF goes as multipart/form-data in `file` (only PDF, up to
+        10 MB); without a new PDF the body can be JSON, and `file: null` removes it. `link: null`
+        removes the link (a link guide turned into a written one).
+      properties:
+        title:
+          type: string
+          title: Título
+          maxLength: 200
+        description:
+          type: string
+          title: Descripción
+          maxLength: 500
+        body:
+          type: string
+          title: Contenido
+          description: La guía escrita, si la hay.
+        link:
+          nullable: true
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        file:
+          type: string
+          format: uri
+          nullable: true
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        is_published:
+          type: boolean
+          title: Publicada
     PatchedHoliday:
       type: object
       description: 'A holiday: no reservations or appointments are offered that day
@@ -8793,6 +10093,84 @@ components:
           format: date-time
           readOnly: true
           title: Actualizado
+    PatchedHomePhoto:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        image:
+          type: string
+          format: uri
+          description: JPG, PNG o WEBP de hasta 5 MB, por multipart/form-data.
+        description:
+          type: string
+          title: Descripción
+          description: Para el lector de pantalla.
+          maxLength: 300
+        order:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          title: Orden
+        is_published:
+          type: boolean
+          title: Publicada
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Actualizado
+    PatchedMyProfileUpdate:
+      type: object
+      description: |-
+        PATCH /me/: the complementary fields plus the profile photo.
+
+        The photo goes as multipart/form-data (JPG, PNG or WEBP, up to 5 MB); `photo` with an
+        empty value removes it. The other fields can go in the same multipart body or as JSON.
+      properties:
+        phone:
+          type: string
+          title: Teléfono
+          description: Celular de 10 dígitos que empieza por 3; se aceptan espacios,
+            guiones y el prefijo +57. Se guardan solo los 10 dígitos.
+          maxLength: 20
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        department:
+          type: string
+          title: Dependencia
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          description: Número de semestre (p. ej. 5) o periodo académico (p. ej. 2026-1).
+          maxLength: 10
+        campus:
+          title: Sede
+          description: |-
+            Sede: VALLEDUPAR o AGUACHICA; texto vacío para borrarla.
+
+            * `VALLEDUPAR` - Valledupar
+            * `AGUACHICA` - Aguachica
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        position:
+          type: string
+          title: Cargo
+          description: Cargo del personal, p. ej. Auxiliar de biblioteca.
+          maxLength: 100
+        photo:
+          type: string
+          format: uri
+          nullable: true
     PatchedNotificationTemplate:
       type: object
       description: |-
@@ -8848,10 +10226,10 @@ components:
       description: |-
         Complementary fields the user can fill in or change (HU-06, CA3 and CA4).
 
-        Only these four fields are writable. Institutional fields (email,
-        institutional_id, first_name, last_name, user_type, ...) are not part of this
-        serializer, so if the client sends them they are ignored and keep their value
-        (HU-06, CA2). Every field is optional and can be cleared with an empty text.
+        Only these fields are writable. Institutional fields (email, institutional_id,
+        first_name, last_name, user_type, ...) are not part of this serializer, so if the
+        client sends them they are ignored and keep their value (HU-06, CA2). Every field
+        is optional and can be cleared with an empty text.
       properties:
         phone:
           type: string
@@ -8872,6 +10250,25 @@ components:
           title: Semestre
           description: Número de semestre (p. ej. 5) o periodo académico (p. ej. 2026-1).
           maxLength: 10
+        campus:
+          title: Sede
+          description: |-
+            Sede: VALLEDUPAR o AGUACHICA; texto vacío para borrarla.
+
+            * `VALLEDUPAR` - Valledupar
+            * `AGUACHICA` - Aguachica
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        position:
+          type: string
+          title: Cargo
+          description: Cargo del personal, p. ej. Auxiliar de biblioteca.
+          maxLength: 100
     PatchedReservationModify:
       type: object
       description: |-
@@ -8917,6 +10314,79 @@ components:
         description:
           type: string
           title: Descripción
+        order:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          title: Orden
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Creado
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Actualizado
+    PatchedServiceWrite:
+      type: object
+      description: |-
+        A service as the administration edits it. `is_published` shows it in the portal;
+        `is_active` false keeps it listed but marked as unavailable.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        category:
+          type: integer
+        category_name:
+          type: string
+          readOnly: true
+        name:
+          type: string
+          title: Nombre
+          maxLength: 150
+        slug:
+          type: string
+          maxLength: 160
+          pattern: ^[-a-zA-Z0-9_]+$
+        summary:
+          type: string
+          title: Resumen
+          description: Texto corto para la tarjeta del portal.
+          maxLength: 255
+        description:
+          type: string
+          title: Descripción
+        target_audience:
+          type: string
+          title: Público objetivo
+          maxLength: 255
+        request_method:
+          type: string
+          title: Forma de solicitud
+          description: Cómo se solicita o accede al servicio.
+        schedule:
+          type: string
+          title: Horarios
+        access_url:
+          type: string
+          title: Enlace a la funcionalidad
+          description: Ruta interna del frontend (p. ej. /espacios) o URL externa.
+          maxLength: 500
+        requires_authentication:
+          type: boolean
+          title: Requiere autenticación
+          description: Si está marcado, el frontend redirige al inicio de sesión antes
+            de acceder.
+        is_published:
+          type: boolean
+          title: Publicado
+        is_active:
+          type: boolean
+          title: Activo
+          description: Desmárcalo si el servicio está temporalmente fuera de servicio.
         order:
           type: integer
           maximum: 32767
@@ -9077,6 +10547,20 @@ components:
         accessories:
           type: string
           title: Accesorios
+        device_type:
+          type: string
+          title: Tipo de equipo
+          maxLength: 50
+        brand:
+          type: string
+          title: Marca
+          maxLength: 100
+        asset_value:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          title: Valor del bien (pesos)
         operational_status:
           allOf:
           - $ref: '#/components/schemas/OperationalStatusEnum'
@@ -9152,6 +10636,16 @@ components:
       - code
       - id
       - name
+    PermissionsEnum:
+      enum:
+      - portal.manage_content
+      - portal.manage_home_photos
+      - system_config.manage_parameters
+      type: string
+      description: |-
+        * `portal.manage_content` - portal.manage_content
+        * `portal.manage_home_photos` - portal.manage_home_photos
+        * `system_config.manage_parameters` - system_config.manage_parameters
     PersonBrief:
       type: object
       properties:
@@ -9169,8 +10663,7 @@ components:
         Profile of the logged-in user (HU-06, CA1).
 
         Institutional data comes from the University (HU-05) and is read only; the
-        complementary fields (phone, program, department, semester) are edited with
-        ProfileUpdateSerializer.
+        complementary fields are edited with ProfileUpdateSerializer.
       properties:
         id:
           type: string
@@ -9217,6 +10710,29 @@ components:
           type: string
           title: Teléfono
           maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        campus_display:
+          type: string
+          readOnly: true
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        position:
+          type: string
+          title: Cargo
+          description: Cargo del personal (constancia).
+          maxLength: 100
+        photo:
+          type: string
+          format: uri
+          nullable: true
+          readOnly: true
+          description: URL de la foto de perfil; null si no tiene.
         is_active:
           type: boolean
           readOnly: true
@@ -9237,12 +10753,14 @@ components:
           description: 'true si el usuario no ha aceptado la versión vigente de la
             política de datos: el frontend debe mostrarla y enviar POST /api/v1/me/privacy-acceptance/.'
       required:
+      - campus_display
       - email
       - first_name
       - id
       - institutional_id
       - is_active
       - last_name
+      - photo
       - privacy_acceptance_required
       - privacy_accepted_at
       - privacy_version
@@ -9410,6 +10928,19 @@ components:
           maxLength: 1000
       required:
       - quality_rating
+    RateTraining:
+      type: object
+      properties:
+        quality_rating:
+          type: integer
+          maximum: 5
+          minimum: 1
+          description: Calificación de la capacitación, de 1 a 5.
+        comment:
+          type: string
+          maxLength: 1000
+      required:
+      - quality_rating
     ReadAllResult:
       type: object
       properties:
@@ -9487,6 +11018,25 @@ components:
           title: Semestre
           description: Número de semestre (p. ej. 5) o periodo académico (p. ej. 2026-1).
           maxLength: 10
+        campus:
+          title: Sede
+          description: |-
+            Sede: VALLEDUPAR o AGUACHICA; texto vacío para borrarla.
+
+            * `VALLEDUPAR` - Valledupar
+            * `AGUACHICA` - Aguachica
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        position:
+          type: string
+          title: Cargo
+          description: Cargo del personal, p. ej. Auxiliar de biblioteca.
+          maxLength: 100
         accept_privacy:
           type: boolean
           writeOnly: true
@@ -9730,6 +11280,35 @@ components:
         additional_requirements:
           type: string
           title: Requerimientos adicionales
+        support_resources:
+          title: Recursos de apoyo
+          description: Códigos de SupportResource.
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
         created_by:
           type: string
           nullable: true
@@ -10097,6 +11676,32 @@ components:
       required:
       - name
       - slug
+    ServiceCategoryManage:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Nombre
+          maxLength: 100
+        slug:
+          type: string
+          maxLength: 120
+          pattern: ^[-a-zA-Z0-9_]+$
+        description:
+          type: string
+          title: Descripción
+        order:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          title: Orden
+      required:
+      - id
+      - name
+      - slug
     ServiceCategoryWithServices:
       type: object
       properties:
@@ -10229,6 +11834,120 @@ components:
       - name
       - slug
       - summary
+    ServiceWrite:
+      type: object
+      description: |-
+        A service as the administration edits it. `is_published` shows it in the portal;
+        `is_active` false keeps it listed but marked as unavailable.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        category:
+          type: integer
+        category_name:
+          type: string
+          readOnly: true
+        name:
+          type: string
+          title: Nombre
+          maxLength: 150
+        slug:
+          type: string
+          maxLength: 160
+          pattern: ^[-a-zA-Z0-9_]+$
+        summary:
+          type: string
+          title: Resumen
+          description: Texto corto para la tarjeta del portal.
+          maxLength: 255
+        description:
+          type: string
+          title: Descripción
+        target_audience:
+          type: string
+          title: Público objetivo
+          maxLength: 255
+        request_method:
+          type: string
+          title: Forma de solicitud
+          description: Cómo se solicita o accede al servicio.
+        schedule:
+          type: string
+          title: Horarios
+        access_url:
+          type: string
+          title: Enlace a la funcionalidad
+          description: Ruta interna del frontend (p. ej. /espacios) o URL externa.
+          maxLength: 500
+        requires_authentication:
+          type: boolean
+          title: Requiere autenticación
+          description: Si está marcado, el frontend redirige al inicio de sesión antes
+            de acceder.
+        is_published:
+          type: boolean
+          title: Publicado
+        is_active:
+          type: boolean
+          title: Activo
+          description: Desmárcalo si el servicio está temporalmente fuera de servicio.
+        order:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          title: Orden
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Creado
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Actualizado
+      required:
+      - category
+      - category_name
+      - created_at
+      - description
+      - id
+      - name
+      - request_method
+      - schedule
+      - slug
+      - summary
+      - target_audience
+      - updated_at
+    Signature:
+      type: object
+      description: Electronic signature drawn on the screen (Ley 527 de 1999), not
+        a digital one.
+      properties:
+        path:
+          type: string
+          description: 'El `d` de un <path> SVG: solo M, L, números, espacios y puntos.'
+          maxLength: 60000
+        width:
+          type: number
+          format: double
+          minimum: 1
+          description: Ancho del panel donde se firmó.
+        height:
+          type: number
+          format: double
+          minimum: 1
+          description: Alto del panel donde se firmó.
+        signed_at:
+          type: string
+          format: date-time
+          description: 'Cuándo se firmó: AAAA-MM-DD HH:MM.'
+      required:
+      - height
+      - path
+      - signed_at
+      - width
     SpaceBlock:
       type: object
       description: A block. Just created, it also lists the reservations it cancelled.
@@ -10422,6 +12141,35 @@ components:
         additional_requirements:
           type: string
           title: Requerimientos adicionales
+        support_resources:
+          title: Recursos de apoyo
+          description: Códigos de SupportResource.
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
       required:
       - date
       - end_time
@@ -10436,7 +12184,9 @@ components:
       - status_display
     SpaceReservationCreate:
       type: object
-      description: Serializer para crear una nueva reserva de espacio.
+      description: |-
+        The reservation form. `additional_requirements` are the notes ("novedades"); the
+        requester's data defaults to the profile.
       properties:
         id:
           type: integer
@@ -10460,7 +12210,45 @@ components:
           minimum: 1
         additional_requirements:
           type: string
+          description: Novedades (opcional).
+          maxLength: 500
+        support_resources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupportResourcesEnum'
+          description: Recursos de apoyo; lista vacía = ninguno.
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
+        accept_terms:
+          type: boolean
+          writeOnly: true
+          description: 'Debe ser true: acepta los términos y el tratamiento de datos.'
       required:
+      - accept_terms
       - date
       - end_time
       - estimated_attendees
@@ -10714,6 +12502,32 @@ components:
           format: date-time
           nullable: true
           title: Fecha de aceptación
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
         requester:
           type: string
         requester_email:
@@ -10721,6 +12535,20 @@ components:
           format: email
         requester_institutional_id:
           type: string
+        requester_program:
+          type: string
+        tablet_serial:
+          type: string
+          nullable: true
+        tablet_brand:
+          type: string
+          nullable: true
+        tablet_device_type:
+          type: string
+          nullable: true
+        tablet_asset_value:
+          type: integer
+          nullable: true
         delivery:
           type: object
           additionalProperties: {}
@@ -10736,23 +12564,32 @@ components:
           items:
             $ref: '#/components/schemas/Incident'
           readOnly: true
+        receipt_code:
+          type: string
+          description: SHA-256 de la constancia; vacío hasta registrar la devolución.
       required:
       - delivery
       - due_date
       - due_time
       - id
       - incidents
+      - receipt_code
       - request_id
       - requester
       - requester_email
       - requester_institutional_id
+      - requester_program
       - reserved_date
       - return_record
       - start_time
       - status
       - status_display
       - tablet
+      - tablet_asset_value
+      - tablet_brand
+      - tablet_device_type
       - tablet_model
+      - tablet_serial
     StateEnum:
       enum:
       - available
@@ -10795,6 +12632,38 @@ components:
           $ref: '#/components/schemas/Series'
         by_modality:
           $ref: '#/components/schemas/Series'
+        by_campus:
+          allOf:
+          - $ref: '#/components/schemas/Series'
+          description: Sede de quien pidió el servicio.
+        by_topic:
+          allOf:
+          - $ref: '#/components/schemas/Series'
+          description: Tema de la asesoría o línea de formación.
+        by_weekday:
+          allOf:
+          - $ref: '#/components/schemas/Series'
+          description: Usos por día de la semana, de lunes a domingo.
+        response_hours:
+          allOf:
+          - $ref: '#/components/schemas/DecimalSeries'
+          description: Horas promedio hasta la primera respuesta del personal, por
+            servicio (espacios, asesorías y capacitaciones).
+        tablet_loans:
+          $ref: '#/components/schemas/TabletLoans'
+        average_rating:
+          type: number
+          format: double
+          nullable: true
+          description: Calificación promedio (1 a 5) de asesorías y capacitaciones.
+        rated:
+          type: integer
+          description: Servicios calificados.
+        attendees:
+          type: integer
+          description: Asistentes registrados (QR o a mano).
+        attendees_by_service:
+          $ref: '#/components/schemas/Series'
         by_service_month:
           type: object
           additionalProperties:
@@ -10814,6 +12683,10 @@ components:
           type: string
           format: date
       required:
+      - attendees
+      - attendees_by_service
+      - average_rating
+      - by_campus
       - by_department
       - by_modality
       - by_month
@@ -10823,12 +12696,31 @@ components:
       - by_service_department
       - by_service_month
       - by_status
+      - by_topic
       - by_user_type
+      - by_weekday
       - from
       - message
+      - rated
+      - response_hours
+      - tablet_loans
       - to
       - total
       - unique_users
+    SupportResourcesEnum:
+      enum:
+      - LAPTOP
+      - HDMI
+      - NETWORK_CABLE
+      - MOUSE
+      - MARKERS
+      type: string
+      description: |-
+        * `LAPTOP` - Portátil
+        * `HDMI` - Cable HDMI
+        * `NETWORK_CABLE` - Cable de red
+        * `MOUSE` - Mouse
+        * `MARKERS` - Marcadores
     Tablet:
       type: object
       description: A tablet of the inventory. Only OPERATIONAL ones are lent (CA3).
@@ -10850,6 +12742,20 @@ components:
         accessories:
           type: string
           title: Accesorios
+        device_type:
+          type: string
+          title: Tipo de equipo
+          maxLength: 50
+        brand:
+          type: string
+          title: Marca
+          maxLength: 100
+        asset_value:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          title: Valor del bien (pesos)
         operational_status:
           allOf:
           - $ref: '#/components/schemas/OperationalStatusEnum'
@@ -10909,6 +12815,31 @@ components:
       - date
       - message
       - slots
+    TabletLoans:
+      type: object
+      properties:
+        returned:
+          type: integer
+          description: Préstamos devueltos en el periodo.
+        average_hours:
+          type: number
+          format: double
+          nullable: true
+        standard_hours:
+          type: integer
+          description: '`tablet-loan-hours` (3).'
+        up_to_standard:
+          type: integer
+          description: Duraron `standard_hours` o menos.
+        under_one_hour:
+          type: integer
+          description: Volvieron antes de una hora.
+      required:
+      - average_hours
+      - returned
+      - standard_hours
+      - under_one_hour
+      - up_to_standard
     TokenObtainRequest:
       type: object
       properties:
@@ -11028,6 +12959,35 @@ components:
           maximum: 32767
           minimum: 0
           title: Participantes estimados
+        notes:
+          type: string
+          title: Novedades
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
         proposed_date:
           type: string
           format: date
@@ -11038,6 +12998,17 @@ components:
           format: time
           nullable: true
           title: Hora propuesta
+        quality_rating:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+          title: Calificación
+          description: De 1 a 5; la da el solicitante, una vez, cuando la capacitación
+            terminó.
+        quality_comment:
+          type: string
+          title: Comentario de la calificación
         created_at:
           type: string
           format: date-time
@@ -11056,7 +13027,9 @@ components:
       - training_line
     TrainingRequestCreate:
       type: object
-      description: Input of HU-10. Every field is required (CA2).
+      description: |-
+        Input of HU-10 (CA2). The requester's data defaults to the profile; the notes are
+        optional.
       properties:
         modality:
           allOf:
@@ -11081,9 +13054,45 @@ components:
           maxLength: 200
         estimated_participants:
           type: integer
-          maximum: 32767
           minimum: 1
+          description: De 1 al máximo del parámetro `training-max-participants` (25).
+        notes:
+          type: string
+          title: Novedades
+          description: Novedades (opcional).
+          maxLength: 500
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
+        accept_terms:
+          type: boolean
+          writeOnly: true
+          description: 'Debe ser true: acepta los términos y el tratamiento de datos.'
       required:
+      - accept_terms
       - desired_date
       - desired_time
       - estimated_participants
@@ -11159,8 +13168,15 @@ components:
             type: string
           readOnly: true
           description: Códigos de los roles del usuario.
+        extra_permissions:
+          type: array
+          items:
+            type: string
+          readOnly: true
+          description: Permisos adicionales de la persona, aparte de sus roles.
       required:
       - email
+      - extra_permissions
       - first_name
       - id
       - institutional_id

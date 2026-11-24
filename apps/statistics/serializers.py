@@ -32,6 +32,14 @@ class StatisticsQuerySerializer(serializers.Serializer):
     user_type = _choice(UserType.choices, "Tipo de usuario")
     modality = _choice(Modality.choices, "Modalidad")
     program = serializers.CharField(required=False, max_length=150)
+    department = serializers.CharField(
+        required=False, max_length=150, help_text="Dependencia o facultad del perfil."
+    )
+    campus = serializers.ChoiceField(
+        choices=["Valledupar", "Aguachica", "No informado"],
+        required=False,
+        help_text="Sede, como la devuelve `by_campus`.",
+    )
 
     def get_fields(self):
         # "from" is a Python keyword, so these two are declared here.
@@ -76,6 +84,19 @@ class SeriesSerializer(serializers.Serializer):
     values = serializers.ListField(child=serializers.IntegerField())
 
 
+class DecimalSeriesSerializer(serializers.Serializer):
+    labels = serializers.ListField(child=serializers.CharField())
+    values = serializers.ListField(child=serializers.FloatField())
+
+
+class TabletLoansSerializer(serializers.Serializer):
+    returned = serializers.IntegerField(help_text="Préstamos devueltos en el periodo.")
+    average_hours = serializers.FloatField(allow_null=True)
+    standard_hours = serializers.IntegerField(help_text="`tablet-loan-hours` (3).")
+    up_to_standard = serializers.IntegerField(help_text="Duraron `standard_hours` o menos.")
+    under_one_hour = serializers.IntegerField(help_text="Volvieron antes de una hora.")
+
+
 class SummarySerializer(serializers.Serializer):
     """Shape of GET /api/v1/statistics/summary/ (documentation only)."""
 
@@ -90,6 +111,20 @@ class SummarySerializer(serializers.Serializer):
     by_department = SeriesSerializer(help_text="Dependencia (facultad) del perfil del usuario.")
     by_status = SeriesSerializer()
     by_modality = SeriesSerializer()
+    by_campus = SeriesSerializer(help_text="Sede de quien pidió el servicio.")
+    by_topic = SeriesSerializer(help_text="Tema de la asesoría o línea de formación.")
+    by_weekday = SeriesSerializer(help_text="Usos por día de la semana, de lunes a domingo.")
+    response_hours = DecimalSeriesSerializer(
+        help_text="Horas promedio hasta la primera respuesta del personal, por servicio "
+        "(espacios, asesorías y capacitaciones)."
+    )
+    tablet_loans = TabletLoansSerializer()
+    average_rating = serializers.FloatField(
+        allow_null=True, help_text="Calificación promedio (1 a 5) de asesorías y capacitaciones."
+    )
+    rated = serializers.IntegerField(help_text="Servicios calificados.")
+    attendees = serializers.IntegerField(help_text="Asistentes registrados (QR o a mano).")
+    attendees_by_service = SeriesSerializer()
     by_service_month = serializers.DictField(
         child=SeriesSerializer(),
         help_text="Por servicio (mismas etiquetas de `by_service`): usos por mes.",

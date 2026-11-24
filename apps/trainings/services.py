@@ -8,7 +8,7 @@ from rest_framework import status
 from rest_framework.exceptions import APIException, NotFound, ValidationError
 
 from apps.core.models import RequestStatus, RequestType, ServiceRequest, User
-from apps.core.services import change_status, open_request
+from apps.core.services import change_status, note_change, open_request
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
 from apps.system_config.business_days import (
@@ -269,3 +269,22 @@ def _context(training: TrainingRequest, reason: str) -> dict:
         "reason": reason,
         "result": training.result,
     }
+
+
+ALREADY_RATED_MESSAGE = "Ya calificaste esta capacitación."
+
+
+@transaction.atomic
+def rate_training(training: TrainingRequest, *, quality_rating: int, comment="") -> TrainingRequest:
+    """The requester rates the training from 1 to 5, once, after the staff closed it."""
+    service_request = ServiceRequest.objects.select_for_update().get(pk=training.service_request_id)
+    if service_request.status != RequestStatus.COMPLETED:
+        raise InvalidTransition("Solo se califica una capacitación que ya terminó.")
+    training = TrainingRequest.objects.get(pk=training.pk)
+    if training.quality_rating is not None:
+        raise ValidationError({"detail": [ALREADY_RATED_MESSAGE]})
+    training.quality_rating = quality_rating
+    training.quality_comment = (comment or "").strip()
+    training.save(update_fields=["quality_rating", "quality_comment", "updated_at"])
+    note_change(service_request, service_request.requester, f"Calificada con {quality_rating}/5.")
+    return training

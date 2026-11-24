@@ -17,15 +17,26 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from . import attendance, rbac, requests, services
-from .models import Permission, Role, RolePermission, ServiceRequestHistory, User, UserRole
+from .models import (
+    Permission,
+    Role,
+    RolePermission,
+    ServiceRequestHistory,
+    User,
+    UserPermission,
+    UserRole,
+)
 from .permissions import HasPermissionCode
 from .serializers import (
     ActivitySerializer,
     AssignRoleSerializer,
+    AttendanceManualSerializer,
     AttendanceQRSerializer,
     AttendanceRecordSerializer,
     AttendanceScanSerializer,
+    ExtraPermissionsSerializer,
     MyAccessSerializer,
+    MyProfileUpdateSerializer,
     MyRequestDetailSerializer,
     MyRequestQuerySerializer,
     PermissionSerializer,
@@ -170,7 +181,8 @@ def _roles_with_permissions():
 
 def _users_with_roles():
     return User.objects.prefetch_related(
-        Prefetch("user_roles", queryset=UserRole.objects.select_related("role"))
+        Prefetch("user_roles", queryset=UserRole.objects.select_related("role")),
+        Prefetch("extra_permissions", queryset=UserPermission.objects.select_related("permission")),
     )
 
 
@@ -294,6 +306,42 @@ class UserRoleListView(APIView):
         return Response(UserRoleSerializer(user_role).data, status=status.HTTP_201_CREATED)
 
 
+class UserExtraPermissionsView(APIView):
+    """The extra permissions of one person (#256, #296)."""
+
+    permission_classes = [HasPermissionCode]
+    required_permission = rbac.MANAGE_ROLES
+
+    @extend_schema(
+        summary="Permisos adicionales de un usuario",
+        responses=ExtraPermissionsSerializer,
+        tags=["rbac"],
+    )
+    def get(self, request, user_id):
+        return Response({"permissions": rbac.extra_permission_codes(_get_user(user_id))})
+
+    @extend_schema(
+        summary="Cambiar los permisos adicionales de un usuario",
+        description=(
+            "Reemplaza la lista: novedades (`portal.manage_content`), fotos de Inicio "
+            "(`portal.manage_home_photos`) y parámetros (`system_config.manage_parameters`). "
+            "Se suman a los de sus roles y solo valen mientras tenga al menos un rol activo: "
+            "a quien no tiene rol responde 400. Lista vacía = ninguno."
+        ),
+        request=ExtraPermissionsSerializer,
+        responses=ExtraPermissionsSerializer,
+        tags=["rbac"],
+    )
+    def put(self, request, user_id):
+        user = _get_user(user_id)
+        data = ExtraPermissionsSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        codes = rbac.set_extra_permissions(
+            user=user, codes=data.validated_data["permissions"], granted_by=request.user
+        )
+        return Response({"permissions": codes})
+
+
 class UserRoleDetailView(APIView):
     permission_classes = [HasPermissionCode]
     required_permission = rbac.MANAGE_ROLES
@@ -331,6 +379,7 @@ class MyAccessView(APIView):
         data = {
             "roles": sorted(user.get_role_codes()),
             "permissions": sorted(user.get_role_permission_codes()),
+            "extra_permissions": rbac.extra_permission_codes(user),
             "is_superuser": user.is_superuser,
         }
         return Response(MyAccessSerializer(data).data)
@@ -355,26 +404,32 @@ class MyProfileView(APIView):
         tags=["core"],
     )
     def get(self, request):
-        return Response(ProfileSerializer(request.user).data)
+        return Response(ProfileSerializer(request.user, context={"request": request}).data)
 
     @extend_schema(
         summary="Actualizar mi perfil",
         description=(
-            "Actualiza solo los campos complementarios: `phone`, `program`, `department` y "
-            "`semester` (HU-06, CA3). Los datos institucionales (correo, identificación, "
-            "nombres, apellidos, tipo de usuario) son de solo lectura: si se envían, se "
-            "ignoran y conservan su valor (CA2). Los datos inválidos responden 400 con el "
-            "mensaje de cada campo (CA4). Devuelve el perfil completo actualizado."
+            "Actualiza solo los campos complementarios: `phone`, `program`, `department`, "
+            "`semester`, `campus` (sede), `faculty`, `position` (cargo) y `photo` (HU-06, "
+            "CA3). La foto va en multipart/form-data (JPG, PNG o WEBP, hasta 5 MB); se quita "
+            "con `photo` vacío en multipart o `null` en JSON. Los datos institucionales "
+            "(correo, identificación, nombres, apellidos, tipo de usuario) son de solo "
+            "lectura: si se envían, se ignoran y "
+            "conservan su valor (CA2). Los datos inválidos responden 400 con el mensaje de "
+            "cada campo (CA4). Devuelve el perfil completo actualizado."
         ),
-        request=ProfileUpdateSerializer,
+        request={
+            "application/json": ProfileUpdateSerializer,
+            "multipart/form-data": MyProfileUpdateSerializer,
+        },
         responses=ProfileSerializer,
         tags=["core"],
     )
     def patch(self, request):
-        serializer = ProfileUpdateSerializer(request.user, data=request.data, partial=True)
+        serializer = MyProfileUpdateSerializer(request.user, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
-        return Response(ProfileSerializer(user).data)
+        return Response(ProfileSerializer(user, context={"request": request}).data)
 
 
 class MyPrivacyAcceptanceView(APIView):
@@ -526,8 +581,9 @@ class AttendanceQRView(APIView):
 class AttendanceListView(APIView):
     @extend_schema(
         summary="Asistentes de una sesión",
-        description="Quiénes escanearon el QR, con nombre, programa y semestre. Mismo permiso "
-        "que el código QR.",
+        description="Quiénes asistieron, con su id de usuario (null si no tiene cuenta), "
+        "nombre, tipo, programa, semestre y medio (`QR` o `MANUAL`). Mismo permiso que el "
+        "código QR.",
         responses=AttendanceRecordSerializer(many=True),
         tags=["attendance"],
     )
@@ -536,6 +592,34 @@ class AttendanceListView(APIView):
         attendance.check_can_manage(request.user, service_request)
         return Response(
             AttendanceRecordSerializer(service_request.attendance.all(), many=True).data
+        )
+
+
+class AttendanceManualView(APIView):
+    @extend_schema(
+        summary="Registrar asistencia a mano",
+        description=(
+            "Para quien no puede escanear (sin celular o sin cuenta). Con `user` los datos "
+            "salen del perfil; sin cuenta, `full_name` es obligatorio y se pueden enviar "
+            "`user_type`, `program` y `semester`. Se puede desde el inicio de la sesión, "
+            "también después de que vence el QR. Mismo permiso que el código QR. 201 la "
+            "primera vez y 200 si esa cuenta, o ese nombre sin cuenta, ya estaba registrado."
+        ),
+        request=AttendanceManualSerializer,
+        responses={200: AttendanceRecordSerializer, 201: AttendanceRecordSerializer},
+        tags=["attendance"],
+    )
+    def post(self, request, pk):
+        service_request = attendance.session(pk)
+        attendance.check_can_manage(request.user, service_request)
+        data = AttendanceManualSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        record, created = attendance.register_manually(
+            service_request, request.user, **data.validated_data
+        )
+        return Response(
+            AttendanceRecordSerializer(record).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
 
 

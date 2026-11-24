@@ -1,6 +1,6 @@
 from django.db import models
 
-from apps.core.models import ActiveModel, AuditModel, TimeStampedModel
+from apps.core.models import ActiveModel, AuditModel, Campus, TimeStampedModel
 
 
 class ServiceCategory(TimeStampedModel):
@@ -162,3 +162,51 @@ class Content(AuditModel):
 
     def __str__(self) -> str:
         return self.title
+
+
+# --- Library guides (HU-29) and photos of the home screen (#290) -------------------------
+
+
+class Guide(AuditModel):
+    """A guide the library publishes: written in the app, a link (Drive, a web page) or a
+    PDF that the community downloads and reads without connection."""
+
+    title = models.CharField("título", max_length=200)
+    description = models.CharField("descripción", max_length=500, blank=True)
+    body = models.TextField("contenido", blank=True, help_text="La guía escrita, si la hay.")
+    link = models.URLField("enlace", max_length=500, blank=True)
+    file = models.FileField("PDF", upload_to="guides/", blank=True)
+    file_name = models.CharField("nombre del archivo", max_length=255, blank=True)
+    file_size = models.PositiveIntegerField("tamaño del archivo (bytes)", default=0)
+    campus = models.CharField("sede", max_length=20, choices=Campus.choices, blank=True)
+    is_published = models.BooleanField("publicada", default=False)
+
+    class Meta:
+        ordering = ["title", "pk"]
+        verbose_name = "guía"
+        verbose_name_plural = "guías"
+
+    def __str__(self) -> str:
+        return self.title
+
+
+MAX_PUBLISHED_HOME_PHOTOS = 5
+
+
+class HomePhoto(AuditModel):
+    """A photo of the carousel of the home screen; at most 5 published at once."""
+
+    image = models.ImageField("imagen", upload_to="home/")
+    description = models.CharField(
+        "descripción", max_length=300, help_text="Para el lector de pantalla."
+    )
+    order = models.PositiveSmallIntegerField("orden", default=0)
+    is_published = models.BooleanField("publicada", default=False)
+
+    class Meta:
+        ordering = ["order", "pk"]
+        verbose_name = "foto de Inicio"
+        verbose_name_plural = "fotos de Inicio"
+
+    def __str__(self) -> str:
+        return self.description

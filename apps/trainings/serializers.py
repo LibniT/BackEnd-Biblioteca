@@ -5,8 +5,14 @@ from rest_framework.exceptions import APIException
 from rest_framework.validators import UniqueValidator
 
 from apps.core.models import RequestStatus, User
-from apps.core.serializers import HistoryEntrySerializer
+from apps.core.serializers import (
+    REQUESTER_FIELDS,
+    HistoryEntrySerializer,
+    RequesterDataSerializer,
+    accept_terms_field,
+)
 from apps.system_config.business_days import (
+    int_parameter,
     is_business_day,
     is_within_attention_hours,
     next_business_day,
@@ -81,8 +87,14 @@ class TrainingLineBriefSerializer(serializers.ModelSerializer):
         fields = ["id", "name"]
 
 
-class TrainingRequestCreateSerializer(serializers.ModelSerializer):
-    """Input of HU-10. Every field is required (CA2)."""
+def max_participants() -> int:
+    """The training lines are for groups of 20 to 25 people (parameter, default 25)."""
+    return int_parameter("training-max-participants", 25)
+
+
+class TrainingRequestCreateSerializer(RequesterDataSerializer, serializers.ModelSerializer):
+    """Input of HU-10 (CA2). The requester's data defaults to the profile; the notes are
+    optional."""
 
     training_line = serializers.PrimaryKeyRelatedField(
         queryset=TrainingLine.objects.all(),
@@ -90,9 +102,10 @@ class TrainingRequestCreateSerializer(serializers.ModelSerializer):
     )
     estimated_participants = serializers.IntegerField(
         min_value=1,
-        max_value=32767,
+        help_text="De 1 al máximo del parámetro `training-max-participants` (25).",
         error_messages={"min_value": "Debe haber al menos 1 participante."},
     )
+    accept_terms = accept_terms_field()
 
     class Meta:
         model = TrainingRequest
@@ -104,11 +117,24 @@ class TrainingRequestCreateSerializer(serializers.ModelSerializer):
             "objective",
             "group_or_subject",
             "estimated_participants",
+            "notes",
+            *REQUESTER_FIELDS,
+            "accept_terms",
         ]
         extra_kwargs = {
             "objective": {"allow_blank": False},
             "group_or_subject": {"allow_blank": False},
+            "notes": {"max_length": 500, "help_text": "Novedades (opcional)."},
         }
+
+    def validate_estimated_participants(self, value: int) -> int:
+        maximum = max_participants()
+        if value > maximum:
+            raise serializers.ValidationError(
+                f"Una capacitación es para máximo {maximum} personas; si son más, divide el "
+                "grupo en dos solicitudes."
+            )
+        return value
 
     def validate_training_line(self, line: TrainingLine) -> TrainingLine:
         if not line.is_active:
@@ -132,7 +158,7 @@ class TrainingRequestCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"desired_time": "La hora está fuera del horario de atención de la Biblioteca."}
             )
-        return attrs
+        return self.fill_requester_data(attrs)
 
 
 def _with_suggestion(message: str, suggestion: datetime.date | None) -> str:
@@ -165,8 +191,12 @@ class TrainingRequestSerializer(serializers.ModelSerializer):
             "objective",
             "group_or_subject",
             "estimated_participants",
+            "notes",
+            *REQUESTER_FIELDS,
             "proposed_date",
             "proposed_time",
+            "quality_rating",
+            "quality_comment",
             "created_at",
         ]
 
@@ -226,10 +256,14 @@ class ManageTrainingRequestDetailSerializer(ManageTrainingRequestSerializer):
             *ManageTrainingRequestSerializer.Meta.fields,
             "objective",
             "group_or_subject",
+            "notes",
+            *REQUESTER_FIELDS,
             "proposal_accepted",
             "held_at",
             "actual_participants",
             "result",
+            "quality_rating",
+            "quality_comment",
             "history",
         ]
 
@@ -331,3 +365,13 @@ class CloseSerializer(serializers.Serializer):
     held_at = serializers.DateTimeField(
         required=False, help_text="Cuándo se realizó; por defecto, ahora."
     )
+
+
+class RateTrainingSerializer(serializers.Serializer):
+    quality_rating = serializers.IntegerField(
+        min_value=1,
+        max_value=5,
+        help_text="Calificación de la capacitación, de 1 a 5.",
+        error_messages={"required": "Califica la capacitación de 1 a 5."},
+    )
+    comment = serializers.CharField(required=False, allow_blank=True, max_length=1000)

@@ -9,3 +9,4 @@ pillow>=13.0,<14
 djangorestframework-simplejwt>=5.5.1,<5.6
 openpyxl>=3.1.5,<3.2
 whitenoise>=6.12,<7
+django-storages[s3]>=1.14.6,<1.15

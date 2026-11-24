@@ -113,6 +113,7 @@ def test_full_spaces_flow(demo, django_capture_on_commit_callbacks):
                 "start_time": "09:00",
                 "end_time": "10:00",
                 "purpose": "Ensayo de sustentación",
+                "accept_terms": True,
                 "estimated_attendees": 6,
             },
         )
@@ -129,6 +130,7 @@ def test_full_spaces_flow(demo, django_capture_on_commit_callbacks):
                 "start_time": "10:00",
                 "end_time": "11:00",
                 "purpose": "Choca con la reserva pendiente",
+                "accept_terms": True,
                 "estimated_attendees": 2,
             },
         )

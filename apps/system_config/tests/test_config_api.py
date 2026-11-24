@@ -482,7 +482,8 @@ class TestGeneralParameters:
         # Besides the two above, the ones the migrations seed (repository-url: portal.0005,
         # cancel-min-hours: system_config.0003, privacy-policy-version: system_config.0004,
         # min-notice-days: system_config.0005, advisory-*: advisories.0007, tablet-*:
-        # tablets.0003, attendance-qr-hours: core.0007).
+        # tablets.0003, attendance-qr-hours: core.0007, training-max-participants:
+        # system_config.0006, email-*: system_config.0007).
         assert codes == [
             "a",
             "advisory-duration-minutes",
@@ -490,6 +491,8 @@ class TestGeneralParameters:
             "attendance-qr-hours",
             "b",
             "cancel-min-hours",
+            "email-sender-name",
+            "email-signature",
             MIN_NOTICE_PARAMETER,
             "privacy-policy-version",
             "repository-url",
@@ -497,6 +500,7 @@ class TestGeneralParameters:
             "tablet-max-days-ahead",
             "tablet-max-loan-hours",
             "tablet-pickup-minutes",
+            "training-max-participants",
         ]
         assert admin_client.delete(parameter_url("a")).status_code == 204
         assert admin_client.get(parameter_url("a")).status_code == 404
