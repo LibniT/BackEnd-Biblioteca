@@ -1,7 +1,7 @@
 from django.db import models
 
 from apps.core.db import date_range_constraint, positive_constraint, time_range_constraint
-from apps.core.models import ActiveModel, AuditModel, DayOfWeek, TimeStampedModel
+from apps.core.models import ActiveModel, AuditModel, DayOfWeek, RequesterData, TimeStampedModel
 
 
 class SpaceStatus(models.TextChoices):
@@ -80,7 +80,17 @@ class SpaceSchedule(ActiveModel):
         return f"{self.space} · {self.get_day_of_week_display()} {self.start_time}-{self.end_time}"
 
 
-class SpaceReservation(TimeStampedModel):
+class SupportResource(models.TextChoices):
+    """Support resources a reservation can ask for (answer of the librarian)."""
+
+    LAPTOP = "LAPTOP", "Portátil"
+    HDMI = "HDMI", "Cable HDMI"
+    NETWORK_CABLE = "NETWORK_CABLE", "Cable de red"
+    MOUSE = "MOUSE", "Mouse"
+    MARKERS = "MARKERS", "Marcadores"
+
+
+class SpaceReservation(RequesterData, TimeStampedModel):
     """Detalle de una solicitud de reserva de espacio (RF-18, RF-19)."""
 
     service_request = models.OneToOneField(
@@ -98,6 +108,9 @@ class SpaceReservation(TimeStampedModel):
     purpose = models.TextField("propósito")
     estimated_attendees = models.PositiveSmallIntegerField("asistentes estimados")
     additional_requirements = models.TextField("requerimientos adicionales", blank=True)
+    support_resources = models.JSONField(
+        "recursos de apoyo", default=list, blank=True, help_text="Códigos de SupportResource."
+    )
 
     class Meta:
         verbose_name = "reserva de espacio"

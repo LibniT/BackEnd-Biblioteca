@@ -26,6 +26,7 @@ from .serializers import (
     AttendanceRecordSerializer,
     AttendanceScanSerializer,
     MyAccessSerializer,
+    MyProfileUpdateSerializer,
     MyRequestDetailSerializer,
     MyRequestQuerySerializer,
     PermissionSerializer,
@@ -355,26 +356,31 @@ class MyProfileView(APIView):
         tags=["core"],
     )
     def get(self, request):
-        return Response(ProfileSerializer(request.user).data)
+        return Response(ProfileSerializer(request.user, context={"request": request}).data)
 
     @extend_schema(
         summary="Actualizar mi perfil",
         description=(
-            "Actualiza solo los campos complementarios: `phone`, `program`, `department` y "
-            "`semester` (HU-06, CA3). Los datos institucionales (correo, identificación, "
-            "nombres, apellidos, tipo de usuario) son de solo lectura: si se envían, se "
-            "ignoran y conservan su valor (CA2). Los datos inválidos responden 400 con el "
-            "mensaje de cada campo (CA4). Devuelve el perfil completo actualizado."
+            "Actualiza solo los campos complementarios: `phone`, `program`, `department`, "
+            "`semester`, `campus` (sede), `faculty`, `position` (cargo) y `photo` (HU-06, "
+            "CA3). La foto va en multipart/form-data (JPG, PNG o WEBP, hasta 5 MB) y `photo` "
+            "vacío la quita. Los datos institucionales (correo, identificación, nombres, "
+            "apellidos, tipo de usuario) son de solo lectura: si se envían, se ignoran y "
+            "conservan su valor (CA2). Los datos inválidos responden 400 con el mensaje de "
+            "cada campo (CA4). Devuelve el perfil completo actualizado."
         ),
-        request=ProfileUpdateSerializer,
+        request={
+            "application/json": ProfileUpdateSerializer,
+            "multipart/form-data": MyProfileUpdateSerializer,
+        },
         responses=ProfileSerializer,
         tags=["core"],
     )
     def patch(self, request):
-        serializer = ProfileUpdateSerializer(request.user, data=request.data, partial=True)
+        serializer = MyProfileUpdateSerializer(request.user, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
-        return Response(ProfileSerializer(user).data)
+        return Response(ProfileSerializer(user, context={"request": request}).data)
 
 
 class MyPrivacyAcceptanceView(APIView):

@@ -1,14 +1,30 @@
 """Serializers of the tablets module (RF-21 to RF-24)."""
 
+import re
+
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
-from apps.core.models import RequestStatus
+from apps.core.models import Campus, EducationLevel, RequestStatus
+from apps.core.serializers import REQUESTER_FIELDS, RequesterDataSerializer
 
-from .models import DeviceCondition, IncidentType, LoanIncident, Tablet, TabletLoan
+from .models import (
+    DeviceCondition,
+    FormatCondition,
+    IncidentType,
+    LoanIncident,
+    Tablet,
+    TabletLoan,
+)
 
 TERMS_MESSAGE = "Debes aceptar las condiciones de uso para solicitar el préstamo."
 DAMAGE_REQUIRED_MESSAGE = "Describe el daño de la tablet."
+OTHER_CONDITION_MESSAGE = (
+    "Con el estado «Otro», describe el estado del equipo en las observaciones."
+)
+SIGNATURE_MESSAGE = "La firma no es válida: vuelve a firmar."
+# The `d` of an SVG <path>: only M, L, numbers, spaces and dots (#310).
+SIGNATURE_PATH = re.compile(r"^[ML0-9 .]+$")
 
 
 # --- Inventory (HU-21) -------------------------------------------------------------------
@@ -29,6 +45,9 @@ class TabletSerializer(serializers.ModelSerializer):
             "serial",
             "model",
             "accessories",
+            "device_type",
+            "brand",
+            "asset_value",
             "operational_status",
             "operational_status_display",
             "created_at",
@@ -87,7 +106,13 @@ class TabletAvailabilityResponseSerializer(serializers.Serializer):
     message = serializers.CharField(allow_null=True)
 
 
-class LoanRequestSerializer(serializers.Serializer):
+class LoanRequestSerializer(RequesterDataSerializer):
+    """The loan form. The requester's data defaults to the profile.
+
+    shortcut: the campus is not required here, so the web form keeps working; the mobile
+    app asks it of students. Require it once every client sends it.
+    """
+
     date = serializers.DateField(
         error_messages={
             "required": "La fecha es obligatoria.",
@@ -110,10 +135,22 @@ class LoanRequestSerializer(serializers.Serializer):
         help_text="Debe ser true: sin aceptar las condiciones no se registra nada (CA3).",
     )
 
+    contact_phone = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    campus = serializers.ChoiceField(choices=Campus.choices, required=False, allow_blank=True)
+    education_level = serializers.ChoiceField(
+        choices=EducationLevel.choices, required=False, allow_blank=True
+    )
+    faculty = serializers.CharField(required=False, allow_blank=True, max_length=150)
+    program = serializers.CharField(required=False, allow_blank=True, max_length=150)
+    semester = serializers.CharField(required=False, allow_blank=True, max_length=10)
+
     def validate_accept_terms(self, value):
         if value is not True:
             raise serializers.ValidationError(TERMS_MESSAGE)
         return value
+
+    def validate(self, attrs):
+        return self.fill_requester_data(attrs)
 
 
 class NextSlotSerializer(serializers.Serializer):
@@ -153,6 +190,7 @@ class LoanSerializer(serializers.ModelSerializer):
             "due_date",
             "due_time",
             "conditions_accepted_at",
+            *REQUESTER_FIELDS,
         ]
 
 
@@ -202,9 +240,17 @@ class StaffLoanSerializer(LoanSerializer):
     requester_institutional_id = serializers.CharField(
         source="service_request.requester.institutional_id"
     )
+    requester_program = serializers.CharField(source="service_request.requester.program")
+    tablet_serial = serializers.CharField(source="tablet.serial", allow_null=True)
+    tablet_brand = serializers.CharField(source="tablet.brand", allow_null=True)
+    tablet_device_type = serializers.CharField(source="tablet.device_type", allow_null=True)
+    tablet_asset_value = serializers.IntegerField(source="tablet.asset_value", allow_null=True)
     delivery = serializers.SerializerMethodField()
     return_record = serializers.SerializerMethodField()
     incidents = IncidentSerializer(many=True, read_only=True)
+    receipt_code = serializers.CharField(
+        help_text="SHA-256 de la constancia; vacío hasta registrar la devolución."
+    )
 
     class Meta(LoanSerializer.Meta):
         fields = [
@@ -212,9 +258,15 @@ class StaffLoanSerializer(LoanSerializer):
             "requester",
             "requester_email",
             "requester_institutional_id",
+            "requester_program",
+            "tablet_serial",
+            "tablet_brand",
+            "tablet_device_type",
+            "tablet_asset_value",
             "delivery",
             "return_record",
             "incidents",
+            "receipt_code",
         ]
 
     def _record(self, loan, name, fields) -> dict | None:
@@ -223,12 +275,22 @@ class StaffLoanSerializer(LoanSerializer):
         if record is None:
             return None
         return {field: getattr(record, field) for field in fields} | {
-            "responsible": record.responsible.get_full_name()
+            "responsible": record.responsible.get_full_name(),
+            "responsible_position": record.responsible.position,
         }
 
     def get_delivery(self, loan) -> dict | None:
         return self._record(
-            loan, "delivery", ["delivered_at", "device_condition", "accessories", "observations"]
+            loan,
+            "delivery",
+            [
+                "delivered_at",
+                "device_condition",
+                "format_condition",
+                "accessories",
+                "observations",
+                "signature",
+            ],
         )
 
     def get_return_record(self, loan) -> dict | None:
@@ -284,6 +346,34 @@ class ConditionSerializer(serializers.Serializer):
     observations = serializers.CharField(required=False, allow_blank=True)
 
 
+class SignatureSerializer(serializers.Serializer):
+    """Electronic signature drawn on the screen (Ley 527 de 1999), not a digital one."""
+
+    path = serializers.CharField(
+        max_length=60000,
+        trim_whitespace=False,
+        help_text="El `d` de un <path> SVG: solo M, L, números, espacios y puntos.",
+    )
+    width = serializers.FloatField(min_value=1, help_text="Ancho del panel donde se firmó.")
+    height = serializers.FloatField(min_value=1, help_text="Alto del panel donde se firmó.")
+    signed_at = serializers.DateTimeField(
+        input_formats=["%Y-%m-%d %H:%M", "iso-8601"],
+        help_text="Cuándo se firmó: AAAA-MM-DD HH:MM.",
+    )
+
+    def validate_path(self, value: str) -> str:
+        if not SIGNATURE_PATH.match(value) or not value.lstrip().startswith("M"):
+            raise serializers.ValidationError(SIGNATURE_MESSAGE)
+        return value
+
+    def to_internal_value(self, data):
+        try:
+            return super().to_internal_value(data)
+        except serializers.ValidationError as exc:
+            # One message for the person: whatever failed, they sign again.
+            raise serializers.ValidationError(SIGNATURE_MESSAGE) from exc
+
+
 class DeliverSerializer(ConditionSerializer):
     tablet = serializers.SlugRelatedField(
         slug_field="internal_code",
@@ -294,6 +384,30 @@ class DeliverSerializer(ConditionSerializer):
             "does_not_exist": "No existe una tablet con ese código.",
         },
     )
+    format_condition = serializers.ChoiceField(
+        choices=FormatCondition.choices,
+        required=False,
+        allow_blank=True,
+        help_text="Estado como lo nombra el formato de la constancia: NEW, OPTIMAL u OTHER.",
+    )
+    signature = SignatureSerializer(
+        required=False, allow_null=True, help_text="Firma del usuario; null si firmó en papel."
+    )
+
+    def validate(self, attrs):
+        if (
+            attrs.get("format_condition") == FormatCondition.OTHER
+            and not attrs.get("observations", "").strip()
+        ):
+            raise serializers.ValidationError({"observations": [OTHER_CONDITION_MESSAGE]})
+        signature = attrs.get("signature")
+        if signature:
+            # Stored as JSON: the moment as text, as it was signed.
+            attrs["signature"] = {
+                **signature,
+                "signed_at": signature["signed_at"].strftime("%Y-%m-%d %H:%M"),
+            }
+        return attrs
 
 
 class ReturnSerializer(ConditionSerializer):

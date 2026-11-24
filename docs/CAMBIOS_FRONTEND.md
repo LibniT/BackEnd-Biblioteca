@@ -241,6 +241,55 @@ Los correos de recordatorio salen 3 días y 1 día antes para espacios, asesorí
 
 ---
 
+## 10. Versión 2.1.0: datos de la persona, «Tus datos» y constancia de tablet
+
+### Perfil y registro 🟢
+
+`GET /me/`, `PATCH /me/` y `POST /register/` tienen cuatro campos nuevos, todos opcionales:
+
+| Campo | Valores |
+|---|---|
+| `campus` | `VALLEDUPAR` o `AGUACHICA` (`campus_display` trae el nombre) |
+| `faculty` | texto, p. ej. «Ciencias Básicas» |
+| `position` | cargo del personal, p. ej. «Auxiliar de biblioteca»; sale en la constancia |
+| `photo` | solo en `PATCH /me/`, por `multipart/form-data`: JPG, PNG o WEBP de hasta 5 MB. `photo` vacío o `null` la quita. `GET /me/` devuelve la URL o `null` |
+
+Web: con esto la foto de perfil deja de guardarse en `localStorage`.
+
+### «Tus datos» en las solicitudes 🟢
+
+Asesoría, capacitación, reserva y tablet reciben `contact_phone`, `campus`, `education_level` (`UNDERGRADUATE`, `POSTGRADUATE`, `OTHER`), `faculty`, `program` y `semester`. El formulario puede ir prellenado con el perfil: lo que no se envíe se toma del perfil, y lo que se corrija queda solo en esa solicitud. Las respuestas los devuelven. El nombre, el correo y la identificación salen de la cuenta.
+
+### Capacitación 🔴
+
+- `accept_terms: true` es **obligatorio**; sin él, 400.
+- `notes`: novedades, opcional, hasta 500 caracteres.
+- `estimated_participants`: de 1 a 25 (parámetro `training-max-participants`). Si son más, 400 con «divide el grupo en dos solicitudes».
+
+### Reserva de espacio 🔴
+
+- `accept_terms: true` es **obligatorio**; sin él, 400.
+- `support_resources`: lista con `LAPTOP`, `HDMI`, `NETWORK_CABLE`, `MOUSE` o `MARKERS`; vacía = ninguno.
+- `additional_requirements` son las novedades (hasta 500 caracteres).
+
+### Asesoría 🟢
+
+`notes` (novedades) y `campus`.
+
+### Tablets: constancia 🟢
+
+- Inventario: `device_type` (por defecto «Tablet»), `brand` y `asset_value` (pesos).
+- Entrega (`POST tablets/manage/loans/{id}/deliver/`):
+  - `format_condition`: `NEW`, `OPTIMAL` u `OTHER`. Con `OTHER`, `observations` es obligatorio.
+  - `signature`: `{"path": "M10 20 L12 22 …", "width": 320, "height": 160, "signed_at": "2026-11-24 08:05"}`. El `path` solo admite M, L, números, espacios y puntos, hasta 60 000 caracteres. Con cualquier error, 400 `{"signature": ["La firma no es válida: vuelve a firmar."]}`. `null` = firmó en papel.
+- Detalle del personal (`tablets/manage/loans/{id}/`):
+  - `tablet_serial`, `tablet_brand`, `tablet_device_type`, `tablet_asset_value` y `requester_program`;
+  - en `delivery` y `return_record`, `responsible_position` (el cargo);
+  - en `delivery`, `format_condition` y `signature`;
+  - `receipt_code`: el SHA-256 de la constancia, que se calcula al registrar la devolución. Sirve para comprobar un PDF desde el servidor.
+
+---
+
 ## Valores que la administración puede cambiar
 
 No conviene dejar estos valores fijos en el código del frontend. Se leen en `GET config/parameters/`, una ruta de administración.
@@ -255,5 +304,6 @@ No conviene dejar estos valores fijos en el código del frontend. Se leen en `GE
 | `tablet-max-days-ahead` | 7 | días máximos de anticipación para una tablet |
 | `tablet-pickup-minutes` | 60 | tiempo para recoger la tablet |
 | `attendance-qr-hours` | 4 | vigencia del QR desde el inicio de la sesión |
+| `training-max-participants` | 25 | participantes por solicitud de capacitación |
 
 Si el formulario muestra textos como "mínimo 3 días", lo más seguro es mostrar el mensaje de error que devuelve el backend, que siempre usa el valor vigente.

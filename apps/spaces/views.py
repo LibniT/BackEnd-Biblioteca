@@ -33,6 +33,7 @@ from rest_framework.views import APIView
 
 from apps.core.models import RequestStatus
 from apps.core.permissions import HasPermissionCode
+from apps.core.serializers import REQUESTER_FIELDS
 
 from . import availability, selectors, services
 from .models import Space, SpaceBlock, SpaceReservation, SpaceSchedule, SpaceStatus
@@ -362,8 +363,11 @@ def _reservation_error_response(result: dict) -> Response:
     description=(
         "Solo docentes y administrativos (403 para estudiantes). Exige la anticipación "
         "mínima del parámetro general `min-notice-days` (por defecto 3 días; si no, 400 "
-        "`TOO_SOON`). La capacidad no limita. 409 si hay conflicto de horario y 201 si se "
-        "crea. Siempre queda Pendiente: la aprueba el gestor de espacios."
+        "`TOO_SOON`). La capacidad no limita. Exige `accept_terms: true`; "
+        "`additional_requirements` son las novedades y `support_resources` los recursos de "
+        "apoyo. Los datos del solicitante que no se envíen se toman del perfil. 409 si hay "
+        "conflicto de horario y 201 si se crea. Siempre queda Pendiente: la aprueba el gestor "
+        "de espacios."
     ),
     request=SpaceReservationCreateSerializer,
     responses={
@@ -374,8 +378,11 @@ class SpaceReservationCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        serializer = SpaceReservationCreateSerializer(data=request.data)
+        serializer = SpaceReservationCreateSerializer(
+            data=request.data, context={"request": request}
+        )
         serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         result = services.create_space_reservation(
             user=request.user,
             space=serializer.validated_data["space"],
@@ -385,6 +392,11 @@ class SpaceReservationCreateView(APIView):
             estimated_attendees=serializer.validated_data["estimated_attendees"],
             purpose=serializer.validated_data.get("purpose", ""),
             additional_requirements=serializer.validated_data.get("additional_requirements", ""),
+            details={
+                field: data[field]
+                for field in ["support_resources", *REQUESTER_FIELDS]
+                if field in data
+            },
         )
         if not result["valid"]:
             return _reservation_error_response(result)

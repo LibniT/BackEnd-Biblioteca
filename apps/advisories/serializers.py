@@ -5,13 +5,12 @@ import datetime
 from django.db.models import Q
 from rest_framework import serializers
 
-from apps.core.models import Modality, RequestStatus, User, UserType
+from apps.core.models import Modality, RequestStatus, User
 from apps.core.rbac import FACILITATOR_ROLE_CODE
 from apps.core.serializers import (
-    MOBILE_PATTERN,
-    PHONE_MESSAGE,
-    SEMESTER_PATTERN,
+    REQUESTER_FIELDS,
     HistoryEntrySerializer,
+    RequesterDataSerializer,
 )
 from apps.system_config.business_days import notice_error
 
@@ -19,8 +18,6 @@ from . import services
 from .models import AdvisoryAppointment, AdvisoryTopic, EducationLevel
 
 MANAGE_ADVISORIES = "advisories.manage_advisories"
-STUDENT_DATA_MESSAGE = "Obligatorio para estudiantes."
-TERMS_MESSAGE = "Debes aceptar los términos y el tratamiento de datos."
 MEMBERS_MESSAGE = "Escribe el nombre de cada uno de los otros {count} integrante(s)."
 FACILITATOR_MESSAGE = "El facilitador debe ser un usuario activo con el rol Facilitador."
 DATE_ERRORS = {"invalid": "La fecha no es válida. Usa el formato AAAA-MM-DD."}
@@ -66,9 +63,13 @@ class DesiredDateMixin:
             raise serializers.ValidationError({"desired_date": [message]})
 
 
-class AppointmentRequestSerializer(DesiredDateMixin, serializers.ModelSerializer):
+class AppointmentRequestSerializer(
+    DesiredDateMixin, RequesterDataSerializer, serializers.ModelSerializer
+):
     """The advisory form (answer 1.1, question 5). The requester's name and e-mail come
-    from the account; program and semester default to the profile."""
+    from the account; the requester's data defaults to the profile."""
+
+    student_required_fields = ("program", "semester")
 
     topic = serializers.PrimaryKeyRelatedField(
         queryset=AdvisoryTopic.objects.filter(is_active=True),
@@ -96,27 +97,20 @@ class AppointmentRequestSerializer(DesiredDateMixin, serializers.ModelSerializer
             "need_description",
             "desired_date",
             "desired_time",
-            "education_level",
-            "faculty",
-            "program",
-            "semester",
+            *REQUESTER_FIELDS,
             "subject",
             "group_size",
             "members",
-            "contact_phone",
+            "notes",
             "accept_terms",
         ]
         extra_kwargs = {
             "need_description": {"allow_blank": False, "max_length": 2000},
+            "notes": {"max_length": 500, "help_text": "Novedades (opcional)."},
             "desired_date": {"error_messages": DATE_ERRORS},
             "desired_time": {"error_messages": TIME_ERRORS},
             "education_level": {"choices": EducationLevel.choices},
         }
-
-    def validate_accept_terms(self, value):
-        if value is not True:
-            raise serializers.ValidationError(TERMS_MESSAGE)
-        return value
 
     def validate_group_size(self, value):
         maximum = services.max_group_size()
@@ -127,28 +121,8 @@ class AppointmentRequestSerializer(DesiredDateMixin, serializers.ModelSerializer
             )
         return value
 
-    def validate_contact_phone(self, value):
-        digits = value.replace(" ", "").replace("-", "").removeprefix("+57")
-        if value and not MOBILE_PATTERN.match(digits):
-            raise serializers.ValidationError(PHONE_MESSAGE)
-        return digits
-
-    def validate_semester(self, value):
-        if value and not SEMESTER_PATTERN.match(value):
-            raise serializers.ValidationError(
-                "El semestre debe ser un número (p. ej. 5) o un periodo académico (p. ej. 2026-1)."
-            )
-        return value
-
     def validate(self, attrs):
-        attrs.pop("accept_terms")
-        user = self.context["request"].user
-        attrs["program"] = attrs.get("program") or user.program
-        attrs["semester"] = attrs.get("semester") or user.semester
-        if user.user_type == UserType.STUDENT:
-            missing = {f: [STUDENT_DATA_MESSAGE] for f in ("program", "semester") if not attrs[f]}
-            if missing:
-                raise serializers.ValidationError(missing)
+        self.fill_requester_data(attrs)
         members = [name.strip().upper() for name in attrs.get("members", []) if name.strip()]
         if len(members) != attrs["group_size"] - 1:
             count = attrs["group_size"] - 1
@@ -207,6 +181,8 @@ class AppointmentSerializer(serializers.ModelSerializer):
             "group_size",
             "members",
             "contact_phone",
+            "campus",
+            "notes",
             "rescheduled_from",
             "cancelled_at",
             "created_at",

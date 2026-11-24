@@ -7,6 +7,8 @@ from its operational status.
 """
 
 import datetime
+import hashlib
+import json
 import logging
 
 from django.db import transaction
@@ -79,7 +81,9 @@ def _loan_context(loan: TabletLoan) -> dict:
     }
 
 
-def request_loan(user, day: datetime.date, start_time: datetime.time, hours=None) -> TabletLoan:
+def request_loan(
+    user, day: datetime.date, start_time: datetime.time, hours=None, requester_data=None
+) -> TabletLoan:
     """Reserve a place for a loan of `hours` (3 by default, 4 at most; answer 1.8).
 
     It is reserved at once if a tablet is free; the specific tablet is assigned when it is
@@ -109,7 +113,7 @@ def request_loan(user, day: datetime.date, start_time: datetime.time, hours=None
     ):
         raise ValidationError({"start_time": [OUT_OF_HOURS_MESSAGE]})
 
-    loan = _reserve(user, start, end)
+    loan = _reserve(user, start, end, requester_data or {})
     if loan is None:
         # Built after the transaction, so the inventory lock is not held meanwhile.
         raise NoTabletAvailable(
@@ -127,7 +131,9 @@ def request_loan(user, day: datetime.date, start_time: datetime.time, hours=None
 
 
 @transaction.atomic
-def _reserve(user, start: datetime.datetime, end: datetime.datetime) -> TabletLoan | None:
+def _reserve(
+    user, start: datetime.datetime, end: datetime.datetime, requester_data: dict
+) -> TabletLoan | None:
     """The reserved loan, or None when every tablet is taken in that range."""
     # Lock the operational tablets so two requests for the last one are served in turn.
     # shortcut: locks the whole inventory per request; fine for a few dozen tablets.
@@ -154,6 +160,7 @@ def _reserve(user, start: datetime.datetime, end: datetime.datetime) -> TabletLo
         due_time=end.time(),
         conditions_accepted=True,
         conditions_accepted_at=timezone.now(),
+        **requester_data,
     )
     notify(EventType.REQUEST_CREATED, user, _loan_context(loan), service_request)
     return loan
@@ -173,7 +180,15 @@ def _check_free(tablet: Tablet, loan: TabletLoan) -> None:
 
 @transaction.atomic
 def deliver_loan(
-    loan: TabletLoan, actor, *, tablet: Tablet, condition: str, accessories="", observations=""
+    loan: TabletLoan,
+    actor,
+    *,
+    tablet: Tablet,
+    condition: str,
+    accessories="",
+    observations="",
+    format_condition="",
+    signature=None,
 ):
     """Hand over `tablet` (scanned by its internal code): only a reserved loan, and it
     becomes IN_PROGRESS (HU-23, CA1). The tablet is assigned here (decision 8)."""
@@ -189,8 +204,10 @@ def deliver_loan(
         loan=loan,
         delivered_at=timezone.now(),
         device_condition=condition,
+        format_condition=format_condition,
         accessories=accessories,
         observations=observations,
+        signature=signature,
         responsible=actor,
     )
     reason = f"Tablet {tablet.internal_code} entregada."
@@ -223,7 +240,7 @@ def return_loan(
 
     now = timezone.now()
     late_minutes = max(0, int((now - _aware(loan.due_date, loan.due_time)).total_seconds() // 60))
-    LoanReturn.objects.create(
+    returned = LoanReturn.objects.create(
         loan=loan,
         returned_at=now,
         device_condition=condition,
@@ -249,7 +266,35 @@ def return_loan(
         for kind, text in incidents
     )
     change_status(service_request, actor, RequestStatus.COMPLETED, "Tablet devuelta.", close=True)
+    loan.receipt_code = receipt_code(loan, returned)
+    loan.save(update_fields=["receipt_code", "updated_at"])
     return loan
+
+
+def receipt_code(loan: TabletLoan, returned: LoanReturn) -> str:
+    """SHA-256 of the data printed on the loan receipt, to check a PDF from the server."""
+    requester = loan.service_request.requester
+    # The missing reverse one-to-one raises an AttributeError subclass: getattr gives None.
+    delivery = getattr(loan, "delivery", None)
+    data = {
+        "loan": loan.pk,
+        "requester": requester.institutional_id,
+        "requester_name": requester.get_full_name(),
+        "tablet": loan.tablet.internal_code,
+        "serial": loan.tablet.serial,
+        "reserved": f"{loan.reserved_date} {loan.start_time:%H:%M}",
+        "due": f"{loan.due_date} {loan.due_time:%H:%M}",
+        "conditions_accepted_at": loan.conditions_accepted_at.isoformat()
+        if loan.conditions_accepted_at
+        else None,
+        "delivered_at": delivery.delivered_at.isoformat() if delivery else None,
+        "delivered_by": delivery.responsible.email if delivery else None,
+        "signature": delivery.signature if delivery else None,
+        "returned_at": returned.returned_at.isoformat(),
+        "received_by": returned.responsible.email,
+    }
+    canonical = json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 @transaction.atomic

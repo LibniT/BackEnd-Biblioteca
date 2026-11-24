@@ -78,6 +78,39 @@ class UserType(models.TextChoices):
     ADMINISTRATIVE = "ADMINISTRATIVE", "Administrativo"
 
 
+class Campus(models.TextChoices):
+    """Sede of the University where the person studies or works."""
+
+    VALLEDUPAR = "VALLEDUPAR", "Valledupar"
+    AGUACHICA = "AGUACHICA", "Aguachica"
+
+
+class EducationLevel(models.TextChoices):
+    UNDERGRADUATE = "UNDERGRADUATE", "Pregrado"
+    POSTGRADUATE = "POSTGRADUATE", "Posgrado"
+    OTHER = "OTHER", "Otro"
+
+
+class RequesterData(models.Model):
+    """The requester's data as confirmed in the request form ("Tus datos").
+
+    A copy taken when the request is made: the form comes prefilled from the profile
+    and the person can correct it. Name, e-mail and identification come from the account.
+    """
+
+    contact_phone = models.CharField("teléfono de contacto", max_length=20, blank=True)
+    campus = models.CharField("sede", max_length=20, choices=Campus.choices, blank=True)
+    education_level = models.CharField(
+        "nivel de formación", max_length=20, choices=EducationLevel.choices, blank=True
+    )
+    faculty = models.CharField("facultad", max_length=150, blank=True)
+    program = models.CharField("programa académico", max_length=150, blank=True)
+    semester = models.CharField("semestre", max_length=10, blank=True)
+
+    class Meta:
+        abstract = True
+
+
 class UserManager(BaseUserManager):
     use_in_migrations = True
 
@@ -131,6 +164,12 @@ class User(AbstractBaseUser, ActiveModel):
     department = models.CharField("dependencia", max_length=150, blank=True)
     semester = models.CharField("semestre", max_length=10, blank=True)
     phone = models.CharField("teléfono", max_length=20, blank=True)
+    campus = models.CharField("sede", max_length=20, choices=Campus.choices, blank=True)
+    faculty = models.CharField("facultad", max_length=150, blank=True)
+    position = models.CharField(
+        "cargo", max_length=100, blank=True, help_text="Cargo del personal (constancia)."
+    )
+    photo = models.ImageField("foto de perfil", upload_to="avatars/", blank=True)
     # Proof of the authorization to process personal data (Ley 1581 de 2012).
     privacy_accepted_at = models.DateTimeField("aceptó la política de datos", null=True, blank=True)
     privacy_version = models.CharField(

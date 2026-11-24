@@ -52,9 +52,12 @@ MANAGE_LINES = "trainings.manage_lines"
         summary="Solicitar una capacitación",
         description=(
             "Registra la solicitud en estado Pendiente y deja en cola la notificación al "
-            "usuario (HU-10, CA1). Todos los campos son obligatorios (CA2). Si la fecha no "
-            "es hábil o no cumple la anticipación mínima, responde 400 con una fecha "
-            "sugerida en el mensaje de `desired_date` (CA3)."
+            "usuario (HU-10, CA1). Los datos de la capacitación y `accept_terms: true` son "
+            "obligatorios (CA2); `estimated_participants` va de 1 a `training-max-participants` "
+            "(25). `notes` (novedades) es opcional. Los datos del solicitante (`contact_phone`, "
+            "`campus`, `education_level`, `faculty`, `program`, `semester`) que no se envíen se "
+            "toman del perfil. Si la fecha no es hábil o no cumple la anticipación mínima, "
+            "responde 400 con una fecha sugerida en el mensaje de `desired_date` (CA3)."
         ),
         request=TrainingRequestCreateSerializer,
         responses={201: TrainingRequestSerializer},
@@ -77,7 +80,9 @@ class TrainingRequestListCreateView(ListCreateAPIView):
         return TrainingRequestSerializer
 
     def create(self, request, *args, **kwargs):
-        serializer = TrainingRequestCreateSerializer(data=request.data)
+        serializer = TrainingRequestCreateSerializer(
+            data=request.data, context={"request": request}
+        )
         serializer.is_valid(raise_exception=True)
         training = create_training_request(requester=request.user, data=serializer.validated_data)
         return Response(TrainingRequestSerializer(training).data, status=status.HTTP_201_CREATED)

@@ -4,6 +4,20 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Agregado
+
+- Perfil (`GET`/`PATCH /me/` y `POST /register/`): `campus` (sede: `VALLEDUPAR` o `AGUACHICA`), `faculty`, `position` (cargo, para la constancia) y `photo` (foto de perfil, en `multipart/form-data`: JPG, PNG o WEBP de hasta 5 MB; `photo` vacío la quita).
+- «Tus datos» en las cuatro solicitudes (asesoría, capacitación, reserva y tablet): `contact_phone`, `campus`, `education_level`, `faculty`, `program` y `semester`. Lo que no se envíe se toma del perfil.
+- Capacitación: `notes` (novedades, hasta 500 caracteres) y máximo de participantes con el parámetro `training-max-participants` (25).
+- Asesoría: `notes` (novedades).
+- Reserva de espacio: `support_resources` (`LAPTOP`, `HDMI`, `NETWORK_CABLE`, `MOUSE`, `MARKERS`); `additional_requirements` son las novedades, hasta 500 caracteres.
+- Tablets (#252, #310): `device_type`, `brand` y `asset_value` en el inventario; en la entrega, `format_condition` (`NEW`, `OPTIMAL`, `OTHER`; con `OTHER` las observaciones son obligatorias) y `signature` (firma en pantalla). Al registrar la devolución se guarda `receipt_code`, el SHA-256 de los datos de la constancia. El detalle del personal trae el serial, la marca, el tipo, el valor, el programa del usuario y el cargo de quien entrega y recibe.
+- Producción: con `STORAGE_BUCKET` los archivos subidos van a Supabase Storage (antes se perdían en cada despliegue).
+
+### ⚠️ Cambia el contrato
+
+- `POST /trainings/requests/` y `POST /spaces/reservations/` exigen `accept_terms: true`, como ya lo hacían la asesoría y la tablet.
+
 ## [2.0.1] - 2026-11-22
 
 ### Cambiado

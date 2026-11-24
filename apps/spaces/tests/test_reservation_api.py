@@ -70,6 +70,7 @@ def payload(space):
         "start_time": "10:00",
         "end_time": "11:00",
         "purpose": "Sesión de estudio",
+        "accept_terms": True,
         "estimated_attendees": 4,
     }
 

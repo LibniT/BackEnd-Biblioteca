@@ -6,6 +6,8 @@ from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
 from apps.core.models import RequestStatus, ServiceRequestHistory, User
+from apps.core.serializers import REQUESTER_FIELDS, RequesterDataSerializer, accept_terms_field
+from apps.core.uploads import image_error_messages, validate_image
 
 from .models import (
     Space,
@@ -15,11 +17,9 @@ from .models import (
     SpaceReservation,
     SpaceSchedule,
     SpaceStatus,
+    SupportResource,
 )
 
-ALLOWED_PHOTO_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
-MAX_PHOTO_BYTES = 5 * 1024 * 1024
-PHOTO_FORMAT_MESSAGE = "La fotografía debe ser una imagen JPG, PNG o WEBP."
 TIME_ERRORS = {
     "invalid": "La hora no es válida. Usa el formato HH:MM.",
     "null": "La hora es obligatoria.",
@@ -226,27 +226,12 @@ class SpaceWriteSerializer(serializers.ModelSerializer):
             "photo": {
                 "required": False,
                 "allow_null": True,
-                "error_messages": {
-                    "invalid_image": PHOTO_FORMAT_MESSAGE,
-                    "invalid": "Envía la fotografía como archivo (multipart/form-data).",
-                    "empty": "El archivo de la fotografía está vacío.",
-                    "max_length": "El nombre del archivo no puede superar {max_length} caracteres.",
-                },
+                "error_messages": image_error_messages("La fotografía"),
             },
         }
 
     def validate_photo(self, photo):
-        if not photo:
-            # The column is NOT NULL: "no photo" is stored as an empty path.
-            return ""
-        if photo.size > MAX_PHOTO_BYTES:
-            raise serializers.ValidationError("La fotografía no puede pesar más de 5 MB.")
-        # Django already opened the file with Pillow; `image.format` is the real format,
-        # whatever the file's extension says.
-        image = getattr(photo, "image", None)
-        if image is None or image.format not in ALLOWED_PHOTO_FORMATS:
-            raise serializers.ValidationError(PHOTO_FORMAT_MESSAGE)
-        return photo
+        return validate_image(photo, "La fotografía")
 
 
 class SpaceStatusSerializer(serializers.Serializer):
@@ -342,8 +327,9 @@ class AvailabilityResponseSerializer(serializers.Serializer):
     days = AvailabilityDaySerializer(many=True)
 
 
-class SpaceReservationCreateSerializer(serializers.ModelSerializer):
-    """Serializer para crear una nueva reserva de espacio."""
+class SpaceReservationCreateSerializer(RequesterDataSerializer, serializers.ModelSerializer):
+    """The reservation form. `additional_requirements` are the notes ("novedades"); the
+    requester's data defaults to the profile."""
 
     space = serializers.PrimaryKeyRelatedField(
         queryset=Space.objects.all(),
@@ -355,7 +341,21 @@ class SpaceReservationCreateSerializer(serializers.ModelSerializer):
     end_time = serializers.TimeField()
     purpose = serializers.CharField()
     estimated_attendees = serializers.IntegerField(min_value=1)
-    additional_requirements = serializers.CharField(required=False, allow_blank=True)
+    additional_requirements = serializers.CharField(
+        required=False, allow_blank=True, max_length=500, help_text="Novedades (opcional)."
+    )
+    support_resources = serializers.ListField(
+        child=serializers.ChoiceField(
+            choices=SupportResource.choices,
+            error_messages={
+                "invalid_choice": "Recurso no válido. Usa: " + ", ".join(SupportResource.values)
+            },
+        ),
+        required=False,
+        default=list,
+        help_text="Recursos de apoyo; lista vacía = ninguno.",
+    )
+    accept_terms = accept_terms_field()
 
     class Meta:
         model = SpaceReservation
@@ -368,14 +368,20 @@ class SpaceReservationCreateSerializer(serializers.ModelSerializer):
             "purpose",
             "estimated_attendees",
             "additional_requirements",
+            "support_resources",
+            *REQUESTER_FIELDS,
+            "accept_terms",
         ]
+
+    def validate_support_resources(self, value):
+        return list(dict.fromkeys(value))  # without repeats, in the order given
 
     def validate(self, attrs):
         if attrs["start_time"] >= attrs["end_time"]:
             raise serializers.ValidationError(
                 {"start_time": "La hora de inicio debe ser anterior a la hora de fin."}
             )
-        return attrs
+        return self.fill_requester_data(attrs)
 
 
 class SpaceReservationSerializer(serializers.ModelSerializer):
@@ -403,6 +409,8 @@ class SpaceReservationSerializer(serializers.ModelSerializer):
             "purpose",
             "estimated_attendees",
             "additional_requirements",
+            "support_resources",
+            *REQUESTER_FIELDS,
         ]
 
 
@@ -566,6 +574,8 @@ class ReservationDetailSerializer(ReservationInboxSerializer):
         fields = [
             *ReservationInboxSerializer.Meta.fields,
             "additional_requirements",
+            "support_resources",
+            *REQUESTER_FIELDS,
             "created_by",
             "closed_at",
             "history",

@@ -1526,10 +1526,12 @@ paths:
     patch:
       operationId: me_partial_update
       description: 'Actualiza solo los campos complementarios: `phone`, `program`,
-        `department` y `semester` (HU-06, CA3). Los datos institucionales (correo,
-        identificación, nombres, apellidos, tipo de usuario) son de solo lectura:
-        si se envían, se ignoran y conservan su valor (CA2). Los datos inválidos responden
-        400 con el mensaje de cada campo (CA4). Devuelve el perfil completo actualizado.'
+        `department`, `semester`, `campus` (sede), `faculty`, `position` (cargo) y
+        `photo` (HU-06, CA3). La foto va en multipart/form-data (JPG, PNG o WEBP,
+        hasta 5 MB) y `photo` vacío la quita. Los datos institucionales (correo, identificación,
+        nombres, apellidos, tipo de usuario) son de solo lectura: si se envían, se
+        ignoran y conservan su valor (CA2). Los datos inválidos responden 400 con
+        el mensaje de cada campo (CA4). Devuelve el perfil completo actualizado.'
       summary: Actualizar mi perfil
       tags:
       - core
@@ -1538,12 +1540,9 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PatchedProfileUpdate'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/PatchedProfileUpdate'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/PatchedProfileUpdate'
+              $ref: '#/components/schemas/PatchedMyProfileUpdate'
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -3823,9 +3822,11 @@ paths:
       operationId: spaces_reservations_create
       description: 'Solo docentes y administrativos (403 para estudiantes). Exige
         la anticipación mínima del parámetro general `min-notice-days` (por defecto
-        3 días; si no, 400 `TOO_SOON`). La capacidad no limita. 409 si hay conflicto
-        de horario y 201 si se crea. Siempre queda Pendiente: la aprueba el gestor
-        de espacios.'
+        3 días; si no, 400 `TOO_SOON`). La capacidad no limita. Exige `accept_terms:
+        true`; `additional_requirements` son las novedades y `support_resources` los
+        recursos de apoyo. Los datos del solicitante que no se envíen se toman del
+        perfil. 409 si hay conflicto de horario y 201 si se crea. Siempre queda Pendiente:
+        la aprueba el gestor de espacios.'
       summary: Crea una reserva de espacio
       tags:
       - spaces
@@ -4241,7 +4242,8 @@ paths:
         8); la tablet concreta se asigna al entregarla. Dura `hours` horas (por defecto
         3, máximo 4), dentro del horario de la Biblioteca, y se aparta con hasta `tablet-max-days-ahead`
         días (7) de anticipación. Si no quedan tablets responde 409 con las próximas
-        horas libres (CA2).'
+        horas libres (CA2). Los datos del solicitante que no se envíen se toman del
+        perfil.'
       summary: Solicitar préstamo de tablet
       tags:
       - tablets
@@ -4596,10 +4598,13 @@ paths:
   /api/v1/tablets/manage/loans/{id}/deliver/:
     post:
       operationId: tablets_manage_loans_deliver_create
-      description: Solo préstamos reservados. `tablet` es el código interno de la
+      description: 'Solo préstamos reservados. `tablet` es el código interno de la
         tablet que se entrega (se escanea del código de barras); debe estar operativa
         y no prestada. Guarda fecha y hora, estado y accesorios, y el préstamo pasa
-        a En curso (CA1).
+        a En curso (CA1). `format_condition` es el estado del formato (con OTHER,
+        `observations` es obligatorio) y `signature` la firma en pantalla del usuario
+        (null si firmó en papel): un trazo inválido responde 400 «La firma no es válida:
+        vuelve a firmar.»'
       summary: Registrar entrega
       parameters:
       - in: path
@@ -4637,7 +4642,9 @@ paths:
       description: Cierra el préstamo y la tablet vuelve a estar disponible (CA2).
         Un equipo dañado (con `damage_description`) o `missing_accessories` crean
         novedades y la tablet dañada sale del préstamo (CA3). Una devolución tardía
-        guarda los minutos de retraso y una novedad de devolución tardía (CA4).
+        guarda los minutos de retraso y una novedad de devolución tardía (CA4). Guarda
+        `receipt_code`, el SHA-256 de los datos de la constancia, para comprobar un
+        PDF desde el servidor.
       summary: Registrar devolución
       parameters:
       - in: path
@@ -4958,10 +4965,13 @@ paths:
           description: ''
     post:
       operationId: trainings_requests_create
-      description: Registra la solicitud en estado Pendiente y deja en cola la notificación
-        al usuario (HU-10, CA1). Todos los campos son obligatorios (CA2). Si la fecha
-        no es hábil o no cumple la anticipación mínima, responde 400 con una fecha
-        sugerida en el mensaje de `desired_date` (CA3).
+      description: 'Registra la solicitud en estado Pendiente y deja en cola la notificación
+        al usuario (HU-10, CA1). Los datos de la capacitación y `accept_terms: true`
+        son obligatorios (CA2); `estimated_participants` va de 1 a `training-max-participants`
+        (25). `notes` (novedades) es opcional. Los datos del solicitante (`contact_phone`,
+        `campus`, `education_level`, `faculty`, `program`, `semester`) que no se envíen
+        se toman del perfil. Si la fecha no es hábil o no cumple la anticipación mínima,
+        responde 400 con una fecha sugerida en el mensaje de `desired_date` (CA3).'
       summary: Solicitar una capacitación
       tags:
       - trainings
@@ -6032,6 +6042,15 @@ components:
           type: string
           readOnly: true
           title: Teléfono de contacto
+        campus:
+          allOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          readOnly: true
+          title: Sede
+        notes:
+          type: string
+          readOnly: true
+          title: Novedades
         rescheduled_from:
           type: integer
           readOnly: true
@@ -6062,6 +6081,7 @@ components:
           title: Comentario de la calificación
       required:
       - attended
+      - campus
       - cancelled_at
       - contact_phone
       - created_at
@@ -6076,6 +6096,7 @@ components:
       - members
       - modality
       - need_description
+      - notes
       - program
       - quality_comment
       - quality_rating
@@ -6189,7 +6210,7 @@ components:
       type: object
       description: |-
         The advisory form (answer 1.1, question 5). The requester's name and e-mail come
-        from the account; program and semester default to the profile.
+        from the account; the requester's data defaults to the profile.
       properties:
         topic:
           type: integer
@@ -6207,6 +6228,15 @@ components:
           type: string
           format: time
           title: Hora deseada
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         education_level:
           title: Nivel de formación
           oneOf:
@@ -6238,10 +6268,11 @@ components:
             type: string
             maxLength: 150
           description: Nombres completos de los demás integrantes (group_size - 1).
-        contact_phone:
+        notes:
           type: string
-          title: Teléfono de contacto
-          maxLength: 20
+          title: Novedades
+          description: Novedades (opcional).
+          maxLength: 500
         accept_terms:
           type: boolean
           writeOnly: true
@@ -6515,6 +6546,14 @@ components:
       - message
       - next_business_day
       - time
+    CampusEnum:
+      enum:
+      - VALLEDUPAR
+      - AGUACHICA
+      type: string
+      description: |-
+        * `VALLEDUPAR` - Valledupar
+        * `AGUACHICA` - Aguachica
     CancelLoan:
       type: object
       properties:
@@ -6738,6 +6777,21 @@ components:
           title: Código interno
           description: Código interno de la tablet que se entrega (el del código de
             barras).
+        format_condition:
+          description: |-
+            Estado como lo nombra el formato de la constancia: NEW, OPTIMAL u OTHER.
+
+            * `NEW` - Nuevo
+            * `OPTIMAL` - Óptimo
+            * `OTHER` - Otro
+          oneOf:
+          - $ref: '#/components/schemas/FormatConditionEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        signature:
+          allOf:
+          - $ref: '#/components/schemas/Signature'
+          nullable: true
+          description: Firma del usuario; null si firmó en papel.
       required:
       - device_condition
       - tablet
@@ -6801,6 +6855,16 @@ components:
         * `REMINDER` - Recordatorio previo
         * `LOAN_OVERDUE_USER` - Préstamo vencido (usuario)
         * `LOAN_OVERDUE_STAFF` - Préstamo vencido (responsable)
+    FormatConditionEnum:
+      enum:
+      - NEW
+      - OPTIMAL
+      - OTHER
+      type: string
+      description: |-
+        * `NEW` - Nuevo
+        * `OPTIMAL` - Óptimo
+        * `OTHER` - Otro
     GeneralParameter:
       type: object
       description: |-
@@ -7070,6 +7134,32 @@ components:
           format: date-time
           nullable: true
           title: Fecha de aceptación
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
       required:
       - due_date
       - due_time
@@ -7083,6 +7173,11 @@ components:
       - tablet_model
     LoanRequest:
       type: object
+      description: |-
+        The loan form. The requester's data defaults to the profile.
+
+        shortcut: the campus is not required here, so the web form keeps working; the mobile
+        app asks it of students. Require it once every client sends it.
       properties:
         date:
           type: string
@@ -7100,6 +7195,26 @@ components:
           type: boolean
           description: 'Debe ser true: sin aceptar las condiciones no se registra
             nada (CA3).'
+        contact_phone:
+          type: string
+          maxLength: 20
+        campus:
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          maxLength: 150
+        program:
+          type: string
+          maxLength: 150
+        semester:
+          type: string
+          maxLength: 10
       required:
       - accept_terms
       - date
@@ -7213,6 +7328,15 @@ components:
           type: string
           readOnly: true
           title: Teléfono de contacto
+        campus:
+          allOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          readOnly: true
+          title: Sede
+        notes:
+          type: string
+          readOnly: true
+          title: Novedades
         rescheduled_from:
           type: integer
           readOnly: true
@@ -7250,6 +7374,7 @@ components:
           readOnly: true
       required:
       - attended
+      - campus
       - cancelled_at
       - contact_phone
       - created_at
@@ -7264,6 +7389,7 @@ components:
       - members
       - modality
       - need_description
+      - notes
       - program
       - quality_comment
       - quality_rating
@@ -7381,6 +7507,15 @@ components:
           type: string
           readOnly: true
           title: Teléfono de contacto
+        campus:
+          allOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          readOnly: true
+          title: Sede
+        notes:
+          type: string
+          readOnly: true
+          title: Novedades
         rescheduled_from:
           type: integer
           readOnly: true
@@ -7423,6 +7558,7 @@ components:
           readOnly: true
       required:
       - attended
+      - campus
       - cancelled_at
       - contact_phone
       - created_at
@@ -7438,6 +7574,7 @@ components:
       - members
       - modality
       - need_description
+      - notes
       - program
       - quality_comment
       - quality_rating
@@ -7589,6 +7726,35 @@ components:
           type: string
           title: Grupo o asignatura
           maxLength: 200
+        notes:
+          type: string
+          title: Novedades
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
         proposal_accepted:
           type: boolean
           nullable: true
@@ -8793,6 +8959,56 @@ components:
           format: date-time
           readOnly: true
           title: Actualizado
+    PatchedMyProfileUpdate:
+      type: object
+      description: |-
+        PATCH /me/: the complementary fields plus the profile photo.
+
+        The photo goes as multipart/form-data (JPG, PNG or WEBP, up to 5 MB); `photo` with an
+        empty value removes it. The other fields can go in the same multipart body or as JSON.
+      properties:
+        phone:
+          type: string
+          title: Teléfono
+          description: Celular de 10 dígitos que empieza por 3; se aceptan espacios,
+            guiones y el prefijo +57. Se guardan solo los 10 dígitos.
+          maxLength: 20
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        department:
+          type: string
+          title: Dependencia
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          description: Número de semestre (p. ej. 5) o periodo académico (p. ej. 2026-1).
+          maxLength: 10
+        campus:
+          title: Sede
+          description: |-
+            Sede: VALLEDUPAR o AGUACHICA; texto vacío para borrarla.
+
+            * `VALLEDUPAR` - Valledupar
+            * `AGUACHICA` - Aguachica
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        position:
+          type: string
+          title: Cargo
+          description: Cargo del personal, p. ej. Auxiliar de biblioteca.
+          maxLength: 100
+        photo:
+          type: string
+          format: uri
+          nullable: true
     PatchedNotificationTemplate:
       type: object
       description: |-
@@ -8848,10 +9064,10 @@ components:
       description: |-
         Complementary fields the user can fill in or change (HU-06, CA3 and CA4).
 
-        Only these four fields are writable. Institutional fields (email,
-        institutional_id, first_name, last_name, user_type, ...) are not part of this
-        serializer, so if the client sends them they are ignored and keep their value
-        (HU-06, CA2). Every field is optional and can be cleared with an empty text.
+        Only these fields are writable. Institutional fields (email, institutional_id,
+        first_name, last_name, user_type, ...) are not part of this serializer, so if the
+        client sends them they are ignored and keep their value (HU-06, CA2). Every field
+        is optional and can be cleared with an empty text.
       properties:
         phone:
           type: string
@@ -8872,6 +9088,25 @@ components:
           title: Semestre
           description: Número de semestre (p. ej. 5) o periodo académico (p. ej. 2026-1).
           maxLength: 10
+        campus:
+          title: Sede
+          description: |-
+            Sede: VALLEDUPAR o AGUACHICA; texto vacío para borrarla.
+
+            * `VALLEDUPAR` - Valledupar
+            * `AGUACHICA` - Aguachica
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        position:
+          type: string
+          title: Cargo
+          description: Cargo del personal, p. ej. Auxiliar de biblioteca.
+          maxLength: 100
     PatchedReservationModify:
       type: object
       description: |-
@@ -9077,6 +9312,20 @@ components:
         accessories:
           type: string
           title: Accesorios
+        device_type:
+          type: string
+          title: Tipo de equipo
+          maxLength: 50
+        brand:
+          type: string
+          title: Marca
+          maxLength: 100
+        asset_value:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          title: Valor del bien (pesos)
         operational_status:
           allOf:
           - $ref: '#/components/schemas/OperationalStatusEnum'
@@ -9169,8 +9418,7 @@ components:
         Profile of the logged-in user (HU-06, CA1).
 
         Institutional data comes from the University (HU-05) and is read only; the
-        complementary fields (phone, program, department, semester) are edited with
-        ProfileUpdateSerializer.
+        complementary fields are edited with ProfileUpdateSerializer.
       properties:
         id:
           type: string
@@ -9217,6 +9465,29 @@ components:
           type: string
           title: Teléfono
           maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        campus_display:
+          type: string
+          readOnly: true
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        position:
+          type: string
+          title: Cargo
+          description: Cargo del personal (constancia).
+          maxLength: 100
+        photo:
+          type: string
+          format: uri
+          nullable: true
+          readOnly: true
+          description: URL de la foto de perfil; null si no tiene.
         is_active:
           type: boolean
           readOnly: true
@@ -9237,12 +9508,14 @@ components:
           description: 'true si el usuario no ha aceptado la versión vigente de la
             política de datos: el frontend debe mostrarla y enviar POST /api/v1/me/privacy-acceptance/.'
       required:
+      - campus_display
       - email
       - first_name
       - id
       - institutional_id
       - is_active
       - last_name
+      - photo
       - privacy_acceptance_required
       - privacy_accepted_at
       - privacy_version
@@ -9487,6 +9760,25 @@ components:
           title: Semestre
           description: Número de semestre (p. ej. 5) o periodo académico (p. ej. 2026-1).
           maxLength: 10
+        campus:
+          title: Sede
+          description: |-
+            Sede: VALLEDUPAR o AGUACHICA; texto vacío para borrarla.
+
+            * `VALLEDUPAR` - Valledupar
+            * `AGUACHICA` - Aguachica
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        position:
+          type: string
+          title: Cargo
+          description: Cargo del personal, p. ej. Auxiliar de biblioteca.
+          maxLength: 100
         accept_privacy:
           type: boolean
           writeOnly: true
@@ -9730,6 +10022,35 @@ components:
         additional_requirements:
           type: string
           title: Requerimientos adicionales
+        support_resources:
+          title: Recursos de apoyo
+          description: Códigos de SupportResource.
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
         created_by:
           type: string
           nullable: true
@@ -10229,6 +10550,34 @@ components:
       - name
       - slug
       - summary
+    Signature:
+      type: object
+      description: Electronic signature drawn on the screen (Ley 527 de 1999), not
+        a digital one.
+      properties:
+        path:
+          type: string
+          description: 'El `d` de un <path> SVG: solo M, L, números, espacios y puntos.'
+          maxLength: 60000
+        width:
+          type: number
+          format: double
+          minimum: 1
+          description: Ancho del panel donde se firmó.
+        height:
+          type: number
+          format: double
+          minimum: 1
+          description: Alto del panel donde se firmó.
+        signed_at:
+          type: string
+          format: date-time
+          description: 'Cuándo se firmó: AAAA-MM-DD HH:MM.'
+      required:
+      - height
+      - path
+      - signed_at
+      - width
     SpaceBlock:
       type: object
       description: A block. Just created, it also lists the reservations it cancelled.
@@ -10422,6 +10771,35 @@ components:
         additional_requirements:
           type: string
           title: Requerimientos adicionales
+        support_resources:
+          title: Recursos de apoyo
+          description: Códigos de SupportResource.
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
       required:
       - date
       - end_time
@@ -10436,7 +10814,9 @@ components:
       - status_display
     SpaceReservationCreate:
       type: object
-      description: Serializer para crear una nueva reserva de espacio.
+      description: |-
+        The reservation form. `additional_requirements` are the notes ("novedades"); the
+        requester's data defaults to the profile.
       properties:
         id:
           type: integer
@@ -10460,7 +10840,45 @@ components:
           minimum: 1
         additional_requirements:
           type: string
+          description: Novedades (opcional).
+          maxLength: 500
+        support_resources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupportResourcesEnum'
+          description: Recursos de apoyo; lista vacía = ninguno.
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
+        accept_terms:
+          type: boolean
+          writeOnly: true
+          description: 'Debe ser true: acepta los términos y el tratamiento de datos.'
       required:
+      - accept_terms
       - date
       - end_time
       - estimated_attendees
@@ -10714,6 +11132,32 @@ components:
           format: date-time
           nullable: true
           title: Fecha de aceptación
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
         requester:
           type: string
         requester_email:
@@ -10721,6 +11165,20 @@ components:
           format: email
         requester_institutional_id:
           type: string
+        requester_program:
+          type: string
+        tablet_serial:
+          type: string
+          nullable: true
+        tablet_brand:
+          type: string
+          nullable: true
+        tablet_device_type:
+          type: string
+          nullable: true
+        tablet_asset_value:
+          type: integer
+          nullable: true
         delivery:
           type: object
           additionalProperties: {}
@@ -10736,23 +11194,32 @@ components:
           items:
             $ref: '#/components/schemas/Incident'
           readOnly: true
+        receipt_code:
+          type: string
+          description: SHA-256 de la constancia; vacío hasta registrar la devolución.
       required:
       - delivery
       - due_date
       - due_time
       - id
       - incidents
+      - receipt_code
       - request_id
       - requester
       - requester_email
       - requester_institutional_id
+      - requester_program
       - reserved_date
       - return_record
       - start_time
       - status
       - status_display
       - tablet
+      - tablet_asset_value
+      - tablet_brand
+      - tablet_device_type
       - tablet_model
+      - tablet_serial
     StateEnum:
       enum:
       - available
@@ -10829,6 +11296,20 @@ components:
       - to
       - total
       - unique_users
+    SupportResourcesEnum:
+      enum:
+      - LAPTOP
+      - HDMI
+      - NETWORK_CABLE
+      - MOUSE
+      - MARKERS
+      type: string
+      description: |-
+        * `LAPTOP` - Portátil
+        * `HDMI` - Cable HDMI
+        * `NETWORK_CABLE` - Cable de red
+        * `MOUSE` - Mouse
+        * `MARKERS` - Marcadores
     Tablet:
       type: object
       description: A tablet of the inventory. Only OPERATIONAL ones are lent (CA3).
@@ -10850,6 +11331,20 @@ components:
         accessories:
           type: string
           title: Accesorios
+        device_type:
+          type: string
+          title: Tipo de equipo
+          maxLength: 50
+        brand:
+          type: string
+          title: Marca
+          maxLength: 100
+        asset_value:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          title: Valor del bien (pesos)
         operational_status:
           allOf:
           - $ref: '#/components/schemas/OperationalStatusEnum'
@@ -11028,6 +11523,35 @@ components:
           maximum: 32767
           minimum: 0
           title: Participantes estimados
+        notes:
+          type: string
+          title: Novedades
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
         proposed_date:
           type: string
           format: date
@@ -11056,7 +11580,9 @@ components:
       - training_line
     TrainingRequestCreate:
       type: object
-      description: Input of HU-10. Every field is required (CA2).
+      description: |-
+        Input of HU-10 (CA2). The requester's data defaults to the profile; the notes are
+        optional.
       properties:
         modality:
           allOf:
@@ -11081,9 +11607,45 @@ components:
           maxLength: 200
         estimated_participants:
           type: integer
-          maximum: 32767
           minimum: 1
+          description: De 1 al máximo del parámetro `training-max-participants` (25).
+        notes:
+          type: string
+          title: Novedades
+          description: Novedades (opcional).
+          maxLength: 500
+        contact_phone:
+          type: string
+          title: Teléfono de contacto
+          maxLength: 20
+        campus:
+          title: Sede
+          oneOf:
+          - $ref: '#/components/schemas/CampusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        education_level:
+          title: Nivel de formación
+          oneOf:
+          - $ref: '#/components/schemas/EducationLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        faculty:
+          type: string
+          title: Facultad
+          maxLength: 150
+        program:
+          type: string
+          title: Programa académico
+          maxLength: 150
+        semester:
+          type: string
+          title: Semestre
+          maxLength: 10
+        accept_terms:
+          type: boolean
+          writeOnly: true
+          description: 'Debe ser true: acepta los términos y el tratamiento de datos.'
       required:
+      - accept_terms
       - desired_date
       - desired_time
       - estimated_participants

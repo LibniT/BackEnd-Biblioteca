@@ -11,6 +11,7 @@ from django.urls import reverse
 from PIL import Image
 from rest_framework.test import APIClient
 
+from apps.core import uploads
 from apps.core.models import (
     Permission,
     RequestStatus,
@@ -23,7 +24,6 @@ from apps.core.models import (
     UserType,
 )
 from apps.core.rbac import ADMIN_ROLE_CODE
-from apps.spaces import serializers as space_serializers
 from apps.spaces.models import (
     Space,
     SpaceKind,
@@ -381,7 +381,7 @@ class TestCA2Validation:
         assert response.json()["photo"] == ["La fotografía debe ser una imagen JPG, PNG o WEBP."]
 
     def test_photo_too_large_is_rejected(self, admin_client, monkeypatch):
-        monkeypatch.setattr(space_serializers, "MAX_PHOTO_BYTES", 10)
+        monkeypatch.setattr(uploads, "MAX_IMAGE_BYTES", 10)
 
         response = admin_client.post(
             MANAGE_LIST_URL,

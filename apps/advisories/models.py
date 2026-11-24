@@ -2,7 +2,13 @@ from django.conf import settings
 from django.db import models
 
 from apps.core.db import positive_constraint
-from apps.core.models import ActiveModel, Modality, TimeStampedModel
+from apps.core.models import (  # EducationLevel is re-exported for old imports
+    ActiveModel,
+    EducationLevel,  # noqa: F401
+    Modality,
+    RequesterData,
+    TimeStampedModel,
+)
 
 
 class AdvisoryTopic(ActiveModel):
@@ -20,13 +26,7 @@ class AdvisoryTopic(ActiveModel):
         return self.name
 
 
-class EducationLevel(models.TextChoices):
-    UNDERGRADUATE = "UNDERGRADUATE", "Pregrado"
-    POSTGRADUATE = "POSTGRADUATE", "Posgrado"
-    OTHER = "OTHER", "Otro"
-
-
-class AdvisoryAppointment(TimeStampedModel):
+class AdvisoryAppointment(RequesterData, TimeStampedModel):
     """Solicitud de asesoría (RF-14, RF-15). Su estado está en la ServiceRequest.
 
     No hay jornadas ni franjas fijas (respuesta 1.1): el usuario pide una fecha y una hora
@@ -48,18 +48,12 @@ class AdvisoryAppointment(TimeStampedModel):
     # What the requester asked for.
     desired_date = models.DateField("fecha deseada")
     desired_time = models.TimeField("hora deseada")
-    education_level = models.CharField(
-        "nivel de formación", max_length=20, choices=EducationLevel.choices, blank=True
-    )
-    faculty = models.CharField("facultad", max_length=150, blank=True)
-    program = models.CharField("programa académico", max_length=150, blank=True)
-    semester = models.CharField("semestre", max_length=10, blank=True)
     subject = models.CharField("asignatura", max_length=150, blank=True)
     group_size = models.PositiveSmallIntegerField("cantidad de personas", default=1)
     members = models.JSONField(
         "integrantes", default=list, blank=True, help_text="Nombres de los demás integrantes."
     )
-    contact_phone = models.CharField("teléfono de contacto", max_length=20, blank=True)
+    notes = models.TextField("novedades", blank=True)
     # Set when it is approved.
     scheduled_date = models.DateField("fecha asignada", null=True, blank=True)
     start_time = models.TimeField("hora de inicio", null=True, blank=True)
