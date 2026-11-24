@@ -20,6 +20,8 @@ from apps.system_config.business_days import next_business_day
 from apps.system_config.models import GeneralParameter
 from apps.trainings.models import TrainingLine, TrainingRequest
 
+from .test_register_api import PASSWORD
+
 pytestmark = pytest.mark.django_db
 
 PROFILE_URL = reverse("core:my-profile")
@@ -114,7 +116,7 @@ def test_register_keeps_campus_and_faculty(api_client):
         reverse("core:register"),
         {
             "email": "ana@unicesar.edu.co",
-            "password": "Biblioteca-2026!",
+            "password": PASSWORD,
             "institutional_id": "1065000009",
             "first_name": "Ana",
             "last_name": "Pérez",
