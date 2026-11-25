@@ -31,7 +31,7 @@ ADVISORY_TOPICS = [
 ]
 GROUP = "grupal, de 20 a 25 personas."
 TRAINING_LINES = [
-    ("Normas APA", f"Capacitación {GROUP}"),
+    ("Normas APA 7ma edicion", f"Capacitación {GROUP}"),
     ("Búsqueda de información de impacto", f"Apoyo a la investigación; {GROUP}"),
     ("Gestores bibliográficos", f"Capacitación {GROUP}"),
     ("Repositorio institucional", f"Pasos para depositar los trabajos; {GROUP}"),
