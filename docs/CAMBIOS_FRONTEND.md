@@ -358,7 +358,7 @@ Se aplican a todos los correos. El logo no aplica, porque los correos son texto 
 
 ---
 
-## 11. Pedidos de la app móvil (sin publicar)
+## 11. Versión 2.2.0: pedidos de la app móvil
 
 Todo se agrega: ningún campo, ruta ni estado cambió de nombre.
 

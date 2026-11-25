@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+## [2.2.0] - 2026-11-25
+
 ### Agregado
 
 - `GET /users/lookup/?search=`: buscar una persona (solo id, nombre, correo y tipo) para reservar a su nombre o registrar su asistencia, sin el permiso de roles. Lo usan quienes gestionan reservas, asesorías o capacitaciones, y los facilitadores.
