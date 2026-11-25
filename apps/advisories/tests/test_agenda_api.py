@@ -30,6 +30,7 @@ def test_week_shows_only_what_the_facilitator_attends(facilitator, admin_user, s
     assert [row["id"] for row in body["appointments"]] == [mine.pk]
     # With it the facilitator asks for the attendance QR.
     assert body["appointments"][0]["request_id"] == mine.service_request_id
+    assert body["appointments"][0]["facilitator_id"] == str(facilitator.pk)
     detail = client_for(facilitator).get(reverse("advisories:agenda-appointment", args=[mine.pk]))
     assert detail.json()["requester_email"] == "estudiante@unicesar.edu.co"
     assert detail.json()["request_id"] == mine.service_request_id

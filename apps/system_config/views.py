@@ -26,6 +26,7 @@ from .serializers import (
     GeneralParameterSerializer,
     HolidayQuerySerializer,
     HolidaySerializer,
+    RulesSerializer,
 )
 
 # Permission code (lives in core_permission, seeded by migration system_config.0002).
@@ -336,5 +337,34 @@ class CalendarCheckView(APIView):
                 ),
                 "is_valid": is_business_day and within_hours is not False,
                 "message": message,
+            }
+        )
+
+
+class RulesView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        operation_id="config_rules",
+        summary="Plazos de las solicitudes",
+        description=(
+            "Los plazos vigentes, para mostrarlos en los formularios: días de anticipación, "
+            "horas antes para cancelar y las horas y días de los préstamos de tablet. Público y "
+            "de solo lectura; se cambian en `config/parameters/`."
+        ),
+        responses=RulesSerializer,
+        tags=TAGS,
+    )
+    def get(self, request):
+        from apps.tablets import selectors as tablets  # tablets depends on this app
+
+        return Response(
+            {
+                "min_notice_days": business_days.min_notice_days(),
+                "cancel_min_hours": business_days.cancel_hours(),
+                "tablet_loan_hours": tablets.loan_hours(),
+                "tablet_max_loan_hours": tablets.max_loan_hours(),
+                "tablet_max_days_ahead": tablets.max_days_ahead(),
+                "tablet_pickup_minutes": tablets.pickup_minutes(),
             }
         )

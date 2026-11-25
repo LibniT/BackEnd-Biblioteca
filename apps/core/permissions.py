@@ -28,6 +28,22 @@ class HasPermissionCode(BasePermission):
         return bool(user and user.is_authenticated and user.has_perm(code))
 
 
+class CanLookUpPeople(BasePermission):
+    """Staff who act on someone's behalf: see rbac.PEOPLE_LOOKUP_PERMISSIONS."""
+
+    message = "No tienes permiso para realizar esta acción."
+
+    def has_permission(self, request, view) -> bool:
+        from . import rbac
+
+        user = request.user
+        if not (user and user.is_authenticated):
+            return False
+        return any(user.has_perm(code) for code in rbac.PEOPLE_LOOKUP_PERMISSIONS) or (
+            rbac.FACILITATOR_ROLE_CODE in user.get_role_codes()
+        )
+
+
 class PublicReadOrHasPermissionCode(HasPermissionCode):
     """Anyone can read (GET, HEAD, OPTIONS); writing needs the view's `required_permission`.
 

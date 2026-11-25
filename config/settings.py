@@ -50,6 +50,8 @@ THIRD_PARTY_APPS = [
     "rest_framework",
     "drf_spectacular",
     "corsheaders",
+    # Only for its Spanish messages (it has no models).
+    "rest_framework_simplejwt",
 ]
 
 # One app per module of the system (see README > Estructura).
@@ -209,4 +211,5 @@ SIMPLE_JWT = {
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": False,
     "TOKEN_OBTAIN_SERIALIZER": "apps.core.serializers_token.CustomTokenObtainPairSerializer",
+    "TOKEN_REFRESH_SERIALIZER": "apps.core.serializers_token.CustomTokenRefreshSerializer",
 }

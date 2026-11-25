@@ -1368,6 +1368,26 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/config/rules/:
+    get:
+      operationId: config_rules
+      description: 'Los plazos vigentes, para mostrarlos en los formularios: días
+        de anticipación, horas antes para cancelar y las horas y días de los préstamos
+        de tablet. Público y de solo lectura; se cambian en `config/parameters/`.'
+      summary: Plazos de las solicitudes
+      tags:
+      - config
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rules'
+          description: ''
   /api/v1/config/schedules/:
     get:
       operationId: config_schedules_list
@@ -5387,8 +5407,9 @@ paths:
   /api/v1/token/:
     post:
       operationId: token_create
-      description: 'Devuelve el par de tokens. Credenciales inválidas: 401; más de
-        10 intentos por minuto desde la misma IP: 429.'
+      description: 'Devuelve el par de tokens. Credenciales inválidas: 401; cuenta
+        desactivada (con la contraseña correcta): 403; más de 10 intentos por minuto
+        desde la misma IP: 429.'
       summary: Iniciar sesión
       tags:
       - auth
@@ -5412,7 +5433,9 @@ paths:
                 $ref: '#/components/schemas/TokenPair'
           description: ''
         '401':
-          description: Credenciales inválidas.
+          description: El correo o la contraseña no son correctos.
+        '403':
+          description: Tu cuenta está desactivada.
         '429':
           description: 'Demasiados intentos: espera un minuto.'
   /api/v1/token/refresh/:
@@ -5427,13 +5450,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TokenRefresh'
+              $ref: '#/components/schemas/CustomTokenRefresh'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/TokenRefresh'
+              $ref: '#/components/schemas/CustomTokenRefresh'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/TokenRefresh'
+              $ref: '#/components/schemas/CustomTokenRefresh'
         required: true
       responses:
         '200':
@@ -6433,6 +6456,46 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/users/lookup/:
+    get:
+      operationId: users_lookup_list
+      description: Para reservar a nombre de otra persona o registrar a mano la asistencia
+        de alguien con cuenta. Busca cuentas activas por nombres, apellidos, correo
+        o identificación (mínimo 3 caracteres) y devuelve solo id, nombre, correo
+        y tipo. Lo puede usar quien gestiona reservas, asesorías o capacitaciones,
+        y los facilitadores.
+      summary: Buscar una persona para actuar a su nombre
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un número de página dentro del conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a devolver por página.
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Texto a buscar.
+        required: true
+      tags:
+      - rbac
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPersonLookupList'
+          description: ''
 components:
   schemas:
     AcademicPeriod:
@@ -6719,8 +6782,14 @@ components:
           maximum: 32767
           minimum: 0
           title: Cantidad de personas
+        facilitator_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
       required:
       - date
+      - facilitator_id
       - id
       - modality
       - request_id
@@ -6807,6 +6876,11 @@ components:
           readOnly: true
           nullable: true
           title: Hora de fin
+        facilitator_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
         facilitator:
           type: string
           nullable: true
@@ -6897,6 +6971,7 @@ components:
       - education_level
       - end_time
       - facilitator
+      - facilitator_id
       - faculty
       - group_size
       - id
@@ -6964,6 +7039,11 @@ components:
           maximum: 32767
           minimum: 0
           title: Cantidad de personas
+        facilitator_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
         requester_email:
           type: string
           format: email
@@ -7005,6 +7085,7 @@ components:
           title: Resultado de la cita
       required:
       - date
+      - facilitator_id
       - id
       - modality
       - need_description
@@ -7576,6 +7657,17 @@ components:
         * `DRAFT` - Borrador
         * `PUBLISHED` - Publicado
         * `HIDDEN` - Oculto
+    CustomTokenRefresh:
+      type: object
+      properties:
+        refresh:
+          type: string
+        access:
+          type: string
+          readOnly: true
+      required:
+      - access
+      - refresh
     DataTypeEnum:
       enum:
       - STRING
@@ -8317,6 +8409,11 @@ components:
           readOnly: true
           nullable: true
           title: Hora de fin
+        facilitator_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
         facilitator:
           type: string
           nullable: true
@@ -8414,6 +8511,7 @@ components:
       - education_level
       - end_time
       - facilitator
+      - facilitator_id
       - faculty
       - group_size
       - id
@@ -8496,6 +8594,11 @@ components:
           readOnly: true
           nullable: true
           title: Hora de fin
+        facilitator_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
         facilitator:
           type: string
           nullable: true
@@ -8598,6 +8701,7 @@ components:
       - education_level
       - end_time
       - facilitator
+      - facilitator_id
       - faculty
       - group_size
       - history
@@ -9498,6 +9602,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Permission'
+    PaginatedPersonLookupList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PersonLookup'
     PaginatedRequestSummaryList:
       type: object
       required:
@@ -10171,6 +10298,10 @@ components:
           type: string
           format: uri
           nullable: true
+        signature:
+          nullable: true
+          description: 'Firma del personal para las constancias: {path, width, height,
+            signed_at}; null la quita.'
     PatchedNotificationTemplate:
       type: object
       description: |-
@@ -10657,6 +10788,30 @@ components:
       required:
       - id
       - name
+    PersonLookup:
+      type: object
+      description: 'Just enough to pick someone: no roles, phone or document.'
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        full_name:
+          type: string
+        email:
+          type: string
+          format: email
+          title: Correo electrónico
+          maxLength: 254
+        user_type:
+          allOf:
+          - $ref: '#/components/schemas/UserTypeEnum'
+          title: Tipo de usuario
+      required:
+      - email
+      - full_name
+      - id
+      - user_type
     Profile:
       type: object
       description: |-
@@ -10733,6 +10888,11 @@ components:
           nullable: true
           readOnly: true
           description: URL de la foto de perfil; null si no tiene.
+        signature:
+          nullable: true
+          title: Firma
+          description: 'Firma del personal para las constancias: {path, width, height,
+            signed_at}.'
         is_active:
           type: boolean
           readOnly: true
@@ -11606,6 +11766,36 @@ components:
       - code
       - id
       - name
+    Rules:
+      type: object
+      description: Shape of GET /config/rules/ (documentation only).
+      properties:
+        min_notice_days:
+          type: integer
+          description: Días de anticipación para capacitaciones, asesorías y reservas.
+        cancel_min_hours:
+          type: integer
+          description: Hasta cuántas horas antes se cancela.
+        tablet_loan_hours:
+          type: integer
+          description: Duración por defecto del préstamo.
+        tablet_max_loan_hours:
+          type: integer
+          description: Duración máxima del préstamo.
+        tablet_max_days_ahead:
+          type: integer
+          description: Con cuántos días de anticipación se puede apartar una tablet.
+        tablet_pickup_minutes:
+          type: integer
+          description: Minutos tras la hora de inicio en que se libera una tablet
+            no recogida.
+      required:
+      - cancel_min_hours
+      - min_notice_days
+      - tablet_loan_hours
+      - tablet_max_days_ahead
+      - tablet_max_loan_hours
+      - tablet_pickup_minutes
     SelfArchive:
       type: object
       description: Shape of GET /api/v1/portal/self-archive/ (documentation only).
@@ -12804,6 +12994,9 @@ components:
         date:
           type: string
           format: date
+        total:
+          type: integer
+          description: Tablets en operación (prestables) en total.
         slots:
           type: array
           items:
@@ -12815,6 +13008,7 @@ components:
       - date
       - message
       - slots
+      - total
     TabletLoans:
       type: object
       properties:
@@ -12856,17 +13050,6 @@ components:
       properties:
         access:
           type: string
-        refresh:
-          type: string
-      required:
-      - access
-      - refresh
-    TokenRefresh:
-      type: object
-      properties:
-        access:
-          type: string
-          readOnly: true
         refresh:
           type: string
       required:

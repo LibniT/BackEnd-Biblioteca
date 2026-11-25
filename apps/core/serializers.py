@@ -51,6 +51,16 @@ class UserRoleSerializer(serializers.ModelSerializer):
         return user_role.assigned_by.email if user_role.assigned_by else None
 
 
+class PersonLookupSerializer(serializers.ModelSerializer):
+    """Just enough to pick someone: no roles, phone or document."""
+
+    full_name = serializers.CharField(source="get_full_name")
+
+    class Meta:
+        model = User
+        fields = ["id", "full_name", "email", "user_type"]
+
+
 class UserWithRolesSerializer(serializers.ModelSerializer):
     roles = serializers.SerializerMethodField(help_text="Códigos de los roles del usuario.")
     extra_permissions = serializers.SerializerMethodField(
@@ -181,6 +191,7 @@ class ProfileSerializer(serializers.ModelSerializer):
             "faculty",
             "position",
             "photo",
+            "signature",
             "is_active",
             "privacy_accepted_at",
             "privacy_version",
@@ -278,8 +289,23 @@ class MyProfileUpdateSerializer(ProfileUpdateSerializer):
         error_messages=image_error_messages("La foto"),
     )
 
+    signature = serializers.JSONField(
+        required=False,
+        allow_null=True,
+        help_text="Firma del personal para las constancias: {path, width, height, signed_at}; "
+        "null la quita.",
+    )
+
     class Meta(ProfileUpdateSerializer.Meta):
-        fields = [*ProfileUpdateSerializer.Meta.fields, "photo"]
+        fields = [*ProfileUpdateSerializer.Meta.fields, "photo", "signature"]
+
+    def validate_signature(self, value):
+        if value is None:
+            return None
+        signature = SignatureSerializer(data=value)
+        if not signature.is_valid():
+            raise serializers.ValidationError(SIGNATURE_MESSAGE)
+        return signature.validated_data
 
     def validate_photo(self, photo):
         return validate_image(photo, "La foto")
@@ -290,6 +316,43 @@ class MyProfileUpdateSerializer(ProfileUpdateSerializer):
         if old != user.photo.name:
             delete_replaced(user.photo.storage, old)
         return user
+
+
+# --- Signatures drawn on the screen (tablet receipts) ----------------------------------------
+
+SIGNATURE_MESSAGE = "La firma no es válida: vuelve a firmar."
+# The `d` of an SVG <path>: only M, L, numbers, spaces and dots (#310).
+SIGNATURE_PATH = re.compile(r"^[ML0-9 .]+$")
+
+
+class SignatureSerializer(serializers.Serializer):
+    """Electronic signature drawn on the screen (Ley 527 de 1999), not a digital one."""
+
+    path = serializers.CharField(
+        max_length=60000,
+        trim_whitespace=False,
+        help_text="El `d` de un <path> SVG: solo M, L, números, espacios y puntos.",
+    )
+    width = serializers.FloatField(min_value=1, help_text="Ancho del panel donde se firmó.")
+    height = serializers.FloatField(min_value=1, help_text="Alto del panel donde se firmó.")
+    signed_at = serializers.DateTimeField(
+        input_formats=["%Y-%m-%d %H:%M", "iso-8601"],
+        help_text="Cuándo se firmó: AAAA-MM-DD HH:MM.",
+    )
+
+    def validate_path(self, value: str) -> str:
+        if not SIGNATURE_PATH.match(value) or not value.lstrip().startswith("M"):
+            raise serializers.ValidationError(SIGNATURE_MESSAGE)
+        return value
+
+    def to_internal_value(self, data):
+        try:
+            signature = super().to_internal_value(data)
+        except serializers.ValidationError as exc:
+            # One message for the person: whatever failed, they sign again.
+            raise serializers.ValidationError(SIGNATURE_MESSAGE) from exc
+        # Stored as JSON: the moment as text, as it was signed.
+        return {**signature, "signed_at": signature["signed_at"].strftime("%Y-%m-%d %H:%M")}
 
 
 # --- The requester's data in the request forms ("Tus datos") --------------------------------

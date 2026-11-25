@@ -152,6 +152,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
     topic = serializers.CharField(source="topic.name", read_only=True)
     topic_id = serializers.IntegerField(read_only=True)
     facilitator = serializers.SerializerMethodField()
+    facilitator_id = serializers.UUIDField(read_only=True, allow_null=True)
     attended = serializers.BooleanField(read_only=True, allow_null=True)
     quality_rating = serializers.IntegerField(read_only=True, allow_null=True)
 
@@ -171,6 +172,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
             "scheduled_date",
             "start_time",
             "end_time",
+            "facilitator_id",
             "facilitator",
             "virtual_link",
             "education_level",
@@ -295,6 +297,7 @@ class AgendaAppointmentSerializer(serializers.ModelSerializer):
     topic = serializers.CharField(source="topic.name")
     date = serializers.DateField(source="scheduled_date")
     requester = serializers.CharField(source="service_request.requester.get_full_name")
+    facilitator_id = serializers.UUIDField(read_only=True, allow_null=True)
 
     class Meta:
         model = AdvisoryAppointment
@@ -310,6 +313,7 @@ class AgendaAppointmentSerializer(serializers.ModelSerializer):
             "virtual_link",
             "requester",
             "group_size",
+            "facilitator_id",
         ]
 
 

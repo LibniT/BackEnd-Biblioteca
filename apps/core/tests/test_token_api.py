@@ -63,4 +63,31 @@ def test_a_deactivated_account_cannot_use_nor_renew_its_tokens(admin):
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
     assert client.get(reverse("core:my-profile")).status_code == 401
     client.credentials()
-    assert client.post(REFRESH_URL, {"refresh": tokens["refresh"]}).status_code == 401
+    refreshed = client.post(REFRESH_URL, {"refresh": tokens["refresh"]})
+    assert refreshed.status_code == 401
+    assert refreshed.json()["detail"] == "Tu cuenta está desactivada. Comunícate con la biblioteca."
+
+
+def test_wrong_password_message_is_in_spanish(admin):
+    response = APIClient().post(TOKEN_URL, {"email": admin.email, "password": "otra-cosa"})
+
+    assert response.json()["detail"] == "El correo o la contraseña no son correctos."
+
+
+def test_a_deactivated_account_gets_403_only_with_the_right_password(admin):
+    admin.is_active = False
+    admin.save(update_fields=["is_active"])
+
+    right = APIClient().post(TOKEN_URL, {"email": admin.email, "password": PASSWORD})
+    wrong = APIClient().post(TOKEN_URL, {"email": admin.email, "password": "otra-cosa"})
+
+    assert right.status_code == 403
+    assert right.json()["detail"] == "Tu cuenta está desactivada. Comunícate con la biblioteca."
+    assert wrong.status_code == 401  # does not reveal that the account exists
+
+
+def test_an_expired_or_bad_refresh_token_answers_in_spanish():
+    response = APIClient().post(REFRESH_URL, {"refresh": "no-es-un-token"})
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Tu sesión expiró o no es válida. Inicia sesión de nuevo."

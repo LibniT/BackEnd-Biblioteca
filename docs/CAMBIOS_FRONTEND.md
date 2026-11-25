@@ -358,6 +358,41 @@ Se aplican a todos los correos. El logo no aplica, porque los correos son texto 
 
 ---
 
+## 11. Pedidos de la app móvil (sin publicar)
+
+Todo se agrega: ningún campo, ruta ni estado cambió de nombre.
+
+### Inicio de sesión 🟢
+
+- `POST token/` con la contraseña correcta y la cuenta desactivada: **403** con `detail` «Tu cuenta está desactivada. Comunícate con la biblioteca.». Una contraseña incorrecta sigue siendo 401, con `detail` «El correo o la contraseña no son correctos.».
+- `POST token/refresh/`: con un token vencido o inválido, 401 «Tu sesión expiró o no es válida. Inicia sesión de nuevo.»; si la cuenta fue desactivada, 401 con el mensaje de cuenta desactivada.
+
+### Buscar una persona sin el permiso de roles 🟢
+
+`GET users/lookup/?search=` (mínimo 3 caracteres; si no, 400) busca cuentas activas por nombres, apellidos, correo o identificación y devuelve solo `id`, `full_name`, `email` y `user_type`, paginado. Lo usan quienes gestionan reservas, asesorías o capacitaciones, y los facilitadores; el resto recibe 403. Sirve para reservar a nombre de alguien (`requester_email`) y para la asistencia a mano con cuenta (`user`).
+
+### Ids estables 🟢
+
+- `GET me/requests/{id}/` de una reserva: `details` trae `space_id`, `support_resources` y `additional_requirements`; de una asesoría, `facilitator_id`.
+- Bandeja de asesorías (`advisories/manage/appointments/`) y agenda (`advisories/agenda/`): `facilitator_id` (null si no hay facilitador). `facilitator` sigue con el nombre.
+
+### Firma del personal 🟢
+
+- `GET`/`PATCH me/`: `signature` con el mismo formato de la entrega, `{path, width, height, signed_at}`; `null` la quita. Una firma inválida responde 400 «La firma no es válida: vuelve a firmar.». Se envía en JSON, no en multipart.
+- `GET tablets/manage/loans/{id}/`: `delivery.responsible_signature` (quien entrega) y `return_record.responsible_signature` (quien recibe). Es una copia de la firma del perfil en el momento de registrar: si la persona cambia su firma después, las constancias anteriores no cambian. null si no tenía firma. `delivery.signature` sigue siendo la del usuario.
+- `receipt_code` cubre también esas firmas cuando existen.
+
+### Tablets y plazos 🟢
+
+- `GET tablets/availability/` trae `total`: las tablets en operación.
+- `GET config/rules/`, pública y de solo lectura: `min_notice_days`, `cancel_min_hours`, `tablet_loan_hours`, `tablet_max_loan_hours`, `tablet_max_days_ahead` y `tablet_pickup_minutes`.
+
+### Autoarchivo
+
+La página `autoarchivo` ya viene con los títulos `## Procedimiento`, `## Requisitos`, `## Formatos` y `## Metadatos`. La biblioteca solo cambia el texto `[PENDIENTE]` por las viñetas y la publica.
+
+---
+
 ## Valores que la administración puede cambiar
 
 No conviene dejar estos valores fijos en el código del frontend. Se leen en `GET config/parameters/`, una ruta de administración.
