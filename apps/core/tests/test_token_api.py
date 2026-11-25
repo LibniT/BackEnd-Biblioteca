@@ -69,7 +69,7 @@ def test_a_deactivated_account_cannot_use_nor_renew_its_tokens(admin):
 
 
 def test_wrong_password_message_is_in_spanish(admin):
-    response = APIClient().post(TOKEN_URL, {"email": admin.email, "password": "otra-cosa"})
+    response = APIClient().post(TOKEN_URL, {"email": admin.email, "password": PASSWORD[::-1]})
 
     assert response.json()["detail"] == "El correo o la contraseña no son correctos."
 
@@ -79,7 +79,7 @@ def test_a_deactivated_account_gets_403_only_with_the_right_password(admin):
     admin.save(update_fields=["is_active"])
 
     right = APIClient().post(TOKEN_URL, {"email": admin.email, "password": PASSWORD})
-    wrong = APIClient().post(TOKEN_URL, {"email": admin.email, "password": "otra-cosa"})
+    wrong = APIClient().post(TOKEN_URL, {"email": admin.email, "password": PASSWORD[::-1]})
 
     assert right.status_code == 403
     assert right.json()["detail"] == "Tu cuenta está desactivada. Comunícate con la biblioteca."
