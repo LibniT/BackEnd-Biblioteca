@@ -1,10 +1,30 @@
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework import exceptions
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import AccessToken
 
 from .models import User
 
+INVALID_CREDENTIALS_MESSAGE = "El correo o la contraseña no son correctos."
+INACTIVE_ACCOUNT_MESSAGE = "Tu cuenta está desactivada. Comunícate con la biblioteca."
+# simplejwt's Spanish catalog marks these as fuzzy, so they would come out in English.
+SESSION_EXPIRED_MESSAGE = "Tu sesión expiró o no es válida. Inicia sesión de nuevo."
+
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+    default_error_messages = {"no_active_account": INVALID_CREDENTIALS_MESSAGE}
+
+    def validate(self, attrs):
+        try:
+            return super().validate(attrs)
+        except exceptions.AuthenticationFailed:
+            # Only someone who knows the password learns that the account is deactivated:
+            # a wrong password stays a 401, so this does not reveal which accounts exist.
+            user = User.objects.filter(email=attrs.get(self.username_field)).first()
+            if user and not user.is_active and user.check_password(attrs.get("password")):
+                raise exceptions.PermissionDenied(INACTIVE_ACCOUNT_MESSAGE) from None
+            raise
+
     @classmethod
     def get_token(cls, user: User) -> AccessToken:
         token = super().get_token(user)
@@ -19,3 +39,13 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         token["permissions"] = sorted(user.get_role_permission_codes())
 
         return token
+
+
+class CustomTokenRefreshSerializer(TokenRefreshSerializer):
+    default_error_messages = {"no_active_account": INACTIVE_ACCOUNT_MESSAGE}
+
+    def validate(self, attrs):
+        try:
+            return super().validate(attrs)
+        except TokenError:
+            raise TokenError(SESSION_EXPIRED_MESSAGE) from None

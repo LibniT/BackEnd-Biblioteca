@@ -10,6 +10,7 @@ from .views import (
     GeneralParameterListView,
     HolidayDetailView,
     HolidayListView,
+    RulesView,
 )
 
 app_name = "system_config"
@@ -25,4 +26,5 @@ urlpatterns = [
     path("parameters/", GeneralParameterListView.as_view(), name="parameter-list"),
     path("parameters/<slug:code>/", GeneralParameterDetailView.as_view(), name="parameter-detail"),
     path("calendar/check/", CalendarCheckView.as_view(), name="calendar-check"),
+    path("rules/", RulesView.as_view(), name="rules"),
 ]

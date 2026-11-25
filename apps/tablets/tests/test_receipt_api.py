@@ -5,6 +5,7 @@ from django.urls import reverse
 
 from apps.core.models import Campus, RequestStatus
 from apps.tablets.models import TabletLoan
+from apps.tablets.services import receipt_code
 from apps.tablets.tests.conftest import LOAN_DAY, client_for, make_loan, make_tablet
 
 pytestmark = pytest.mark.django_db
@@ -141,3 +142,48 @@ class TestRequesterData:
             "3001234567",
             "Ciencias Básicas",
         )
+
+
+class TestStaffSignature:
+    PROFILE_URL = reverse("core:my-profile")
+
+    def test_saved_on_the_profile_and_removed_with_null(self, staff):
+        client = client_for(staff)
+
+        saved = client.patch(self.PROFILE_URL, {"signature": SIGNATURE}, format="json")
+        assert saved.status_code == 200, saved.json()
+        assert saved.json()["signature"] == {**SIGNATURE, "width": 320.0, "height": 160.0}
+        assert client.get(self.PROFILE_URL).json()["signature"]["path"] == SIGNATURE["path"]
+
+        removed = client.patch(self.PROFILE_URL, {"signature": None}, format="json")
+        assert removed.json()["signature"] is None
+
+    def test_an_invalid_one_is_rejected(self, staff):
+        response = client_for(staff).patch(
+            self.PROFILE_URL, {"signature": {**SIGNATURE, "path": "<script>"}}, format="json"
+        )
+        assert response.status_code == 400
+        assert response.json() == {"signature": ["La firma no es válida: vuelve a firmar."]}
+
+    def test_the_receipt_keeps_it_as_it_was_that_day(self, staff, student, tablet):
+        client_for(staff).patch(self.PROFILE_URL, {"signature": SIGNATURE}, format="json")
+        loan = make_loan(None, student)
+        deliver(staff, loan, signature=SIGNATURE)
+
+        body = give_back(staff, loan).json()
+        client_for(staff).patch(self.PROFILE_URL, {"signature": None}, format="json")
+        later = client_for(staff).get(reverse("tablets:manage-loan-detail", args=[loan.pk])).json()
+
+        stored = {**SIGNATURE, "width": 320.0, "height": 160.0}
+        assert later["delivery"]["responsible_signature"] == stored
+        assert later["return_record"]["responsible_signature"] == stored
+        assert later["receipt_code"] == body["receipt_code"]
+        # The code covers the staff signatures: without them it would be another one.
+        saved = TabletLoan.objects.select_related("delivery", "return_record").get(pk=loan.pk)
+        saved.delivery.responsible_signature = saved.return_record.responsible_signature = None
+        assert receipt_code(saved, saved.return_record) != body["receipt_code"]
+
+    def test_without_a_profile_signature_it_is_null(self, staff, student, tablet):
+        loan = make_loan(None, student)
+        body = deliver(staff, loan).json()
+        assert body["delivery"]["responsible_signature"] is None

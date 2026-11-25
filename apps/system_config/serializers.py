@@ -387,3 +387,20 @@ class HolidayQuerySerializer(serializers.Serializer):
                 {"to": ["La fecha final del rango no puede ser anterior a la inicial."]}
             )
         return attrs
+
+
+class RulesSerializer(serializers.Serializer):
+    """Shape of GET /config/rules/ (documentation only)."""
+
+    min_notice_days = serializers.IntegerField(
+        help_text="Días de anticipación para capacitaciones, asesorías y reservas."
+    )
+    cancel_min_hours = serializers.IntegerField(help_text="Hasta cuántas horas antes se cancela.")
+    tablet_loan_hours = serializers.IntegerField(help_text="Duración por defecto del préstamo.")
+    tablet_max_loan_hours = serializers.IntegerField(help_text="Duración máxima del préstamo.")
+    tablet_max_days_ahead = serializers.IntegerField(
+        help_text="Con cuántos días de anticipación se puede apartar una tablet."
+    )
+    tablet_pickup_minutes = serializers.IntegerField(
+        help_text="Minutos tras la hora de inicio en que se libera una tablet no recogida."
+    )

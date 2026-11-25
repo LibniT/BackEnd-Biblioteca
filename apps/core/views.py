@@ -8,7 +8,7 @@ from drf_spectacular.utils import (
     inline_serializer,
 )
 from rest_framework import serializers, status
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -26,7 +26,7 @@ from .models import (
     UserPermission,
     UserRole,
 )
-from .permissions import HasPermissionCode
+from .permissions import CanLookUpPeople, HasPermissionCode
 from .serializers import (
     ActivitySerializer,
     AssignRoleSerializer,
@@ -40,6 +40,7 @@ from .serializers import (
     MyRequestDetailSerializer,
     MyRequestQuerySerializer,
     PermissionSerializer,
+    PersonLookupSerializer,
     ProfileSerializer,
     ProfileUpdateSerializer,
     RegisterSerializer,
@@ -71,15 +72,16 @@ class AuthThrottleMixin:
 
 @extend_schema(
     summary="Iniciar sesión",
-    description="Devuelve el par de tokens. Credenciales inválidas: 401; más de 10 intentos "
-    "por minuto desde la misma IP: 429.",
+    description="Devuelve el par de tokens. Credenciales inválidas: 401; cuenta desactivada "
+    "(con la contraseña correcta): 403; más de 10 intentos por minuto desde la misma IP: 429.",
     request=inline_serializer(
         name="TokenObtainRequest",
         fields={"email": serializers.EmailField(), "password": serializers.CharField()},
     ),
     responses={
         200: TOKEN_PAIR,
-        401: OpenApiResponse(description="Credenciales inválidas."),
+        401: OpenApiResponse(description="El correo o la contraseña no son correctos."),
+        403: OpenApiResponse(description="Tu cuenta está desactivada."),
         429: THROTTLED_RESPONSE,
     },
     tags=["auth"],
@@ -240,6 +242,43 @@ class UserSearchView(ListAPIView):
                 | Q(last_name__icontains=term)
             )
         return queryset
+
+
+LOOKUP_MIN_LENGTH = 3
+
+
+@extend_schema(
+    summary="Buscar una persona para actuar a su nombre",
+    description=(
+        "Para reservar a nombre de otra persona o registrar a mano la asistencia de alguien "
+        "con cuenta. Busca cuentas activas por nombres, apellidos, correo o identificación "
+        f"(mínimo {LOOKUP_MIN_LENGTH} caracteres) y devuelve solo id, nombre, correo y tipo. "
+        "Lo puede usar quien gestiona reservas, asesorías o capacitaciones, y los "
+        "facilitadores."
+    ),
+    parameters=[OpenApiParameter("search", str, required=True, description="Texto a buscar.")],
+    tags=["rbac"],
+)
+class PersonLookupView(ListAPIView):
+    permission_classes = [CanLookUpPeople]
+    serializer_class = PersonLookupSerializer
+
+    def get_queryset(self):
+        term = self.request.query_params.get("search", "").strip()
+        if len(term) < LOOKUP_MIN_LENGTH:
+            raise ValidationError(
+                {"search": [f"Escribe al menos {LOOKUP_MIN_LENGTH} caracteres para buscar."]}
+            )
+        return (
+            User.objects.filter(is_active=True)
+            .filter(
+                Q(email__icontains=term)
+                | Q(institutional_id__icontains=term)
+                | Q(first_name__icontains=term)
+                | Q(last_name__icontains=term)
+            )
+            .order_by("last_name", "first_name", "pk")
+        )
 
 
 class UserDetailView(APIView):

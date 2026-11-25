@@ -208,6 +208,7 @@ def deliver_loan(
         accessories=accessories,
         observations=observations,
         signature=signature,
+        responsible_signature=actor.signature,
         responsible=actor,
     )
     reason = f"Tablet {tablet.internal_code} entregada."
@@ -248,6 +249,7 @@ def return_loan(
         observations=observations,
         is_late=late_minutes > 0,
         late_minutes=late_minutes,
+        responsible_signature=actor.signature,
         responsible=actor,
     )
     incidents = []
@@ -293,6 +295,11 @@ def receipt_code(loan: TabletLoan, returned: LoanReturn) -> str:
         "returned_at": returned.returned_at.isoformat(),
         "received_by": returned.responsible.email,
     }
+    # Only when there is one, so the code of a receipt without them stays as before 2.2.0.
+    if delivery and delivery.responsible_signature:
+        data["delivered_by_signature"] = delivery.responsible_signature
+    if returned.responsible_signature:
+        data["received_by_signature"] = returned.responsible_signature
     canonical = json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 

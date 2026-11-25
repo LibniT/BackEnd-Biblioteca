@@ -50,6 +50,8 @@ THIRD_PARTY_APPS = [
     "rest_framework",
     "drf_spectacular",
     "corsheaders",
+    # Only for its Spanish messages (it has no models).
+    "rest_framework_simplejwt",
 ]
 
 # One app per module of the system (see README > Estructura).
@@ -152,7 +154,7 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "API Biblioteca UPC",
     "DESCRIPTION": "Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).",
-    "VERSION": "2.1.0",
+    "VERSION": "2.2.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     # Several models have a `status` field with different choices; name each enum.
@@ -209,4 +211,5 @@ SIMPLE_JWT = {
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": False,
     "TOKEN_OBTAIN_SERIALIZER": "apps.core.serializers_token.CustomTokenObtainPairSerializer",
+    "TOKEN_REFRESH_SERIALIZER": "apps.core.serializers_token.CustomTokenRefreshSerializer",
 }

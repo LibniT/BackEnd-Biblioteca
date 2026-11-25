@@ -4,6 +4,24 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+## [2.2.0] - 2026-11-25
+
+### Agregado
+
+- `GET /users/lookup/?search=`: buscar una persona (solo id, nombre, correo y tipo) para reservar a su nombre o registrar su asistencia, sin el permiso de roles. Lo usan quienes gestionan reservas, asesorías o capacitaciones, y los facilitadores.
+- `space_id`, `support_resources` y `additional_requirements` en el detalle de una reserva de «Mis solicitudes»; `facilitator_id` en el detalle de una asesoría, la bandeja y la agenda.
+- Firma del personal: `signature` en `GET`/`PATCH /me/`. Al registrar la entrega y la devolución se copia en `responsible_signature`, que trae el detalle del préstamo, y entra en `receipt_code`.
+- `total` (tablets en operación) en `GET /tablets/availability/`.
+- `GET /config/rules/`: los plazos (anticipación, cancelación y préstamo de tablets), público y de solo lectura.
+
+### Cambiado
+
+- `POST /token/` con la cuenta desactivada y la contraseña correcta responde 403 «Tu cuenta está desactivada…» (antes 401). Los mensajes del inicio de sesión y de la renovación del token salen en español.
+
+### Al desplegar
+
+- `migrate` (core 0011 y tablets 0005, solo columnas que aceptan null).
+
 ## [2.1.0] - 2026-11-23
 
 ### Agregado

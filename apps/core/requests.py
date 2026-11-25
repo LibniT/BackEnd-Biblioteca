@@ -125,6 +125,7 @@ def service_details(service_request: ServiceRequest) -> dict:
             return {
                 "topic": appointment.topic.name,
                 "facilitator": facilitator.get_full_name() if facilitator else None,
+                "facilitator_id": appointment.facilitator_id,
                 "modality": appointment.get_modality_display(),
                 "desired_date": appointment.desired_date,
                 "desired_time": appointment.desired_time,
@@ -139,11 +140,14 @@ def service_details(service_request: ServiceRequest) -> dict:
             reservation = service_request.space_reservation
             return {
                 "space": reservation.space.name,
+                "space_id": reservation.space_id,
                 "date": reservation.date,
                 "start_time": reservation.start_time,
                 "end_time": reservation.end_time,
                 "purpose": reservation.purpose,
                 "estimated_attendees": reservation.estimated_attendees,
+                "support_resources": reservation.support_resources,
+                "additional_requirements": reservation.additional_requirements,
             }
         if service_request.request_type == RequestType.TABLET_LOAN:
             loan = service_request.tablet_loan

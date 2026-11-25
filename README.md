@@ -167,7 +167,7 @@ docker compose exec web python manage.py set_library_admin nombre.apellido@unice
 Producción usa `config/settings_production.py` (HTTPS, cookies seguras, HSTS y archivos estáticos con WhiteNoise) y la imagen de `Dockerfile.prod`, que corre con Gunicorn. El contenedor aplica las migraciones al arrancar (`docker/start-prod.sh`).
 
 ```bash
-docker build -f Dockerfile.prod -t backend-biblioteca:2.1.0 .
+docker build -f Dockerfile.prod -t backend-biblioteca:2.2.0 .
 ```
 
 **Variables en el servidor** (nunca en el repo; ver el final de `.env.example`):

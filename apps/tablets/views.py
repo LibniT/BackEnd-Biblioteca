@@ -130,7 +130,12 @@ class AvailabilityView(APIView):
         day = query.validated_data.get("date") or timezone.localdate()
         blocks = selectors.day_availability(day, query.validated_data.get("hours"))
         return Response(
-            {"date": day, "slots": blocks, "message": None if blocks else CLOSED_DAY_MESSAGE}
+            {
+                "date": day,
+                "total": selectors.operational_count(),
+                "slots": blocks,
+                "message": None if blocks else CLOSED_DAY_MESSAGE,
+            }
         )
 
 
