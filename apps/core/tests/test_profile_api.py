@@ -71,6 +71,7 @@ class TestCA1ReadProfile:
             "faculty": "",
             "position": "",
             "photo": None,
+            "signature": None,
             "is_active": True,
             "privacy_accepted_at": None,
             "privacy_version": "",

@@ -135,6 +135,12 @@ class LoanDelivery(TimeStampedModel):
         help_text="Firma electrónica en pantalla: {path, width, height, signed_at}. "
         "Vacía si firmó en papel.",
     )
+    responsible_signature = models.JSONField(
+        "firma de quien entrega",
+        null=True,
+        blank=True,
+        help_text="Copia de la firma del perfil de quien la registró, tal como estaba ese día.",
+    )
     responsible = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -164,6 +170,12 @@ class LoanReturn(TimeStampedModel):
     observations = models.TextField("observaciones", blank=True)
     is_late = models.BooleanField("devolución tardía", default=False)
     late_minutes = models.PositiveIntegerField("minutos de retraso", default=0)
+    responsible_signature = models.JSONField(
+        "firma de quien recibe",
+        null=True,
+        blank=True,
+        help_text="Copia de la firma del perfil de quien la registró, tal como estaba ese día.",
+    )
     responsible = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,

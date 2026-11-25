@@ -81,11 +81,15 @@ def overlapping_loans(start: datetime.datetime, end: datetime.datetime) -> Query
     return TabletLoan.objects.filter(in_range | delivered | still_out)
 
 
+def operational_count() -> int:
+    return Tablet.objects.filter(operational_status=OperationalStatus.OPERATIONAL).count()
+
+
 def free_count(start: datetime.datetime, end: datetime.datetime) -> int:
     """How many more loans fit in that range: operational tablets minus the most loans
     holding one at the same moment (reserved ones have no tablet until delivery,
     decision 8). Two loans one after the other inside the range need only one tablet."""
-    tablets = Tablet.objects.filter(operational_status=OperationalStatus.OPERATIONAL).count()
+    tablets = operational_count()
     events = []
     rows = overlapping_loans(start, end).values_list(
         "reserved_date", "start_time", "due_date", "due_time", "service_request__status"

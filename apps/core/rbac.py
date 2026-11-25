@@ -24,6 +24,14 @@ EXTRA_PERMISSIONS = (
     "portal.manage_home_photos",
     "system_config.manage_parameters",
 )
+# Who may look people up to act on their behalf (reserve for them, mark their attendance)
+# without seeing roles: those who manage reservations, advisories or trainings, and the
+# facilitators, who take attendance at their own sessions.
+PEOPLE_LOOKUP_PERMISSIONS = (
+    "spaces.manage_reservations",
+    "advisories.manage_advisories",
+    "trainings.manage_requests",
+)
 NO_ROLE_MESSAGE = "Los permisos adicionales solo se dan a quien tiene al menos un rol."
 
 ADMIN_ROLE_LOCKED = (

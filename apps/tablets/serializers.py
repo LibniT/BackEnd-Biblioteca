@@ -1,12 +1,10 @@
 """Serializers of the tablets module (RF-21 to RF-24)."""
 
-import re
-
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
 from apps.core.models import Campus, EducationLevel, RequestStatus
-from apps.core.serializers import REQUESTER_FIELDS, RequesterDataSerializer
+from apps.core.serializers import REQUESTER_FIELDS, RequesterDataSerializer, SignatureSerializer
 
 from .models import (
     DeviceCondition,
@@ -22,9 +20,6 @@ DAMAGE_REQUIRED_MESSAGE = "Describe el daño de la tablet."
 OTHER_CONDITION_MESSAGE = (
     "Con el estado «Otro», describe el estado del equipo en las observaciones."
 )
-SIGNATURE_MESSAGE = "La firma no es válida: vuelve a firmar."
-# The `d` of an SVG <path>: only M, L, numbers, spaces and dots (#310).
-SIGNATURE_PATH = re.compile(r"^[ML0-9 .]+$")
 
 
 # --- Inventory (HU-21) -------------------------------------------------------------------
@@ -102,6 +97,7 @@ class TabletAvailabilityResponseSerializer(serializers.Serializer):
     """Shape of GET /tablets/availability/ (documentation only)."""
 
     date = serializers.DateField()
+    total = serializers.IntegerField(help_text="Tablets en operación (prestables) en total.")
     slots = TabletAvailabilityBlockSerializer(many=True)
     message = serializers.CharField(allow_null=True)
 
@@ -277,6 +273,7 @@ class StaffLoanSerializer(LoanSerializer):
         return {field: getattr(record, field) for field in fields} | {
             "responsible": record.responsible.get_full_name(),
             "responsible_position": record.responsible.position,
+            "responsible_signature": record.responsible_signature,
         }
 
     def get_delivery(self, loan) -> dict | None:
@@ -346,34 +343,6 @@ class ConditionSerializer(serializers.Serializer):
     observations = serializers.CharField(required=False, allow_blank=True)
 
 
-class SignatureSerializer(serializers.Serializer):
-    """Electronic signature drawn on the screen (Ley 527 de 1999), not a digital one."""
-
-    path = serializers.CharField(
-        max_length=60000,
-        trim_whitespace=False,
-        help_text="El `d` de un <path> SVG: solo M, L, números, espacios y puntos.",
-    )
-    width = serializers.FloatField(min_value=1, help_text="Ancho del panel donde se firmó.")
-    height = serializers.FloatField(min_value=1, help_text="Alto del panel donde se firmó.")
-    signed_at = serializers.DateTimeField(
-        input_formats=["%Y-%m-%d %H:%M", "iso-8601"],
-        help_text="Cuándo se firmó: AAAA-MM-DD HH:MM.",
-    )
-
-    def validate_path(self, value: str) -> str:
-        if not SIGNATURE_PATH.match(value) or not value.lstrip().startswith("M"):
-            raise serializers.ValidationError(SIGNATURE_MESSAGE)
-        return value
-
-    def to_internal_value(self, data):
-        try:
-            return super().to_internal_value(data)
-        except serializers.ValidationError as exc:
-            # One message for the person: whatever failed, they sign again.
-            raise serializers.ValidationError(SIGNATURE_MESSAGE) from exc
-
-
 class DeliverSerializer(ConditionSerializer):
     tablet = serializers.SlugRelatedField(
         slug_field="internal_code",
@@ -400,13 +369,6 @@ class DeliverSerializer(ConditionSerializer):
             and not attrs.get("observations", "").strip()
         ):
             raise serializers.ValidationError({"observations": [OTHER_CONDITION_MESSAGE]})
-        signature = attrs.get("signature")
-        if signature:
-            # Stored as JSON: the moment as text, as it was signed.
-            attrs["signature"] = {
-                **signature,
-                "signed_at": signature["signed_at"].strftime("%Y-%m-%d %H:%M"),
-            }
         return attrs
 
 

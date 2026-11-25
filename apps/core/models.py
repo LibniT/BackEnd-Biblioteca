@@ -171,6 +171,12 @@ class User(AbstractBaseUser, ActiveModel):
         "cargo", max_length=100, blank=True, help_text="Cargo del personal (constancia)."
     )
     photo = models.ImageField("foto de perfil", upload_to="avatars/", blank=True)
+    signature = models.JSONField(
+        "firma",
+        null=True,
+        blank=True,
+        help_text="Firma del personal para las constancias: {path, width, height, signed_at}.",
+    )
     # Proof of the authorization to process personal data (Ley 1581 de 2012).
     privacy_accepted_at = models.DateTimeField("aceptó la política de datos", null=True, blank=True)
     privacy_version = models.CharField(
