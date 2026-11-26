@@ -404,3 +404,8 @@ class RulesSerializer(serializers.Serializer):
     tablet_pickup_minutes = serializers.IntegerField(
         help_text="Minutos tras la hora de inicio en que se libera una tablet no recogida."
     )
+    advisory_duration_minutes = serializers.IntegerField(help_text="Duración de una asesoría.")
+    advisory_max_group = serializers.IntegerField(help_text="Máximo de personas por asesoría.")
+    attendance_qr_hours = serializers.IntegerField(
+        help_text="Horas de vigencia del QR de asistencia desde el inicio de la sesión."
+    )
