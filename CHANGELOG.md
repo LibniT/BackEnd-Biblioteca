@@ -4,6 +4,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+## [2.3.0] - 2026-11-25
+
+### Agregado
+
+- `GET /config/rules/` trae también `advisory_duration_minutes`, `advisory_max_group` y `attendance_qr_hours`.
+- Variable `KOHA_OPAC_CHECK` (por defecto `true`). Con `false` no se comprueba desde el servidor si el OPAC responde y basta con que `KOHA_OPAC_URL` esté configurada: desde Render (fuera del país) la comprobación falla aunque el catálogo funcione.
+
+### Al desplegar
+
+- En Render: `KOHA_OPAC_CHECK=false`.
+
 ## [2.2.0] - 2026-11-25
 
 ### Agregado

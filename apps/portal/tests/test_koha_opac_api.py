@@ -122,3 +122,21 @@ def test_staff_login_link_when_configured(api_client, settings, mock_urlopen):
     body = api_client.get(ENDPOINT).json()
 
     assert body["staff_url"] == "https://koha-staff.unicesar.edu.co/"
+
+
+def test_without_the_check_a_configured_url_is_available(api_client, settings, mock_urlopen):
+    settings.KOHA_OPAC_URL, settings.KOHA_OPAC_CHECK = OPAC, False
+
+    body = api_client.get(ENDPOINT).json()
+
+    assert (body["url"], body["available"], body["message"]) == (OPAC, True, None)
+    mock_urlopen.assert_not_called()
+
+
+@pytest.mark.parametrize("url", ["", "koha.unicesar.edu.co"])
+def test_without_the_check_an_empty_or_invalid_url_is_not_available(api_client, settings, url):
+    settings.KOHA_OPAC_URL, settings.KOHA_OPAC_CHECK = url, False
+
+    body = api_client.get(ENDPOINT).json()
+
+    assert (body["available"], body["message"]) == (False, KOHA_OPAC_UNAVAILABLE_MESSAGE)

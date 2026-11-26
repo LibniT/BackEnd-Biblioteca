@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: API Biblioteca UPC
-  version: 2.2.0
+  version: 2.3.0
   description: Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).
 paths:
   /api/v1/advisories/agenda/:
@@ -1372,8 +1372,9 @@ paths:
     get:
       operationId: config_rules
       description: 'Los plazos vigentes, para mostrarlos en los formularios: días
-        de anticipación, horas antes para cancelar y las horas y días de los préstamos
-        de tablet. Público y de solo lectura; se cambian en `config/parameters/`.'
+        de anticipación, horas antes para cancelar, las horas y días de los préstamos
+        de tablet, la duración y el cupo de una asesoría y la vigencia del QR de asistencia.
+        Público y de solo lectura; se cambian en `config/parameters/`.'
       summary: Plazos de las solicitudes
       tags:
       - config
@@ -2238,10 +2239,11 @@ paths:
     get:
       operationId: portal_koha_opac_status
       description: Devuelve la URL del catálogo público (OPAC) de Koha y verifica
-        en ese momento si responde. Si `available` es true, el frontend redirige a
-        `url` (se recomienda abrirla en una pestaña nueva para no perder la navegación
-        del portal). Si es false, `message` trae el aviso de indisponibilidad temporal.
-        Siempre responde 200.
+        en ese momento si responde (con `KOHA_OPAC_CHECK=false` no se verifica y basta
+        la URL). Si `available` es true, el frontend redirige a `url` (se recomienda
+        abrirla en una pestaña nueva para no perder la navegación del portal). Si
+        es false, `message` trae el aviso de indisponibilidad temporal. Siempre responde
+        200.
       summary: Acceso al catálogo OPAC de Koha
       tags:
       - portal
@@ -11789,7 +11791,20 @@ components:
           type: integer
           description: Minutos tras la hora de inicio en que se libera una tablet
             no recogida.
+        advisory_duration_minutes:
+          type: integer
+          description: Duración de una asesoría.
+        advisory_max_group:
+          type: integer
+          description: Máximo de personas por asesoría.
+        attendance_qr_hours:
+          type: integer
+          description: Horas de vigencia del QR de asistencia desde el inicio de la
+            sesión.
       required:
+      - advisory_duration_minutes
+      - advisory_max_group
+      - attendance_qr_hours
       - cancel_min_hours
       - min_notice_days
       - tablet_loan_hours

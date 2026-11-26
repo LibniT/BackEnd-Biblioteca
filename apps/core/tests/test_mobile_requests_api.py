@@ -108,13 +108,24 @@ def test_availability_says_how_many_tablets_there_are(ana):
 
 
 def test_the_rules_are_public_and_follow_the_parameters(api_client):
-    GeneralParameter.objects.filter(code="cancel-min-hours").update(value="48")
+    for code, value in [
+        ("cancel-min-hours", "48"),
+        ("advisory-duration-minutes", "45"),
+        ("advisory-max-group", "8"),
+        ("attendance-qr-hours", "6"),
+    ]:
+        assert GeneralParameter.objects.filter(code=code).update(value=value) == 1, code
 
     response = api_client.get(reverse("system_config:rules"))
 
     assert response.status_code == 200
     body = response.json()
     assert body["cancel_min_hours"] == 48
+    assert (
+        body["advisory_duration_minutes"],
+        body["advisory_max_group"],
+        body["attendance_qr_hours"],
+    ) == (45, 8, 6)
     assert set(body) == {
         "min_notice_days",
         "cancel_min_hours",
@@ -122,4 +133,7 @@ def test_the_rules_are_public_and_follow_the_parameters(api_client):
         "tablet_max_loan_hours",
         "tablet_max_days_ahead",
         "tablet_pickup_minutes",
+        "advisory_duration_minutes",
+        "advisory_max_group",
+        "attendance_qr_hours",
     }

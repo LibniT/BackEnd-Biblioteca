@@ -20,6 +20,7 @@ env = environ.Env(
     DB_CONN_MAX_AGE=(int, 60),
     KOHA_OPAC_URL=(str, ""),
     KOHA_STAFF_URL=(str, ""),
+    KOHA_OPAC_CHECK=(bool, True),
     EMAIL_BACKEND=(str, "django.core.mail.backends.console.EmailBackend"),
     EMAIL_HOST=(str, "localhost"),
     EMAIL_PORT=(int, 587),
@@ -154,7 +155,7 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "API Biblioteca UPC",
     "DESCRIPTION": "Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).",
-    "VERSION": "2.2.0",
+    "VERSION": "2.3.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     # Several models have a `status` field with different choices; name each enum.
@@ -178,6 +179,9 @@ CORS_ALLOW_CREDENTIALS = True
 # catalog as unavailable instead of failing (HU-02).
 
 KOHA_OPAC_URL = env("KOHA_OPAC_URL")
+# False: do not check from the server whether the OPAC answers (the university may block
+# or delay foreign servers such as Render's); a configured URL counts as available.
+KOHA_OPAC_CHECK = env("KOHA_OPAC_CHECK")
 # Staff interface of Koha (answer 1.5: the library staff log in there). Empty = not shown.
 KOHA_STAFF_URL = env("KOHA_STAFF_URL")
 

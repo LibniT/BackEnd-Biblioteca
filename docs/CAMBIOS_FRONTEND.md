@@ -385,7 +385,7 @@ Todo se agrega: ningún campo, ruta ni estado cambió de nombre.
 ### Tablets y plazos 🟢
 
 - `GET tablets/availability/` trae `total`: las tablets en operación.
-- `GET config/rules/`, pública y de solo lectura: `min_notice_days`, `cancel_min_hours`, `tablet_loan_hours`, `tablet_max_loan_hours`, `tablet_max_days_ahead` y `tablet_pickup_minutes`.
+- `GET config/rules/`, pública y de solo lectura: `min_notice_days`, `cancel_min_hours`, `tablet_loan_hours`, `tablet_max_loan_hours`, `tablet_max_days_ahead`, `tablet_pickup_minutes`, `advisory_duration_minutes`, `advisory_max_group` y `attendance_qr_hours` (los tres últimos desde 2.3.0).
 
 ### Autoarchivo
 

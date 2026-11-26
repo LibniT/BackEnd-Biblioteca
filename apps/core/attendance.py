@@ -39,6 +39,10 @@ NOT_OPEN_MESSAGE = "La asistencia de esta sesión no está abierta."
 NOT_STARTED_MESSAGE = "La sesión aún no ha empezado."
 
 
+def qr_hours() -> int:
+    return max(int_parameter(HOURS_PARAMETER, DEFAULT_HOURS), 1)
+
+
 def window(service_request: ServiceRequest) -> tuple[datetime.datetime, datetime.datetime]:
     """From the start of the session until `attendance-qr-hours` later."""
     if service_request.request_type == RequestType.ADVISORY:
@@ -48,8 +52,7 @@ def window(service_request: ServiceRequest) -> tuple[datetime.datetime, datetime
         training = service_request.training
         day, time = training.desired_date, training.desired_time
     start = timezone.make_aware(datetime.datetime.combine(day, time))
-    hours = max(int_parameter(HOURS_PARAMETER, DEFAULT_HOURS), 1)
-    return start, start + datetime.timedelta(hours=hours)
+    return start, start + datetime.timedelta(hours=qr_hours())
 
 
 def session(pk: int) -> ServiceRequest:
