@@ -349,14 +349,18 @@ class RulesView(APIView):
         summary="Plazos de las solicitudes",
         description=(
             "Los plazos vigentes, para mostrarlos en los formularios: días de anticipación, "
-            "horas antes para cancelar y las horas y días de los préstamos de tablet. Público y "
+            "horas antes para cancelar, las horas y días de los préstamos de tablet, la "
+            "duración y el cupo de una asesoría y la vigencia del QR de asistencia. Público y "
             "de solo lectura; se cambian en `config/parameters/`."
         ),
         responses=RulesSerializer,
         tags=TAGS,
     )
     def get(self, request):
-        from apps.tablets import selectors as tablets  # tablets depends on this app
+        # Those apps depend on this one: imported here to avoid a cycle.
+        from apps.advisories import services as advisories
+        from apps.core import attendance
+        from apps.tablets import selectors as tablets
 
         return Response(
             {
@@ -366,5 +370,8 @@ class RulesView(APIView):
                 "tablet_max_loan_hours": tablets.max_loan_hours(),
                 "tablet_max_days_ahead": tablets.max_days_ahead(),
                 "tablet_pickup_minutes": tablets.pickup_minutes(),
+                "advisory_duration_minutes": advisories.duration_minutes(),
+                "advisory_max_group": advisories.max_group_size(),
+                "attendance_qr_hours": attendance.qr_hours(),
             }
         )

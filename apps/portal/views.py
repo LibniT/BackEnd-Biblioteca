@@ -133,8 +133,9 @@ class KohaOpacView(APIView):
         summary="Acceso al catálogo OPAC de Koha",
         description=(
             "Devuelve la URL del catálogo público (OPAC) de Koha y verifica en ese momento "
-            "si responde. Si `available` es true, el frontend redirige a `url` (se recomienda "
-            "abrirla en una pestaña nueva para no perder la navegación del portal). Si es false, "
+            "si responde (con `KOHA_OPAC_CHECK=false` no se verifica y basta la URL). Si "
+            "`available` es true, el frontend redirige a `url` (se recomienda abrirla en una "
+            "pestaña nueva para no perder la navegación del portal). Si es false, "
             "`message` trae el aviso de indisponibilidad temporal. Siempre responde 200."
         ),
         tags=["portal"],
@@ -142,7 +143,10 @@ class KohaOpacView(APIView):
     )
     def get(self, request):
         url = settings.KOHA_OPAC_URL or None
-        available = services.is_url_available(url)
+        if settings.KOHA_OPAC_CHECK:
+            available = services.is_url_available(url)
+        else:
+            available = services.is_web_url(url)
         return Response(
             {
                 "url": url,
