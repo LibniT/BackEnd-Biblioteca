@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+## [2.4.0] - 2026-12-01
+
 ### Agregado
 
 - `GET /api/v1/statistics/powerbi/?from=&to=`: ZIP con los 12 CSV del contrato de análisis de datos (esquema 1.1.0, en `docs/powerbi/`; su `validar_exportacion.py` da CUMPLE) para el tablero de Power BI. Van completos `Hecho_Solicitudes`, las cuatro tablas de hechos por servicio (tablets, espacios, asesorías y capacitaciones), los catálogos y el `Manifiesto`. `Motivo_Categoria` sale de la categoría del rechazo o la cancelación (plan en `docs/plan_exportacion_powerbi.md`). El contrato no da catálogo para el estado de la tablet ni el tipo de espacio: se exportan `BUENO`/`NOVEDADES`/`DANADA` y `SALA_ESTUDIO`/`SALA_REUNIONES`/`SALA_MULTIMEDIA`/`CUBICULO`/`LABORATORIO`. Solo administrador; cada descarga queda en «Exportaciones a Power BI» del admin.

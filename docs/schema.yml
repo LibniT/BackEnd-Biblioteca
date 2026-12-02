@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: API Biblioteca UPC
-  version: 2.3.0
+  version: 2.4.0
   description: Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).
 paths:
   /api/v1/advisories/agenda/:
