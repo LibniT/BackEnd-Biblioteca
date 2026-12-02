@@ -2,7 +2,7 @@
 
 > Fuente: «Especificación para Backend: exportación BiblioUPC → Power BI», `validar_exportacion.py`
 > y `BiblioUPC_Ejemplo_Exportacion.zip`, que envió el equipo de análisis de datos el 2026-12-01.
-> Estado: **fases 1 y 3 implementadas** (sin publicar, 2.4.0). Las demás fases esperan el contrato y las respuestas de la sección 3.
+> Estado: **fases 1 y 3 implementadas, y el calendario de la fase 4** (sin publicar, 2.4.0). Las demás fases esperan el contrato y las respuestas de la sección 3.
 
 ## Índice
 
@@ -320,7 +320,7 @@ Render corren solas al hacer merge a `main`.
 | `ServiceRequestHistory.reason_category` | core | `CharField(30, choices=ReasonCategory, blank=True)` | Columna nueva con default `""`. |
 | `Program` | statistics | `code` (P01…, único), `name`, `level`, `faculty`, `report_category`, `note`, `include_in_ranking` | Tabla nueva + datos sembrados desde la hoja `Programas`. |
 | `ProgramAlias` | statistics | `alias` (normalizado, único), `program` FK | Tabla nueva + datos desde `Alias_Programas`. |
-| `AcademicEvent` | system_config | `kind` (`EXAMS`/`RECESS`), `start_date`, `end_date`, `description` | Tabla nueva, vacía: la llena el administrador. |
+| `AcademicEvent` | statistics | `kind` (`EXAMS`/`RECESS`), `start_date`, `end_date`, `description` | Tabla nueva, vacía: la llena el administrador. |
 | `PowerBIExport` | statistics | `user` FK, `created_at`, `date_from`, `date_to`, `rows` (JSON por tabla) | Tabla nueva. |
 | `AcademicPeriod.name` | system_config | Validar el formato `AAAA-N` (P8) | Solo validación, sin cambio de esquema. |
 
@@ -444,8 +444,8 @@ Decisiones tomadas mientras análisis de datos responde (se cambian en una líne
 
 ### Fase 4: calendario, datos reales y aceptación (2 días)
 
-- [ ] Modelo `AcademicEvent` + admin + `Dim_CalendarioAcademico`.
-- [ ] Validación del nombre de `AcademicPeriod` (P8).
+- [x] Modelo `AcademicEvent` + admin + `Dim_CalendarioAcademico`. Quedó en la app `statistics` (no en `system_config`), ligado a `AcademicPeriod`, para no tocar otros módulos. El admin no deja fechas fuera del periodo.
+- [ ] Validación del nombre de `AcademicPeriod` (P8). Pendiente: toca `system_config`.
 - [ ] En producción: `backfill_usage --refresh` si no se corrió con 2.1.0, cargar los periodos y eventos de 2025-2 y 2026-1/2, y revisar los programas sin alias.
 - [ ] Generar el ZIP con datos reales, correr el validador hasta ver `CUMPLE` y entregarlo a análisis de datos para probarlo en Power BI.
 - [ ] Paso 3 de 9.3 (motivo obligatorio), cuando web y móvil estén en producción.

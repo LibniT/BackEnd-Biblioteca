@@ -9,18 +9,28 @@ import zipfile
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import connection
+from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.advisories.models import AdvisoryAppointment, AdvisoryTopic
-from apps.core.models import Modality, RequestStatus, RequestType, ServiceRequest, UserType
+from apps.core.models import (
+    Modality,
+    RequestStatus,
+    RequestType,
+    ServiceRequest,
+    User,
+    UserType,
+)
 from apps.spaces.models import Space, SpaceKind, SpaceReservation
 from apps.statistics import powerbi
 from apps.statistics.admin import unmatched_programs
 from apps.statistics.models import (
     NOT_INFORMED,
+    AcademicEvent,
+    AcademicEventKind,
     PowerBIExport,
     Program,
     ProgramAlias,
@@ -751,3 +761,120 @@ class TestFactsFollowTheRange:
         assert powerbi._spaces(made, {}) == []
         assert powerbi._advisories(made, {}, b"k") == []
         assert powerbi._trainings(made, {}) == []
+
+
+class TestCalendar:
+    @pytest.fixture
+    def period(self):
+        return AcademicPeriod.objects.create(
+            name="2026-2",
+            start_date=datetime.date(2026, 7, 27),
+            end_date=datetime.date(2026, 12, 4),
+        )
+
+    def test_periods_exams_and_recesses_by_start_date(self, admin_client, period):
+        AcademicPeriod.objects.create(
+            name="2026-1",
+            start_date=datetime.date(2026, 2, 2),
+            end_date=datetime.date(2026, 6, 12),
+        )
+        AcademicEvent.objects.create(
+            period=period,
+            kind=AcademicEventKind.EXAMS,
+            start_date=datetime.date(2026, 11, 23),
+            end_date=datetime.date(2026, 12, 4),
+        )
+        AcademicEvent.objects.create(
+            period=period,
+            kind=AcademicEventKind.RECESS,
+            start_date=datetime.date(2026, 10, 5),
+            end_date=datetime.date(2026, 10, 9),
+            description="Semana de receso",
+        )
+        calendar = rows(export(admin_client), "Dim_CalendarioAcademico")
+
+        assert [tuple(row.values()) for row in calendar] == [
+            ("2026-1", "2026-02-02", "2026-06-12", "PERIODO"),
+            ("2026-2", "2026-07-27", "2026-12-04", "PERIODO"),
+            ("2026-2", "2026-10-05", "2026-10-09", "RECESO"),
+            ("2026-2", "2026-11-23", "2026-12-04", "EXAMENES"),
+        ]
+
+    def test_a_period_goes_before_an_event_of_its_first_day(self, admin_client, period):
+        AcademicEvent.objects.create(
+            period=period,
+            kind=AcademicEventKind.RECESS,
+            start_date=period.start_date,
+            end_date=period.start_date,
+        )
+        calendar = rows(export(admin_client), "Dim_CalendarioAcademico")
+        assert [row["Tipo"] for row in calendar] == ["PERIODO", "RECESO"]
+
+    @pytest.mark.parametrize(
+        ("start", "end", "field"),
+        [
+            (datetime.date(2026, 7, 20), datetime.date(2026, 7, 30), "__all__"),
+            (datetime.date(2026, 12, 1), datetime.date(2026, 12, 10), "__all__"),
+            (datetime.date(2026, 10, 9), datetime.date(2026, 10, 5), "end_date"),
+        ],
+    )
+    def test_dates_outside_the_period_or_reversed_are_rejected(self, period, start, end, field):
+        event = AcademicEvent(
+            period=period, kind=AcademicEventKind.EXAMS, start_date=start, end_date=end
+        )
+        with pytest.raises(ValidationError) as error:
+            event.full_clean()
+        assert field in error.value.message_dict
+
+    def test_deleting_a_period_in_the_config_api_takes_its_events(self, admin_client, period):
+        # The config API deletes periods: the events must not turn that into a 500.
+        AcademicEvent.objects.create(
+            period=period,
+            kind=AcademicEventKind.EXAMS,
+            start_date=datetime.date(2026, 11, 23),
+            end_date=datetime.date(2026, 12, 4),
+        )
+        url = reverse("system_config:period-detail", args=[period.pk])
+        response = admin_client.delete(url)
+
+        assert response.status_code == 204
+        assert not AcademicEvent.objects.exists()
+
+    def test_the_admin_lists_and_adds_events(self, period):
+        superuser = User.objects.create_superuser(
+            email="su@unicesar.edu.co",
+            password="clave-segura-123",
+            institutional_id="su",
+            first_name="Ana",
+            last_name="Ruiz",
+            user_type=UserType.ADMINISTRATIVE,
+        )
+        client = Client()
+        client.force_login(superuser)
+        add_url = reverse("admin:statistics_academicevent_add")
+        response = client.post(
+            add_url,
+            {
+                "period": period.pk,
+                "kind": AcademicEventKind.EXAMS,
+                "start_date": "2026-11-23",
+                "end_date": "2026-12-04",
+                "description": "Finales",
+            },
+        )
+
+        assert response.status_code == 302
+        assert AcademicEvent.objects.get().description == "Finales"
+        listing = client.get(reverse("admin:statistics_academicevent_changelist"))
+        assert listing.status_code == 200
+        outside = client.post(
+            add_url,
+            {
+                "period": period.pk,
+                "kind": AcademicEventKind.RECESS,
+                "start_date": "2027-01-04",
+                "end_date": "2027-01-08",
+            },
+        )
+        assert outside.status_code == 200  # the form again, with the error
+        assert AcademicEvent.objects.count() == 1

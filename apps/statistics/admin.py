@@ -1,7 +1,14 @@
 from django.contrib import admin
 from django.db.models import Count
 
-from .models import PowerBIExport, Program, ProgramAlias, StatisticalRecord, normalize_program
+from .models import (
+    AcademicEvent,
+    PowerBIExport,
+    Program,
+    ProgramAlias,
+    StatisticalRecord,
+    normalize_program,
+)
 
 
 @admin.register(StatisticalRecord)
@@ -65,3 +72,9 @@ class PowerBIExportAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         # Audit trail: nobody erases it from the admin.
         return False
+
+
+@admin.register(AcademicEvent)
+class AcademicEventAdmin(admin.ModelAdmin):
+    list_display = ["period", "kind", "start_date", "end_date", "description"]
+    list_filter = ["kind", "period"]

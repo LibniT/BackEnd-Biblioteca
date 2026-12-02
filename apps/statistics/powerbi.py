@@ -28,7 +28,14 @@ from apps.tablets.models import DeviceCondition, LoanIncident, TabletLoan
 from apps.trainings.models import TrainingRequest
 
 from .exports import FORMULA_STARTS
-from .models import NOT_INFORMED, Program, ProgramAlias, normalize_program
+from .models import (
+    NOT_INFORMED,
+    AcademicEvent,
+    AcademicEventKind,
+    Program,
+    ProgramAlias,
+    normalize_program,
+)
 
 SCHEMA_VERSION = "1.0.0"
 TIME_ZONE = "America/Bogota"
@@ -75,6 +82,7 @@ SPACE_KIND = {
     SpaceKind.CUBICLE: "CUBICULO",
     SpaceKind.LABORATORY: "LABORATORIO",
 }
+CALENDAR_KIND = {AcademicEventKind.EXAMS: "EXAMENES", AcademicEventKind.RECESS: "RECESO"}
 MAX_LOAN_HOURS = 3  # the column is Cumple_Max_3h: another limit is another column (P1)
 
 # Header of every file, in the contract's order (sheet Columnas). Copied from the data team's
@@ -206,10 +214,7 @@ def build(date_from: datetime.date, date_to: datetime.date) -> Export:
         "Dim_Sede": DIM_SEDE,
         "Dim_TipoUsuario": DIM_TIPO_USUARIO,
         "Dim_Estado": DIM_ESTADO,
-        "Dim_CalendarioAcademico": [
-            (period.name, period.start_date, period.end_date, "PERIODO")
-            for period in AcademicPeriod.objects.order_by("start_date")
-        ],
+        "Dim_CalendarioAcademico": _calendar(),
     }
     files = {name: _csv(COLUMNS[name], rows) for name, rows in tables.items()}
     generated = timezone.localtime().replace(microsecond=0, tzinfo=None)
@@ -475,6 +480,20 @@ def _trainings(made: dict, common: dict[int, _Request]) -> list[tuple]:
             )
         )
     return rows
+
+
+def _calendar() -> list[tuple]:
+    """Every period (PERIODO) and its exams and recesses, by start date."""
+    rows = [
+        (period.name, period.start_date, period.end_date, "PERIODO")
+        for period in AcademicPeriod.objects.all()
+    ]
+    rows += [
+        (event.period.name, event.start_date, event.end_date, CALENDAR_KIND[event.kind])
+        for event in AcademicEvent.objects.select_related("period")
+    ]
+    # A period goes before the events that start on its first day.
+    return sorted(rows, key=lambda row: (row[1], row[3] != "PERIODO", row[2]))
 
 
 def _csv(header: list[str], rows) -> bytes:

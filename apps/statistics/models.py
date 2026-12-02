@@ -1,8 +1,10 @@
 import unicodedata
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
+from apps.core.db import date_range_constraint
 from apps.core.models import Modality, RequestStatus, RequestType, TimeStampedModel, UserType
 
 NOT_INFORMED = "No informado"
@@ -168,3 +170,53 @@ class PowerBIExport(TimeStampedModel):
 
     def __str__(self):
         return f"{self.date_from} a {self.date_to} · {self.created_at:%Y-%m-%d %H:%M}"
+
+
+class AcademicEventKind(models.TextChoices):
+    EXAMS = "EXAMS", "Semana de exámenes"
+    RECESS = "RECESS", "Receso"
+
+
+class AcademicEvent(TimeStampedModel):
+    """Exams or recess inside an academic period (Dim_CalendarioAcademico of Power BI).
+
+    The data team reads the peaks of use against these dates.
+    """
+
+    period = models.ForeignKey(
+        "system_config.AcademicPeriod",
+        # Deleting a period (config API) takes its events: PROTECT would answer 500 there.
+        on_delete=models.CASCADE,
+        related_name="calendar_events",
+        verbose_name="periodo académico",
+    )
+    kind = models.CharField("tipo", max_length=10, choices=AcademicEventKind.choices)
+    start_date = models.DateField("fecha de inicio")
+    end_date = models.DateField("fecha de fin")
+    description = models.CharField("descripción", max_length=150, blank=True)
+
+    class Meta:
+        verbose_name = "evento del calendario académico"
+        verbose_name_plural = "eventos del calendario académico"
+        ordering = ["start_date"]
+        constraints = [date_range_constraint("academic_event_valid_dates")]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} · {self.period} ({self.start_date} a {self.end_date})"
+
+    def clean(self):
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValidationError(
+                {"end_date": "La fecha de fin no puede ser anterior a la de inicio."}
+            )
+        period = self.period if self.period_id else None
+        if (
+            period
+            and self.start_date
+            and self.end_date
+            and not (period.start_date <= self.start_date and self.end_date <= period.end_date)
+        ):
+            raise ValidationError(
+                f"Las fechas deben estar dentro del periodo {period} "
+                f"({period.start_date:%Y-%m-%d} a {period.end_date:%Y-%m-%d})."
+            )
