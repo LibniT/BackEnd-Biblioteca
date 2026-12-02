@@ -183,6 +183,7 @@ docker build -f Dockerfile.prod -t backend-biblioteca:2.3.0 .
 | `KOHA_OPAC_URL` | el OPAC de la Universidad |
 | `KOHA_STAFF_URL` | el ingreso de Koha para el personal (opcional) |
 | `KOHA_OPAC_CHECK` | `false` en Render: desde fuera del país no se puede comprobar el OPAC, y sin esto aparece como no disponible |
+| `POWERBI_HMAC_KEY` | clave del `Usuario_Anonimo` de la exportación a Power BI: `python -c "import secrets; print(secrets.token_hex(32))"`. Sin ella, `statistics/powerbi/` responde 503. Guarda una copia fuera de Render y no la cambies sin avisar a análisis de datos |
 | Opcionales | `SECURE_SSL_REDIRECT` (True), `SECURE_HSTS_SECONDS` (31536000), `WEB_CONCURRENCY` (3), `PORT` (8000), `LOG_LEVEL` (INFO) |
 
 Antes de publicar, comprueba la configuración con las variables del servidor:
