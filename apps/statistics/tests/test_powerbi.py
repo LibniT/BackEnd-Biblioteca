@@ -198,7 +198,7 @@ class TestFormat:
             content = files[f"{row['Tabla']}.csv"]
             assert row["Hash_SHA256"] == hashlib.sha256(content).hexdigest()
             assert int(row["Filas"]) == len(rows(files, row["Tabla"]))
-            assert row["Esquema_Version"] == "1.0.0"
+            assert row["Esquema_Version"] == "1.1.0"
             assert row["Zona_Horaria"] == "America/Bogota"
             assert (row["Rango_Desde"], row["Rango_Hasta"]) == ("2026-11-01", "2026-11-30")
 
@@ -290,6 +290,7 @@ class TestRequests:
 
         assert row["Servicio_ID"] == "SRV-03"
         assert (row["Programa_ID"], row["Sede_ID"], row["TipoUsuario_ID"]) == ("P35", "TODAS", "NI")
+        assert row["Programa_Original"] == NOT_INFORMED  # required by the contract
         assert row["Usuario_Anonimo"] == powerbi.anonymous(student.pk, b"clave-de-prueba")
 
     @pytest.mark.parametrize(
@@ -315,6 +316,10 @@ class TestRequests:
             ("  ingeniería   de sistemas ", "P20"),
             ("Licenciatura en Lengua Castellana e Inglés", "P14"),
             ("Docente", "P34"),
+            # Aliases of the contract (sheet Alias_Programas).
+            ("EONOMÍA", "P05"),
+            ("ING. Y TECNOLOGIA", "P33"),
+            ("LIC. LITERATURA Y LENGU .C", "P15"),
             ("Astrofísica cuántica", "P35"),
         ],
     )
@@ -446,6 +451,7 @@ def make_loan(student, staff, *, delivered=None, returned=None, **returned_field
         internal_code=f"TAB-{service_request.pk}",
         serial=f"SN-{service_request.pk}",
         model="Galaxy Tab A",
+        brand="Samsung",
     )
     loan = TabletLoan.objects.create(
         service_request=service_request,
@@ -496,7 +502,7 @@ class TestTablets:
             "Sede_ID": "VUP",
             "Servicio_ID": "SRV-03",
             "Semestre": "7",
-            "Dispositivo": f"TAB-{loan.service_request_id}",
+            "Dispositivo": "Samsung Galaxy Tab A",
             "Estado_Entrega": "BUENO",
             "Estado_Devolucion": "NOVEDADES",
             "Con_Novedad": "Sí",
@@ -538,11 +544,21 @@ class TestTablets:
             "Estado_Entrega",
             "Estado_Devolucion",
             "Duracion_Horas",
-            "Devolucion_Tardia",
             "Minutos_Retraso",
         ]:
             assert row[column] == "", column
         assert (row["Cumple_Max_3h"], row["Devuelto_Mismo_Dia"]) == ("Sin hora", "Sin dato")
+        assert row["Devolucion_Tardia"] == "No"  # required: not late until it is overdue
+
+    def test_an_overdue_loan_not_returned_is_late(self, admin_client, student, staff):
+        loan = make_loan(student, staff, delivered=at(DAY, 10))
+        ServiceRequest.objects.filter(pk=loan.service_request_id).update(
+            status=RequestStatus.OVERDUE
+        )
+        [row] = rows(export(admin_client), "Hecho_Tablets")
+
+        assert (row["Estado_ID"], row["Devolucion_Tardia"]) == ("VENC", "Sí")
+        assert (row["Fecha_Devolucion"], row["Minutos_Retraso"]) == ("", "")
 
     def test_a_loan_returned_at_once_has_zero_hours(self, admin_client, student, staff):
         make_loan(student, staff, delivered=at(DAY, 10), returned=at(DAY, 10))
@@ -638,7 +654,7 @@ class TestAdvisories:
             "Fecha_Cita": "2026-11-14",
             "Hora_Inicio": "14:00:00",
             "Hora_Fin": "15:00:00",
-            "Facilitador_ID": powerbi.anonymous(staff.pk, b"clave-de-prueba"),
+            "Facilitador_ID": str(powerbi.anonymous_number(staff.pk, b"clave-de-prueba")),
             "Programa_ID": "P20",
             "Sede_ID": "VUP",
             "Servicio_ID": "SRV-06",
@@ -655,15 +671,12 @@ class TestAdvisories:
         assert "Citar una tesis" not in content
         assert str(staff.pk) not in content
 
-    def test_a_pending_appointment_uses_the_desired_date(self, admin_client, student):
+    def test_a_pending_appointment_has_no_date_yet(self, admin_client, student):
+        # The contract takes the assigned date and time, not the ones the user wished.
         make_appointment(student)
         [row] = rows(export(admin_client), "Hecho_Asesorias")
 
-        assert (row["Fecha_Cita"], row["Hora_Inicio"], row["Hora_Fin"]) == (
-            "2026-11-13",
-            "10:00:00",
-            "",
-        )
+        assert (row["Fecha_Cita"], row["Hora_Inicio"], row["Hora_Fin"]) == ("", "", "")
         assert (row["Facilitador_ID"], row["Asistio"], row["Reprogramada"]) == (
             "",
             "Pendiente",

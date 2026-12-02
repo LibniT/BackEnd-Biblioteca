@@ -2,7 +2,7 @@
 
 > Fuente: «Especificación para Backend: exportación BiblioUPC → Power BI», `validar_exportacion.py`
 > y `BiblioUPC_Ejemplo_Exportacion.zip`, que envió el equipo de análisis de datos el 2026-12-01.
-> Estado: **fases 1 y 3 implementadas, y el calendario de la fase 4** (sin publicar, 2.4.0). Las demás fases esperan el contrato y las respuestas de la sección 3.
+> Estado: **fases 1 y 3 implementadas, y el calendario de la fase 4; CUMPLE con el contrato v1.1.0** (sin publicar, 2.4.0). Las demás fases esperan el contrato y las respuestas de la sección 3.
 
 ## Índice
 
@@ -62,7 +62,9 @@ de la sección 14. La fase 1 no empieza sin el contrato (sección 3).
 
 ## 3. Bloqueantes y preguntas para análisis de datos
 
-### 3.1 Bloqueante
+### 3.1 Bloqueante (resuelto)
+
+> **Resuelto el 2026-12-01:** llegó el contrato v1.1.0. Está en `docs/powerbi/`, y la exportación da **CUMPLE** con él y con `validar_exportacion.py` (que se queda en el envío del equipo de datos: no pasa el estilo del proyecto). Sus columnas son las del ejemplo; agrega `VENCIDA_SIN_APROBACION` y `NO_RECOGIDA` a `Motivo_Categoria`, y 6 alias de programas que se sembraron en la migración 0008.
 
 **`Contrato_Exportacion_BiblioUPC.xlsx` no vino en el envío.** El validador lee de ese archivo:
 
@@ -81,9 +83,9 @@ cuáles columnas son obligatorias.**
 |---|---|---|
 | P1 | `Cumple_Max_3h`: ¿se compara contra 3 h fijas o contra el máximo configurado? Hoy el préstamo es de 3 h por defecto y 4 h como máximo (`system_config`). | 3 h fijas, que es lo que dice el nombre de la columna. Si cambia la regla, cambia el nombre de la columna (versión mayor). |
 | P2 | `Horas_Hasta_Respuesta`: la especificación dice «primer cambio de estado». Nosotros medimos hasta la **primera respuesta del personal** (aprobar, rechazar o proponer fecha). Una cancelación del propio usuario no es una respuesta. | Mantener nuestra regla. En tablets va vacío, porque se reservan solas y nadie las responde. |
-| P3 | `Estado_Entrega` / `Estado_Devolucion` de tablets: internamente son `GOOD`, `MINOR_ISSUES` y `DAMAGED`. ¿Cuáles son los códigos en el contrato? | `BUENO`, `NOVEDADES`, `DANADA`, si no están ya en `Catalogos`. |
-| P4 | `Tipo_Espacio`: internamente `STUDY_ROOM`, `MEETING_ROOM`, `MULTIMEDIA_ROOM`, `CUBICLE` y `LABORATORY`. ¿Qué códigos esperan? | Los nombres en español en mayúsculas (`SALA_ESTUDIO`…), si no están en el contrato. |
-| P5 | `Facilitador_ID`: el id interno de un funcionario es un identificador real de usuario, y la sección 10 de la especificación los prohíbe. | Exportarlo con el mismo HMAC que `Usuario_Anonimo`: identifica al facilitador entre exportaciones sin revelar quién es. |
+| P3 | `Estado_Entrega` / `Estado_Devolucion` de tablets: internamente son `GOOD`, `MINOR_ISSUES` y `DAMAGED`. ¿Cuáles son los códigos en el contrato? | El contrato v1.1.0 no les da catálogo: se usa `BUENO`, `NOVEDADES`, `DANADA`. |
+| P4 | `Tipo_Espacio`: internamente `STUDY_ROOM`, `MEETING_ROOM`, `MULTIMEDIA_ROOM`, `CUBICLE` y `LABORATORY`. ¿Qué códigos esperan? | El contrato v1.1.0 no les da catálogo: se usa `SALA_ESTUDIO`, `SALA_REUNIONES`, `SALA_MULTIMEDIA`, `CUBICULO`, `LABORATORIO`. |
+| P5 | `Facilitador_ID`: el id interno de un funcionario es un identificador real de usuario, y la sección 10 de la especificación los prohíbe. | El contrato lo tipa `Entero` y el id es un UUID: se exporta el HMAC del facilitador convertido a número (los mismos 12 hexadecimales, en decimal). Estable y sin revelar quién es. |
 | P6 | `Facultad_Declarada` (asesorías) la escribe el usuario. ¿Cuenta como texto libre? | Exportarla tal cual; es un dato corto, no una descripción. Si la consideran texto libre, va vacía. |
 | P7 | Sede de los espacios: `Space.location` solo distingue «Biblioteca piso 1» y «piso 2». | `VUP` para todos los espacios. **Por confirmar internamente** que no hay espacios en Aguachica. |
 | P8 | Nombre del periodo académico: ¿`2026-2`? Hoy `AcademicPeriod.name` es libre. | Formato `AAAA-N`, validado al crear el periodo. |
@@ -227,14 +229,14 @@ los campos de perfil vacíos. La prueba de cobertura de la sección 13 lo verifi
 | Fecha_Limite / Hora_Limite | `due_date` / `due_time` | |
 | Programa_ID, Sede_ID, Semestre | los mismos de `Hecho_Solicitudes` | |
 | Servicio_ID | constante | `SRV-03`. |
-| Dispositivo | `Tablet.internal_code` | Vacío hasta la entrega: la tablet se asigna al entregar. |
+| Dispositivo | `Tablet.brand` + `Tablet.model` | Marca y modelo (contrato). Vacío hasta la entrega: la tablet se asigna al entregar. |
 | Estado_Entrega / Estado_Devolucion | `device_condition` | Códigos por definir (P3). |
 | Con_Novedad | existe algún `LoanIncident` | `Sí` / `No`. |
 | Usuario_Anonimo | igual que 7.1 | |
 | Duracion_Horas | `returned_at − delivered_at` | Vacío si falta una de las dos. |
 | Cumple_Max_3h | `Duracion_Horas ≤ 3` | `Sí` / `No` / `Sin hora` (P1). |
 | Devuelto_Mismo_Dia | fecha de devolución = fecha de préstamo | `Sí` / `No` / `Sin dato`. |
-| Devolucion_Tardia | `LoanReturn.is_late` | Vacío si no hay devolución. |
+| Devolucion_Tardia | `LoanReturn.is_late` | Obligatoria en el contrato: sin devolución, `Sí` si el préstamo está vencido (`VENC`) y `No` si no. |
 | Minutos_Retraso | `LoanReturn.late_minutes` | Vacío si no hay devolución. |
 | Estado_ID | `SR.status` | |
 | Origen | constante | `SISTEMA`. |
@@ -264,9 +266,9 @@ los campos de perfil vacíos. La prueba de cobertura de la sección 13 lo verifi
 | Tema | `AdvisoryTopic.name` | Catálogo, no texto libre. |
 | Modalidad | `modality` | Traducido como en 7.1. |
 | Facultad_Declarada | `faculty` | P6. |
-| Fecha_Cita / Hora_Inicio | `scheduled_date` / `start_time`, o si no hay `desired_date` / `desired_time` | |
+| Fecha_Cita / Hora_Inicio | `scheduled_date` / `start_time` | Vacías hasta que la bibliotecóloga asigna la cita (el contrato no usa la fecha deseada). |
 | Hora_Fin | `end_time` | Vacía si no hay. |
-| Facilitador_ID | `facilitator_id` | Con HMAC (P5). |
+| Facilitador_ID | `facilitator_id` | HMAC convertido a número (P5). |
 | Programa_ID, Sede_ID, TipoUsuario_ID, Estado_ID, Usuario_Anonimo | igual que 7.1 | |
 | Servicio_ID | `SRV-06` | |
 | Asistio | `attended` | `True→Sí`, `False→No`, `None→Pendiente`. |

@@ -4722,7 +4722,7 @@ paths:
     get:
       operationId: statistics_powerbi_retrieve
       description: 'ZIP con los 12 CSV del contrato de análisis de datos (esquema
-        1.0.0): hechos de las solicitudes hechas entre `from` y `to` (fecha de la
+        1.1.0): hechos de las solicitudes hechas entre `from` y `to` (fecha de la
         solicitud, hora de Bogotá, ambos días incluidos) y catálogos completos. Sin
         `from`, desde la primera solicitud; sin `to`, hasta hoy. Sin datos personales.
         El nombre del archivo viene en `Content-Disposition`. Cada descarga queda

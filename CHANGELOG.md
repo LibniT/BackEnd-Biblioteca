@@ -6,8 +6,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
-- `GET /api/v1/statistics/powerbi/?from=&to=`: ZIP con los 12 CSV del contrato de análisis de datos (esquema 1.0.0) para el tablero de Power BI. Van completos `Hecho_Solicitudes`, las cuatro tablas de hechos por servicio (tablets, espacios, asesorías y capacitaciones), los catálogos y el `Manifiesto`. Falta `Motivo_Categoria`, que va vacío (plan en `docs/plan_exportacion_powerbi.md`, fases 1, 3 y 4). Los códigos de estado de la tablet y de tipo de espacio son una propuesta pendiente de confirmar con análisis de datos. Solo administrador; cada descarga queda en «Exportaciones a Power BI» del admin.
-- Catálogo de programas P01-P35 con sus alias, sembrado desde el ejemplo del contrato. El admin de programas lista los programas escritos que ningún alias reconoce (salen como P35).
+- `GET /api/v1/statistics/powerbi/?from=&to=`: ZIP con los 12 CSV del contrato de análisis de datos (esquema 1.1.0, en `docs/powerbi/`; su `validar_exportacion.py` da CUMPLE) para el tablero de Power BI. Van completos `Hecho_Solicitudes`, las cuatro tablas de hechos por servicio (tablets, espacios, asesorías y capacitaciones), los catálogos y el `Manifiesto`. Falta `Motivo_Categoria`, que va vacío (plan en `docs/plan_exportacion_powerbi.md`, fases 1, 3 y 4). El contrato no da catálogo para el estado de la tablet ni el tipo de espacio: se exportan `BUENO`/`NOVEDADES`/`DANADA` y `SALA_ESTUDIO`/`SALA_REUNIONES`/`SALA_MULTIMEDIA`/`CUBICULO`/`LABORATORIO`. Solo administrador; cada descarga queda en «Exportaciones a Power BI» del admin.
+- Catálogo de programas P01-P35 con sus alias, sembrado desde las hojas `Programas` y `Alias_Programas` del contrato. El admin de programas lista los programas escritos que ningún alias reconoce (salen como P35).
 - Semanas de exámenes y recesos de cada periodo académico, en el admin («Eventos del calendario académico»). Salen en `Dim_CalendarioAcademico` junto a los periodos.
 - `CORS_EXPOSE_HEADERS = ["Content-Disposition"]`: la web lee el nombre de los archivos descargados.
 

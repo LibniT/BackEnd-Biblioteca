@@ -37,7 +37,7 @@ from .models import (
     normalize_program,
 )
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"
 TIME_ZONE = "America/Bogota"
 ORIGIN = "SISTEMA"  # PAPEL and HISTORICO need an importer that does not exist yet.
 NO_PROGRAM = "P35"
@@ -85,8 +85,7 @@ SPACE_KIND = {
 CALENDAR_KIND = {AcademicEventKind.EXAMS: "EXAMENES", AcademicEventKind.RECESS: "RECESO"}
 MAX_LOAN_HOURS = 3  # the column is Cumple_Max_3h: another limit is another column (P1)
 
-# Header of every file, in the contract's order (sheet Columnas). Copied from the data team's
-# example; check it against the contract when it arrives.
+# Header of every file, in the order of the sheet Columnas of the contract (v1.1.0).
 COLUMNS = {
     "Hecho_Solicitudes": [
         "Solicitud_ID", "Servicio_ID", "Fecha_Solicitud", "Anio", "Periodo_Academico",
@@ -243,6 +242,11 @@ def anonymous(user_id, key: bytes) -> str:
     return hmac.new(key, str(user_id).encode(), hashlib.sha256).hexdigest()[:12]
 
 
+def anonymous_number(user_id, key: bytes) -> int:
+    """The same anonymous id as a number, for columns the contract types as Entero."""
+    return int(anonymous(user_id, key), 16)
+
+
 @dataclasses.dataclass(frozen=True)
 class _Request:
     """A row of Hecho_Solicitudes and the columns the other fact tables repeat from it."""
@@ -275,7 +279,8 @@ def _requests(made: dict, key: bytes) -> list[_Request]:
         # capture failed, and the request is exported anyway.
         record = next(iter(request.statistical_records.all()), None)
         requested = timezone.localtime(request.created_at)
-        program = record.program if record else ""
+        # Programa_Original is required: a request without record shows it as not informed.
+        program = record.program if record else NOT_INFORMED
         status, result = STATUS[request.status]
         common = _Request(
             request_id=request.pk,
@@ -359,7 +364,8 @@ def _tablets(made: dict, common: dict[int, _Request]) -> list[tuple]:
                 request.campus,
                 SERVICE[RequestType.TABLET_LOAN],
                 request.semester,
-                loan.tablet.internal_code if loan.tablet else None,
+                # Contract: brand and model of the device.
+                f"{loan.tablet.brand} {loan.tablet.model}".strip() if loan.tablet else None,
                 CONDITION.get(delivery and delivery.device_condition),
                 CONDITION.get(returned and returned.device_condition),
                 loan.has_incident,
@@ -367,7 +373,8 @@ def _tablets(made: dict, common: dict[int, _Request]) -> list[tuple]:
                 _decimal(None if duration is None else duration.total_seconds() / 3600),
                 within_limit,
                 (returned_on == lent_on) if returned_on else "Sin dato",
-                returned.is_late if returned else None,
+                # Required: a loan not returned yet is late only once it is overdue.
+                returned.is_late if returned else request.status == "VENC",
                 returned.late_minutes if returned else None,
                 request.status,
                 ORIGIN,
@@ -429,11 +436,12 @@ def _advisories(made: dict, common: dict[int, _Request], key: bytes) -> list[tup
                 appointment.topic.name,
                 MODALITY.get(appointment.modality, NOT_KNOWN),
                 appointment.faculty or None,
-                appointment.scheduled_date or appointment.desired_date,
-                appointment.start_time or appointment.desired_time,
+                # The assigned date and time (contract); empty until the librarian sets them.
+                appointment.scheduled_date,
+                appointment.start_time,
                 appointment.end_time,
-                # Staff are people too: their real id never leaves (P5).
-                anonymous(facilitator, key) if facilitator else None,
+                # Staff are people too: their real id never leaves (P5). Entero in the contract.
+                anonymous_number(facilitator, key) if facilitator else None,
                 request.program,
                 request.campus,
                 SERVICE[RequestType.ADVISORY],
