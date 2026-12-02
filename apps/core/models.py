@@ -156,6 +156,7 @@ class User(AbstractBaseUser, ActiveModel):
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    pending_approval = models.BooleanField(default=False, editable=False)
     institutional_id = models.CharField("identificación institucional", max_length=20, unique=True)
     first_name = models.CharField("nombres", max_length=100)
     last_name = models.CharField("apellidos", max_length=100)
@@ -193,6 +194,12 @@ class User(AbstractBaseUser, ActiveModel):
 
     class Meta:
         ordering = ["last_name", "first_name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(pending_approval=False) | models.Q(is_active=False),
+                name="pending_account_is_inactive",
+            )
+        ]
         verbose_name = "usuario"
         verbose_name_plural = "usuarios"
 

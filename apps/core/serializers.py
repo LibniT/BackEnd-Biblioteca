@@ -445,7 +445,7 @@ PRIVACY_REQUIRED_MESSAGE = "Debes aceptar la política de tratamiento de datos p
 class RegisterSerializer(ProfileUpdateSerializer):
     """Self-registration of the community with the institutional e-mail.
 
-    The account is active at once and has no role. Accepting the personal data policy
+    Only students are active at once. New accounts have no role. Accepting the personal data policy
     is mandatory and is recorded with its version. is_staff, is_superuser and roles
     are not part of this serializer, so they cannot be set here.
     """
@@ -514,7 +514,10 @@ class RegisterSerializer(ProfileUpdateSerializer):
         validated_data.pop("accept_privacy")
         try:
             with transaction.atomic():
-                user = User.objects.create_user(**validated_data)
+                pending = validated_data["user_type"] != UserType.STUDENT
+                user = User.objects.create_user(
+                    **validated_data, pending_approval=pending, is_active=not pending
+                )
                 return accept_privacy_policy(user)
         except IntegrityError as exc:
             # Someone registered the same e-mail or id between the check and the insert.

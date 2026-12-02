@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    ApproveAccountView,
     AttendanceListView,
     AttendanceManualView,
     AttendanceQRView,
@@ -12,10 +13,12 @@ from .views import (
     MyProfileView,
     MyRequestDetailView,
     MyRequestListView,
+    PendingAccountListView,
     PermissionListView,
     PersonLookupView,
     RegisterView,
     RoleListView,
+    StaffRoleView,
     TokenObtainView,
     TokenRefreshThrottledView,
     UserDetailView,
@@ -33,6 +36,9 @@ urlpatterns = [
     path("roles/", RoleListView.as_view(), name="role-list"),
     path("permissions/", PermissionListView.as_view(), name="permission-list"),
     path("users/", UserSearchView.as_view(), name="user-search"),
+    path("users/pending/", PendingAccountListView.as_view(), name="pending-accounts"),
+    path("users/<uuid:user_id>/approve/", ApproveAccountView.as_view(), name="approve-account"),
+    path("users/<uuid:user_id>/staff-role/", StaffRoleView.as_view(), name="staff-role"),
     path("users/lookup/", PersonLookupView.as_view(), name="person-lookup"),
     path("users/<uuid:user_id>/", UserDetailView.as_view(), name="user-detail"),
     path("users/<uuid:user_id>/roles/", UserRoleListView.as_view(), name="user-role-list"),

@@ -1,5 +1,6 @@
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models import Prefetch, Q
+from django.utils import timezone
 from drf_spectacular.utils import (
     OpenApiExample,
     OpenApiParameter,
@@ -113,7 +114,7 @@ class RegisterView(AuthThrottleMixin, APIView):
         summary="Crear mi cuenta",
         description=(
             "Registro de la comunidad con el correo institucional (@unicesar.edu.co). Solo se "
-            "comprueba el dominio; no se envía correo de verificación. La cuenta queda activa y "
+            "comprueba el dominio. Docentes y administrativos esperan validación. La cuenta queda "
             "sin rol, y se registra la aceptación de la política de datos (`accept_privacy` "
             "debe ser true). Programa y semestre son obligatorios para estudiantes. Después "
             "se inicia sesión con POST /api/v1/token/. Comparte el límite de 10 intentos por "
@@ -227,7 +228,11 @@ class UserSearchView(ListAPIView):
     serializer_class = UserWithRolesSerializer
 
     def get_queryset(self):
-        queryset = _users_with_roles().order_by("last_name", "first_name", "pk")
+        queryset = (
+            _users_with_roles()
+            .filter(pending_approval=False)
+            .order_by("last_name", "first_name", "pk")
+        )
         role = self.request.query_params.get("role", "").strip()
         if role:
             queryset = queryset.filter(
@@ -242,6 +247,64 @@ class UserSearchView(ListAPIView):
                 | Q(last_name__icontains=term)
             )
         return queryset
+
+
+class PendingAccountListView(ListAPIView):
+    permission_classes = [HasPermissionCode]
+    required_permission = rbac.MANAGE_ROLES
+    serializer_class = UserWithRolesSerializer
+    queryset = _users_with_roles().filter(pending_approval=True).order_by("created_at", "pk")
+
+
+class ApproveAccountView(APIView):
+    permission_classes = [HasPermissionCode]
+    required_permission = rbac.MANAGE_ROLES
+
+    @extend_schema(request=None, responses={204: None}, tags=["rbac"])
+    def post(self, request, user_id):
+        changed = User.objects.filter(pk=user_id, pending_approval=True).update(
+            is_active=True, pending_approval=False, updated_at=timezone.now()
+        )
+        if not changed:
+            raise NotFound("No hay una solicitud pendiente para esta cuenta.")
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class StaffRoleView(APIView):
+    permission_classes = [HasPermissionCode]
+    required_permission = rbac.MANAGE_ROLES
+
+    @extend_schema(
+        request=inline_serializer(
+            name="StaffRoleChange",
+            fields={
+                "role": serializers.ChoiceField(
+                    choices=["facilitador", "gestor_espacios", "ninguno"]
+                )
+            },
+        ),
+        responses={200: UserWithRolesSerializer},
+        tags=["rbac"],
+    )
+    @transaction.atomic
+    def put(self, request, user_id):
+        user = User.objects.select_for_update().filter(pk=user_id).first()
+        if not user:
+            raise NotFound(USER_NOT_FOUND)
+        rbac.require_administrative_account(user)
+        code = request.data.get("role")
+        allowed = (rbac.FACILITATOR_ROLE_CODE, rbac.SPACES_MANAGER_ROLE_CODE)
+        if code not in (*allowed, "ninguno"):
+            raise ValidationError("Rol no asignable.")
+        if code != "ninguno":
+            role = Role.objects.filter(code=code, is_active=True).first()
+            if role is None:
+                raise ValidationError("El rol solicitado no está disponible.")
+            UserRole.objects.get_or_create(
+                user=user, role=role, defaults={"assigned_by": request.user}
+            )
+        user.user_roles.filter(role__code__in=allowed).exclude(role__code=code).delete()
+        return Response(UserWithRolesSerializer(_users_with_roles().get(pk=user.pk)).data)
 
 
 LOOKUP_MIN_LENGTH = 3

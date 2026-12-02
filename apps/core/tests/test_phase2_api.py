@@ -24,7 +24,12 @@ def manual_url(service_request_id):
 
 @pytest.fixture
 def facilitator():
-    return make_staff("luis@unicesar.edu.co", role="facilitador", first_name="Luis")
+    return make_staff(
+        "luis@unicesar.edu.co",
+        role="facilitador",
+        first_name="Luis",
+        user_type=UserType.ADMINISTRATIVE,
+    )
 
 
 @pytest.fixture

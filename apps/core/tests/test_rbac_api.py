@@ -147,12 +147,17 @@ class TestCatalog:
         assert codes == sorted([*ADMIN_PERMISSIONS, "spaces.approve_reservation"])
 
 
+@pytest.fixture
+def employee():
+    return make_user("empleado@unicesar.edu.co", "1002", user_type=UserType.ADMINISTRATIVE)
+
+
 class TestAssignRole:
-    def test_ca1_assigned_role_permissions_become_effective(self, admin, student, staff_role):
-        assert not student.has_perm("spaces.approve_reservation")
+    def test_ca1_assigned_role_permissions_become_effective(self, admin, employee, staff_role):
+        assert not employee.has_perm("spaces.approve_reservation")
 
         response = client_for(admin).post(
-            user_roles_url(student), {"role": staff_role.pk}, format="json"
+            user_roles_url(employee), {"role": staff_role.pk}, format="json"
         )
 
         assert response.status_code == 201
@@ -162,57 +167,57 @@ class TestAssignRole:
             "name": "Facilitador",
         }
         assert response.json()["assigned_by"] == admin.email
-        assert User.objects.get(pk=student.pk).has_perm("spaces.approve_reservation")
-        assert UserRole.objects.get(user=student, role=staff_role).assigned_by == admin
+        assert User.objects.get(pk=employee.pk).has_perm("spaces.approve_reservation")
+        assert UserRole.objects.get(user=employee, role=staff_role).assigned_by == admin
 
-    def test_role_cannot_be_assigned_twice(self, admin, student, staff_role):
-        UserRole.objects.create(user=student, role=staff_role)
+    def test_role_cannot_be_assigned_twice(self, admin, employee, staff_role):
+        UserRole.objects.create(user=employee, role=staff_role)
         response = client_for(admin).post(
-            user_roles_url(student), {"role": staff_role.pk}, format="json"
+            user_roles_url(employee), {"role": staff_role.pk}, format="json"
         )
         assert response.status_code == 400
         assert response.json()["role"] == ["El usuario ya tiene este rol."]
 
-    def test_inactive_role_cannot_be_assigned(self, admin, student, staff_role):
+    def test_inactive_role_cannot_be_assigned(self, admin, employee, staff_role):
         staff_role.is_active = False
         staff_role.save()
         response = client_for(admin).post(
-            user_roles_url(student), {"role": staff_role.pk}, format="json"
+            user_roles_url(employee), {"role": staff_role.pk}, format="json"
         )
         assert response.status_code == 400
 
-    def test_admin_role_is_not_assigned_from_the_app(self, admin, student, admin_role):
+    def test_admin_role_is_not_assigned_from_the_app(self, admin, employee, admin_role):
         response = client_for(admin).post(
-            user_roles_url(student), {"role": admin_role.pk}, format="json"
+            user_roles_url(employee), {"role": admin_role.pk}, format="json"
         )
         assert response.status_code == 400
         assert response.json()["role"] == [ADMIN_ROLE_LOCKED]
-        assert not UserRole.objects.filter(user=student, role=admin_role).exists()
+        assert not UserRole.objects.filter(user=employee, role=admin_role).exists()
 
-    def test_unknown_role_is_rejected(self, admin, student):
-        response = client_for(admin).post(user_roles_url(student), {"role": 999}, format="json")
+    def test_unknown_role_is_rejected(self, admin, employee):
+        response = client_for(admin).post(user_roles_url(employee), {"role": 999}, format="json")
         assert response.status_code == 400
         assert response.json()["role"] == ["El rol no existe."]
 
-    def test_lists_roles_of_a_user(self, admin, student, staff_role):
-        UserRole.objects.create(user=student, role=staff_role, assigned_by=admin)
-        response = client_for(admin).get(user_roles_url(student))
+    def test_lists_roles_of_a_user(self, admin, employee, staff_role):
+        UserRole.objects.create(user=employee, role=staff_role, assigned_by=admin)
+        response = client_for(admin).get(user_roles_url(employee))
         assert response.status_code == 200
         assert [ur["role"]["code"] for ur in response.json()] == ["facilitador"]
 
 
 class TestRevokeRole:
-    def test_ca2_revoked_role_loses_its_permissions(self, admin, student, staff_role):
-        UserRole.objects.create(user=student, role=staff_role)
-        assert User.objects.get(pk=student.pk).has_perm("spaces.approve_reservation")
+    def test_ca2_revoked_role_loses_its_permissions(self, admin, employee, staff_role):
+        UserRole.objects.create(user=employee, role=staff_role)
+        assert User.objects.get(pk=employee.pk).has_perm("spaces.approve_reservation")
 
-        response = client_for(admin).delete(user_role_url(student, staff_role))
+        response = client_for(admin).delete(user_role_url(employee, staff_role))
 
         assert response.status_code == 204
-        assert not User.objects.get(pk=student.pk).has_perm("spaces.approve_reservation")
+        assert not User.objects.get(pk=employee.pk).has_perm("spaces.approve_reservation")
 
-    def test_revoking_a_role_the_user_does_not_have(self, admin, student, staff_role):
-        response = client_for(admin).delete(user_role_url(student, staff_role))
+    def test_revoking_a_role_the_user_does_not_have(self, admin, employee, staff_role):
+        response = client_for(admin).delete(user_role_url(employee, staff_role))
         assert response.status_code == 404
         assert response.json()["detail"] == "El usuario no tiene este rol."
 
@@ -232,6 +237,29 @@ class TestRevokeRole:
 
 def user_url(user):
     return reverse("core:user-detail", kwargs={"user_id": user.pk})
+
+
+@pytest.mark.parametrize("kind", [UserType.STUDENT, UserType.TEACHER])
+def test_academic_roles_are_read_only(admin, staff_role, kind):
+    user = make_user("academico@unicesar.edu.co", "12345", user_type=kind)
+    client = client_for(admin)
+    assert client.post(user_roles_url(user), {"role": staff_role.pk}).status_code == 400
+    UserRole.objects.create(user=user, role=staff_role)
+    assert client.delete(user_role_url(user, staff_role)).status_code == 400
+    assert (
+        client.put(reverse("core:staff-role", args=[user.pk]), {"role": "ninguno"}).status_code
+        == 400
+    )
+    assert user.has_role("facilitador")
+
+
+def test_replace_staff_role(admin, employee):
+    url = reverse("core:staff-role", args=[employee.pk])
+    client = client_for(admin)
+    for code in ("facilitador", "gestor_espacios", "gestor_espacios", "ninguno"):
+        response = client.put(url, {"role": code})
+        assert response.status_code == 200
+        assert response.data["roles"] == ([] if code == "ninguno" else [code])
 
 
 class TestActivateUser:

@@ -22,6 +22,10 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             # a wrong password stays a 401, so this does not reveal which accounts exist.
             user = User.objects.filter(email=attrs.get(self.username_field)).first()
             if user and not user.is_active and user.check_password(attrs.get("password")):
+                if user.pending_approval:
+                    raise exceptions.PermissionDenied(
+                        "Tu cuenta está pendiente de validación."
+                    ) from None
                 raise exceptions.PermissionDenied(INACTIVE_ACCOUNT_MESSAGE) from None
             raise
 

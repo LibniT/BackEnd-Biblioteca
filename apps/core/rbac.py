@@ -7,7 +7,7 @@ the rules hold no matter which endpoint (or the admin) triggers the change.
 from django.db import IntegrityError, transaction
 from rest_framework.exceptions import NotFound, ValidationError
 
-from .models import Permission, Role, User, UserPermission, UserRole
+from .models import Permission, Role, User, UserPermission, UserRole, UserType
 
 # Codes of the three staff roles (core.0004). The community has no role.
 ADMIN_ROLE_CODE = "administrador"
@@ -40,10 +40,23 @@ ADMIN_ROLE_LOCKED = (
 )
 
 
+def require_administrative_account(user):
+    if (
+        user.user_type != UserType.ADMINISTRATIVE
+        or user.pending_approval
+        or user.is_superuser
+        or user.user_roles.filter(role__code=ADMIN_ROLE_CODE).exists()
+    ):
+        raise ValidationError("Solo puedes gestionar roles de cuentas administrativas validadas.")
+
+
 def assign_role(*, user: User, role: Role, assigned_by: User | None) -> UserRole:
     """Give `role` to `user` (HU-07, CA1). The administrator role is never given here."""
     if role.code == ADMIN_ROLE_CODE:
         raise ValidationError({"role": [ADMIN_ROLE_LOCKED]})
+    require_administrative_account(user)
+    if role.code not in (FACILITATOR_ROLE_CODE, SPACES_MANAGER_ROLE_CODE):
+        raise ValidationError("Rol no asignable.")
     if not role.is_active:
         raise ValidationError({"role": ["El rol está inactivo y no se puede asignar."]})
     try:
@@ -61,6 +74,7 @@ def revoke_role(*, user: User, role: Role, revoked_by: User | None) -> None:
     """
     if role.code == ADMIN_ROLE_CODE:
         raise ValidationError({"role": [ADMIN_ROLE_LOCKED]})
+    require_administrative_account(user)
     deleted, _ = UserRole.objects.filter(user=user, role=role).delete()
     if not deleted:
         raise NotFound("El usuario no tiene este rol.")
@@ -71,6 +85,7 @@ def set_extra_permissions(*, user: User, codes: list[str], granted_by: User) -> 
     """Replace the person's extra permissions with `codes` (all of EXTRA_PERMISSIONS)."""
     if codes and not user.user_roles.filter(role__is_active=True).exists():
         raise ValidationError({"permissions": [NO_ROLE_MESSAGE]})
+    require_administrative_account(user)
     permissions = Permission.objects.filter(code__in=codes)
     UserPermission.objects.filter(user=user).exclude(permission__in=permissions).delete()
     for permission in permissions:
@@ -91,6 +106,8 @@ def set_user_active(*, user: User, is_active: bool, changed_by: User) -> User:
     stops working too. Nobody can deactivate themselves (same reason as CA4), and a
     superuser is only changed from the Django admin.
     """
+    if user.pending_approval:
+        raise ValidationError("Valida la solicitud desde la bandeja de cuentas nuevas.")
     if user.pk == changed_by.pk:
         raise ValidationError({"is_active": ["No puedes desactivar tu propia cuenta."]})
     if user.is_superuser:

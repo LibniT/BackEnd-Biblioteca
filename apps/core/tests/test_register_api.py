@@ -144,6 +144,36 @@ class TestRegister:
         assert field in response.json()
 
 
+@pytest.mark.parametrize("kind", [UserType.TEACHER, UserType.ADMINISTRATIVE])
+def test_pending_registration_requires_approval(api_client, kind):
+    response = register(api_client, user_type=kind, is_active=True, pending_approval=False)
+    assert response.status_code == 201 and not response.data["is_active"]
+    user = User.objects.get(pk=response.data["id"])
+    credentials = {"email": user.email, "password": PASSWORD}
+    assert api_client.post(TOKEN_URL, credentials).status_code == 403
+    assert register(api_client, email=user.email.upper()).json()["email"] == [EMAIL_TAKEN_MESSAGE]
+    queue = reverse("core:pending-accounts")
+    approve = reverse("core:approve-account", args=[user.pk])
+    other = User.objects.create_user(email="otra@unicesar.edu.co", institutional_id="99")
+    reviewer = APIClient()
+    reviewer.force_authenticate(user=other)
+    assert reviewer.get(queue).status_code == 403
+    assert reviewer.post(approve).status_code == 403
+    reviewer.force_authenticate(
+        user=User.objects.create_superuser(email="admin@unicesar.edu.co", institutional_id="100")
+    )
+    assert [str(row["id"]) for row in reviewer.get(queue).data["results"]] == [str(user.pk)]
+    detail = reverse("core:user-detail", args=[user.pk])
+    assert reviewer.patch(detail, {"is_active": True}).status_code == 400
+    assert reviewer.post(approve).status_code == 204
+    assert api_client.post(TOKEN_URL, credentials).status_code == 200
+    assert reviewer.patch(detail, {"is_active": False}).status_code == 200
+    assert reviewer.get(queue).data["count"] == 0
+    assert reviewer.post(approve).status_code == 404
+    user.refresh_from_db()
+    assert not user.is_active
+
+
 class TestPrivacyAcceptance:
     @pytest.fixture
     def old_user(self):
