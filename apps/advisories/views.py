@@ -24,7 +24,8 @@ from . import selectors, services
 from .models import AdvisoryAppointment, AdvisoryTopic
 from .serializers import (
     MANAGE_ADVISORIES,
-    AdvisoryReasonSerializer,
+    AdvisoryRejectSerializer,
+    AdvisoryStaffCancelSerializer,
     AdvisoryTopicSerializer,
     AgendaAppointmentSerializer,
     AgendaQuerySerializer,
@@ -266,33 +267,39 @@ class ApproveView(ManageAdvisoriesMixin, APIView):
 class RejectView(ManageAdvisoriesMixin, APIView):
     @extend_schema(
         summary="Rechazar una solicitud de asesoría",
-        description="Solo una solicitud pendiente. El motivo es obligatorio y se envía por correo.",
-        request=AdvisoryReasonSerializer,
+        description=(
+            "Solo una solicitud pendiente. El motivo es obligatorio y se envía por correo. "
+            "`reason_category` (opcional por ahora) es la categoría para las estadísticas."
+        ),
+        request=AdvisoryRejectSerializer,
         responses={200: ManageAppointmentDetailSerializer, 409: INVALID_TRANSITION},
         tags=TAGS,
     )
     def post(self, request, pk):
         appointment = get_object_or_404(AdvisoryAppointment, pk=pk)
-        data = AdvisoryReasonSerializer(data=request.data)
+        data = AdvisoryRejectSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        services.reject_appointment(appointment, request.user, data.validated_data["reason"])
+        services.reject_appointment(appointment, request.user, **data.validated_data)
         return _manage_detail(pk)
 
 
 class ManageCancelView(ManageAdvisoriesMixin, APIView):
     @extend_schema(
         summary="Cancelar una asesoría (personal)",
-        description="Pendiente o aprobada, en cualquier momento. El motivo es obligatorio.",
-        request=AdvisoryReasonSerializer,
+        description=(
+            "Pendiente o aprobada, en cualquier momento. El motivo es obligatorio. "
+            "`reason_category` (opcional por ahora) es la categoría para las estadísticas."
+        ),
+        request=AdvisoryStaffCancelSerializer,
         responses={200: ManageAppointmentDetailSerializer, 409: INVALID_TRANSITION},
         tags=TAGS,
     )
     def post(self, request, pk):
         appointment = get_object_or_404(AdvisoryAppointment, pk=pk)
-        data = AdvisoryReasonSerializer(data=request.data)
+        data = AdvisoryStaffCancelSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         services.cancel_appointment(
-            appointment, request.user, reason=data.validated_data["reason"], by_requester=False
+            appointment, request.user, **data.validated_data, by_requester=False
         )
         return _manage_detail(pk)
 

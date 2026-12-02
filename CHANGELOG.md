@@ -4,6 +4,22 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+## [2.4.0] - 2026-12-01
+
+### Agregado
+
+- `GET /api/v1/statistics/powerbi/?from=&to=`: ZIP con los 12 CSV del contrato de análisis de datos (esquema 1.1.0, en `docs/powerbi/`; su `validar_exportacion.py` da CUMPLE) para el tablero de Power BI. Van completos `Hecho_Solicitudes`, las cuatro tablas de hechos por servicio (tablets, espacios, asesorías y capacitaciones), los catálogos y el `Manifiesto`. `Motivo_Categoria` sale de la categoría del rechazo o la cancelación (plan en `docs/plan_exportacion_powerbi.md`). El contrato no da catálogo para el estado de la tablet ni el tipo de espacio: se exportan `BUENO`/`NOVEDADES`/`DANADA` y `SALA_ESTUDIO`/`SALA_REUNIONES`/`SALA_MULTIMEDIA`/`CUBICULO`/`LABORATORIO`. Solo administrador; cada descarga queda en «Exportaciones a Power BI» del admin.
+- Catálogo de programas P01-P35 con sus alias, sembrado desde las hojas `Programas` y `Alias_Programas` del contrato. El admin de programas lista los programas escritos que ningún alias reconoce (salen como P35).
+- Semanas de exámenes y recesos de cada periodo académico, en el admin («Eventos del calendario académico»). Salen en `Dim_CalendarioAcademico` junto a los periodos.
+- `reason_category` (opcional por ahora) al rechazar o cancelar como personal: asesorías (`manage/appointments/{id}/reject/` y `cancel/`), espacios (`manage/reservations/{id}/reject/` y `cancel/`), tablets (`manage/loans/{id}/cancel/`) y capacitaciones (`requests/manage/{id}/reject/` y `cancel/`). Para rechazar: `NOT_AVAILABLE`, `NOT_ACADEMIC`, `OUTSIDE_HOURS`, `REQUIREMENTS_NOT_MET`, `OVER_CAPACITY`, `INSTITUTIONAL_BLOCK` u `OTHER`; para cancelar, también `CANCELLED_BY_USER`, y en tablets `NOT_PICKED_UP`. Se guarda en el historial (`ServiceRequestHistory.reason_category`) junto al motivo escrito, que no cambia.
+- El sistema pone la categoría solo: `CANCELLED_BY_USER` cuando el usuario cancela o reprograma, `INSTITUTIONAL_BLOCK` cuando un bloqueo cancela reservas, `EXPIRED_UNAPPROVED` a la reserva que empezó sin aprobarse y `NOT_PICKED_UP` a la tablet que nadie recogió.
+- `CORS_EXPOSE_HEADERS = ["Content-Disposition"]`: la web lee el nombre de los archivos descargados.
+
+### Al desplegar
+
+- En Render, **antes del merge**: `POWERBI_HMAC_KEY` con `python -c "import secrets; print(secrets.token_hex(32))"`. Guardar una copia fuera de Render y no cambiarla nunca sin avisar a análisis de datos: todos los `Usuario_Anonimo` cambiarían.
+- En el admin: los periodos académicos (nombre `AAAA-N`, p. ej. `2026-2`) y sus semanas de exámenes y recesos. Revisar «Programas sin alias» en el admin de programas.
+
 ## [2.3.0] - 2026-11-25
 
 ### Agregado

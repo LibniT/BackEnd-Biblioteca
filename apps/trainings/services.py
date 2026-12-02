@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException, NotFound, ValidationError
 
-from apps.core.models import RequestStatus, RequestType, ServiceRequest, User
+from apps.core.models import ReasonCategory, RequestStatus, RequestType, ServiceRequest, User
 from apps.core.services import change_status, note_change, open_request
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
@@ -140,7 +140,18 @@ def transition(training: TrainingRequest, action: str, actor: User, **data) -> T
     reason = _APPLY[action](training, data)
     training.save()
     new_status = target or service_request.status
-    change_status(service_request, actor, new_status, reason, close=new_status in FINAL_STATUSES)
+    # Only the reject and cancel serializers send a category; the requester's is fixed.
+    category = data.get("reason_category", "")
+    if action == CANCEL_OWN:
+        category = ReasonCategory.CANCELLED_BY_USER
+    change_status(
+        service_request,
+        actor,
+        new_status,
+        reason,
+        close=new_status in FINAL_STATUSES,
+        reason_category=category,
+    )
     if action in EVENTS:
         notify(
             EVENTS[action], service_request.requester, _context(training, reason), service_request

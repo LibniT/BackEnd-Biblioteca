@@ -3,8 +3,13 @@
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
-from apps.core.models import Campus, EducationLevel, RequestStatus
-from apps.core.serializers import REQUESTER_FIELDS, RequesterDataSerializer, SignatureSerializer
+from apps.core.models import TABLET_CANCEL_CATEGORIES, Campus, EducationLevel, RequestStatus
+from apps.core.serializers import (
+    REQUESTER_FIELDS,
+    RequesterDataSerializer,
+    SignatureSerializer,
+    reason_category_field,
+)
 
 from .models import (
     DeviceCondition,
@@ -403,3 +408,7 @@ class IncidentQuerySerializer(serializers.Serializer):
     # "from" is a Python keyword: declared through the class namespace.
     locals()["from"] = serializers.DateField(required=False)
     to = serializers.DateField(required=False)
+
+
+class StaffCancelLoanSerializer(CancelLoanSerializer):
+    reason_category = reason_category_field(TABLET_CANCEL_CATEGORIES)

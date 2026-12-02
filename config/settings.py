@@ -28,6 +28,7 @@ env = environ.Env(
     EMAIL_HOST_PASSWORD=(str, ""),
     EMAIL_USE_TLS=(bool, True),
     DEFAULT_FROM_EMAIL=(str, "Biblioteca UPC <no-reply@localhost>"),
+    POWERBI_HMAC_KEY=(str, ""),
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
@@ -155,7 +156,7 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "API Biblioteca UPC",
     "DESCRIPTION": "Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).",
-    "VERSION": "2.3.0",
+    "VERSION": "2.4.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     # Several models have a `status` field with different choices; name each enum.
@@ -163,6 +164,9 @@ SPECTACULAR_SETTINGS = {
         "SpaceStatusEnum": "apps.spaces.models.SpaceStatus",
         "DayOfWeekEnum": "apps.core.models.DayOfWeek",
         "RequestStatusEnum": "apps.core.models.RequestStatus",
+        "RejectReasonCategoryEnum": "apps.core.serializers.reject_category_choices",
+        "StaffCancelReasonCategoryEnum": "apps.core.serializers.staff_cancel_category_choices",
+        "TabletCancelReasonCategoryEnum": "apps.core.serializers.tablet_cancel_category_choices",
         "RequestTypeEnum": "apps.core.models.RequestType",
         "ModalityEnum": "apps.core.models.Modality",
         "AdvisoryModalityEnum": "apps.advisories.serializers.ADVISORY_MODALITIES",
@@ -173,6 +177,8 @@ SPECTACULAR_SETTINGS = {
 
 CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
 CORS_ALLOW_CREDENTIALS = True
+# The web reads the downloaded file's name from here (exports and Power BI ZIP).
+CORS_EXPOSE_HEADERS = ["Content-Disposition"]
 
 # --- Integrations -----------------------------------------------------------
 # Public catalog (OPAC) of Koha. Empty = not configured: the portal reports the
@@ -182,6 +188,10 @@ KOHA_OPAC_URL = env("KOHA_OPAC_URL")
 # False: do not check from the server whether the OPAC answers (the university may block
 # or delay foreign servers such as Render's); a configured URL counts as available.
 KOHA_OPAC_CHECK = env("KOHA_OPAC_CHECK")
+# Key of Usuario_Anonimo in the Power BI export (HMAC-SHA256 of the user id). Empty = the
+# export answers 503. Never rotate it without telling the data team: every id would change.
+POWERBI_HMAC_KEY = env("POWERBI_HMAC_KEY")
+
 # Staff interface of Koha (answer 1.5: the library staff log in there). Empty = not shown.
 KOHA_STAFF_URL = env("KOHA_STAFF_URL")
 

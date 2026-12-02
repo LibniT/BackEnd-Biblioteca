@@ -28,7 +28,9 @@ from .serializers import (
     PublicTrainingLineSerializer,
     RateTrainingSerializer,
     ReasonSerializer,
+    RejectTrainingSerializer,
     RequiredReasonSerializer,
+    StaffCancelTrainingSerializer,
     TrainingInboxQuerySerializer,
     TrainingLineSerializer,
     TrainingRequestCreateSerializer,
@@ -316,9 +318,10 @@ TrainingRejectView = _action_view(
     "TrainingRejectView",
     ManageTrainingActionView,
     services.REJECT,
-    RequiredReasonSerializer,
+    RejectTrainingSerializer,
     "Rechazar solicitud de capacitación",
-    "Pendiente o con fecha propuesta. El motivo es obligatorio (CA2). Notifica al usuario.",
+    "Pendiente o con fecha propuesta. El motivo es obligatorio (CA2). Notifica al usuario. "
+    "`reason_category` (opcional por ahora) es la categoría para las estadísticas.",
 )
 TrainingProposeDateView = _action_view(
     "TrainingProposeDateView",
@@ -349,9 +352,10 @@ TrainingManageCancelView = _action_view(
     "TrainingManageCancelView",
     ManageTrainingActionView,
     services.CANCEL,
-    RequiredReasonSerializer,
+    StaffCancelTrainingSerializer,
     "Cancelar solicitud (personal)",
-    "Pendiente, con fecha propuesta o aprobada. El motivo es obligatorio.",
+    "Pendiente, con fecha propuesta o aprobada. El motivo es obligatorio. "
+    "`reason_category` (opcional por ahora) es la categoría para las estadísticas.",
 )
 TrainingAcceptDateView = _action_view(
     "TrainingAcceptDateView",
