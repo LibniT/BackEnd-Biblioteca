@@ -12,12 +12,15 @@ from .views import (
     MyProfileView,
     MyRequestDetailView,
     MyRequestListView,
+    PendingUserListView,
     PermissionListView,
     PersonLookupView,
     RegisterView,
+    RegistrationRequestView,
     RoleListView,
     TokenObtainView,
     TokenRefreshThrottledView,
+    UserApproveView,
     UserDetailView,
     UserExtraPermissionsView,
     UserRoleDetailView,
@@ -34,7 +37,9 @@ urlpatterns = [
     path("permissions/", PermissionListView.as_view(), name="permission-list"),
     path("users/", UserSearchView.as_view(), name="user-search"),
     path("users/lookup/", PersonLookupView.as_view(), name="person-lookup"),
+    path("users/pending/", PendingUserListView.as_view(), name="user-pending-list"),
     path("users/<uuid:user_id>/", UserDetailView.as_view(), name="user-detail"),
+    path("users/<uuid:user_id>/approve/", UserApproveView.as_view(), name="user-approve"),
     path("users/<uuid:user_id>/roles/", UserRoleListView.as_view(), name="user-role-list"),
     path(
         "users/<uuid:user_id>/permissions/",
@@ -61,6 +66,11 @@ urlpatterns = [
     path("me/privacy-acceptance/", MyPrivacyAcceptanceView.as_view(), name="my-privacy-acceptance"),
     # Registration and JWT (HU-05 / Sprint 2)
     path("register/", RegisterView.as_view(), name="register"),
+    path(
+        "registration-requests/",
+        RegistrationRequestView.as_view(),
+        name="registration-request",
+    ),
     path("token/", TokenObtainView.as_view(), name="token-obtain-pair"),
     path("token/refresh/", TokenRefreshThrottledView.as_view(), name="token-refresh"),
 ]

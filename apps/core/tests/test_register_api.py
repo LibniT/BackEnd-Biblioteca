@@ -10,6 +10,7 @@ from apps.core.serializers import (
     EMAIL_TAKEN_MESSAGE,
     ID_TAKEN_MESSAGE,
     PRIVACY_REQUIRED_MESSAGE,
+    STAFF_MUST_REQUEST_MESSAGE,
     STUDENT_DATA_MESSAGE,
 )
 from apps.system_config.models import GeneralParameter
@@ -125,10 +126,13 @@ class TestRegister:
             "semester": [STUDENT_DATA_MESSAGE],
         }
 
-    def test_teachers_do_not_need_program_or_semester(self, api_client):
-        response = register(api_client, user_type=UserType.TEACHER, program=None, semester=None)
+    @pytest.mark.parametrize("user_type", [UserType.TEACHER, UserType.ADMINISTRATIVE])
+    def test_teachers_and_staff_must_request_an_account(self, api_client, user_type):
+        response = register(api_client, user_type=user_type, program=None, semester=None)
 
-        assert response.status_code == 201
+        assert response.status_code == 400
+        assert response.json()["user_type"] == [STAFF_MUST_REQUEST_MESSAGE]
+        assert not User.objects.exists()
 
     def test_profile_fields_are_validated(self, api_client):
         response = register(api_client, phone="12345")

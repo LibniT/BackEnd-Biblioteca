@@ -17,6 +17,7 @@ from apps.core.rbac import (
     FACILITATOR_ROLE_CODE,
     MANAGE_ROLES,
     SPACES_MANAGER_ROLE_CODE,
+    STAFF_ROLE_ONLY,
 )
 from apps.portal.views import MANAGE_CONTENT, MANAGE_RESOURCES
 from apps.spaces.views import MANAGE_RESERVATIONS, MANAGE_SPACES
@@ -95,6 +96,11 @@ def student():
     return make_user("ana@unicesar.edu.co", "1001", program="Ingeniería de Sistemas")
 
 
+@pytest.fixture
+def teacher():
+    return make_user("luis@unicesar.edu.co", "2001", user_type=UserType.TEACHER)
+
+
 def client_for(user):
     client = APIClient()
     client.force_authenticate(user=user)
@@ -148,11 +154,11 @@ class TestCatalog:
 
 
 class TestAssignRole:
-    def test_ca1_assigned_role_permissions_become_effective(self, admin, student, staff_role):
-        assert not student.has_perm("spaces.approve_reservation")
+    def test_ca1_assigned_role_permissions_become_effective(self, admin, teacher, staff_role):
+        assert not teacher.has_perm("spaces.approve_reservation")
 
         response = client_for(admin).post(
-            user_roles_url(student), {"role": staff_role.pk}, format="json"
+            user_roles_url(teacher), {"role": staff_role.pk}, format="json"
         )
 
         assert response.status_code == 201
@@ -162,41 +168,63 @@ class TestAssignRole:
             "name": "Facilitador",
         }
         assert response.json()["assigned_by"] == admin.email
-        assert User.objects.get(pk=student.pk).has_perm("spaces.approve_reservation")
-        assert UserRole.objects.get(user=student, role=staff_role).assigned_by == admin
+        assert User.objects.get(pk=teacher.pk).has_perm("spaces.approve_reservation")
+        assert UserRole.objects.get(user=teacher, role=staff_role).assigned_by == admin
 
-    def test_role_cannot_be_assigned_twice(self, admin, student, staff_role):
-        UserRole.objects.create(user=student, role=staff_role)
+    def test_role_cannot_be_assigned_twice(self, admin, teacher, staff_role):
+        UserRole.objects.create(user=teacher, role=staff_role)
         response = client_for(admin).post(
-            user_roles_url(student), {"role": staff_role.pk}, format="json"
+            user_roles_url(teacher), {"role": staff_role.pk}, format="json"
         )
         assert response.status_code == 400
         assert response.json()["role"] == ["El usuario ya tiene este rol."]
 
-    def test_inactive_role_cannot_be_assigned(self, admin, student, staff_role):
+    def test_inactive_role_cannot_be_assigned(self, admin, teacher, staff_role):
         staff_role.is_active = False
         staff_role.save()
+        response = client_for(admin).post(
+            user_roles_url(teacher), {"role": staff_role.pk}, format="json"
+        )
+        assert response.status_code == 400
+
+    def test_admin_role_is_not_assigned_from_the_app(self, admin, teacher, admin_role):
+        response = client_for(admin).post(
+            user_roles_url(teacher), {"role": admin_role.pk}, format="json"
+        )
+        assert response.status_code == 400
+        assert response.json()["role"] == [ADMIN_ROLE_LOCKED]
+        assert not UserRole.objects.filter(user=teacher, role=admin_role).exists()
+
+    def test_unknown_role_is_rejected(self, admin, teacher):
+        response = client_for(admin).post(user_roles_url(teacher), {"role": 999}, format="json")
+        assert response.status_code == 400
+        assert response.json()["role"] == ["El rol no existe."]
+
+    def test_students_cannot_get_staff_roles(self, admin, student, staff_role):
         response = client_for(admin).post(
             user_roles_url(student), {"role": staff_role.pk}, format="json"
         )
         assert response.status_code == 400
+        assert response.json()["role"] == [STAFF_ROLE_ONLY]
+        assert not student.user_roles.exists()
 
-    def test_admin_role_is_not_assigned_from_the_app(self, admin, student, admin_role):
+    def test_pending_accounts_cannot_get_roles(self, admin, staff_role):
+        pending = make_user(
+            "nuevo@unicesar.edu.co",
+            "2002",
+            user_type=UserType.ADMINISTRATIVE,
+            is_active=False,
+            approved_at=None,
+        )
         response = client_for(admin).post(
-            user_roles_url(student), {"role": admin_role.pk}, format="json"
+            user_roles_url(pending), {"role": staff_role.pk}, format="json"
         )
         assert response.status_code == 400
-        assert response.json()["role"] == [ADMIN_ROLE_LOCKED]
-        assert not UserRole.objects.filter(user=student, role=admin_role).exists()
+        assert response.json()["role"] == [STAFF_ROLE_ONLY]
 
-    def test_unknown_role_is_rejected(self, admin, student):
-        response = client_for(admin).post(user_roles_url(student), {"role": 999}, format="json")
-        assert response.status_code == 400
-        assert response.json()["role"] == ["El rol no existe."]
-
-    def test_lists_roles_of_a_user(self, admin, student, staff_role):
-        UserRole.objects.create(user=student, role=staff_role, assigned_by=admin)
-        response = client_for(admin).get(user_roles_url(student))
+    def test_lists_roles_of_a_user(self, admin, teacher, staff_role):
+        UserRole.objects.create(user=teacher, role=staff_role, assigned_by=admin)
+        response = client_for(admin).get(user_roles_url(teacher))
         assert response.status_code == 200
         assert [ur["role"]["code"] for ur in response.json()] == ["facilitador"]
 

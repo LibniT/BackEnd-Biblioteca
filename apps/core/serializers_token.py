@@ -7,6 +7,9 @@ from .models import User
 
 INVALID_CREDENTIALS_MESSAGE = "El correo o la contraseña no son correctos."
 INACTIVE_ACCOUNT_MESSAGE = "Tu cuenta está desactivada. Comunícate con la biblioteca."
+PENDING_ACCOUNT_MESSAGE = (
+    "Tu solicitud de cuenta está en revisión. Podrás ingresar cuando la biblioteca la apruebe."
+)
 # simplejwt's Spanish catalog marks these as fuzzy, so they would come out in English.
 SESSION_EXPIRED_MESSAGE = "Tu sesión expiró o no es válida. Inicia sesión de nuevo."
 
@@ -22,7 +25,9 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             # a wrong password stays a 401, so this does not reveal which accounts exist.
             user = User.objects.filter(email=attrs.get(self.username_field)).first()
             if user and not user.is_active and user.check_password(attrs.get("password")):
-                raise exceptions.PermissionDenied(INACTIVE_ACCOUNT_MESSAGE) from None
+                pending = user.approved_at is None
+                message = PENDING_ACCOUNT_MESSAGE if pending else INACTIVE_ACCOUNT_MESSAGE
+                raise exceptions.PermissionDenied(message) from None
             raise
 
     @classmethod
