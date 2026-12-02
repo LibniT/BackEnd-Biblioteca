@@ -15,7 +15,14 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException, ValidationError
 
-from apps.core.models import Modality, RequestStatus, RequestType, ServiceRequest, User
+from apps.core.models import (
+    Modality,
+    ReasonCategory,
+    RequestStatus,
+    RequestType,
+    ServiceRequest,
+    User,
+)
 from apps.core.services import change_status, close_each, note_change, open_request
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
@@ -157,10 +164,12 @@ def _requester_deadline(service_request, appointment: AdvisoryAppointment) -> No
 
 
 @transaction.atomic
-def cancel_appointment(appointment: AdvisoryAppointment, actor, *, reason="", by_requester):
+def cancel_appointment(
+    appointment: AdvisoryAppointment, actor, *, reason="", by_requester, reason_category=""
+):
     """Cancel a pending or approved request. The requester only until `cancel-min-hours`
     before the date (table 2.5) and the reason is optional; the staff at any time, with
-    a reason."""
+    a reason. `reason_category` is the staff's closed reason; the requester's is fixed."""
     reason = (reason or "").strip()
     if not by_requester and not reason:
         raise ValidationError({"reason": ["Indica el motivo de la cancelación."]})
@@ -170,7 +179,16 @@ def cancel_appointment(appointment: AdvisoryAppointment, actor, *, reason="", by
     if by_requester:
         _requester_deadline(service_request, appointment)
     reason = reason or "Cancelada por el usuario."
-    change_status(service_request, actor, RequestStatus.CANCELLED, reason, close=True)
+    if by_requester:
+        reason_category = ReasonCategory.CANCELLED_BY_USER
+    change_status(
+        service_request,
+        actor,
+        RequestStatus.CANCELLED,
+        reason,
+        close=True,
+        reason_category=reason_category,
+    )
     appointment.cancelled_at = timezone.now()
     appointment.save(update_fields=["cancelled_at", "updated_at"])
     notify(
@@ -199,6 +217,7 @@ def reschedule_appointment(appointment: AdvisoryAppointment, user, changes: dict
         RequestStatus.CANCELLED,
         f"Reprogramada por el usuario: nueva solicitud #{new.service_request_id}.",
         close=True,
+        reason_category=ReasonCategory.CANCELLED_BY_USER,
     )
     appointment.cancelled_at = timezone.now()
     appointment.save(update_fields=["cancelled_at", "updated_at"])
@@ -295,14 +314,21 @@ def approve_appointment(
 
 
 @transaction.atomic
-def reject_appointment(appointment: AdvisoryAppointment, actor, reason: str):
+def reject_appointment(appointment: AdvisoryAppointment, actor, reason: str, reason_category=""):
     reason = (reason or "").strip()
     if not reason:
         raise ValidationError({"reason": ["Indica el motivo del rechazo."]})
     service_request = _lock(appointment)
     _check_status(service_request, (RequestStatus.PENDING,), "rechazar")
     appointment = _reload(appointment)
-    change_status(service_request, actor, RequestStatus.REJECTED, reason, close=True)
+    change_status(
+        service_request,
+        actor,
+        RequestStatus.REJECTED,
+        reason,
+        close=True,
+        reason_category=reason_category,
+    )
     notify(
         EventType.REQUEST_REJECTED,
         service_request.requester,

@@ -6,7 +6,19 @@ from django.db import IntegrityError, transaction
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
-from .models import Permission, RequestStatus, RequestType, Role, User, UserRole, UserType
+from .models import (
+    REJECT_CATEGORIES,
+    STAFF_CANCEL_CATEGORIES,
+    TABLET_CANCEL_CATEGORIES,
+    Permission,
+    ReasonCategory,
+    RequestStatus,
+    RequestType,
+    Role,
+    User,
+    UserRole,
+    UserType,
+)
 from .rbac import EXTRA_PERMISSIONS
 from .services import accept_privacy_policy, privacy_policy_version
 from .uploads import delete_replaced, image_error_messages, validate_image
@@ -623,3 +635,36 @@ class AttendanceManualSerializer(serializers.Serializer):
                 {"full_name": ["Escribe el nombre de quien asistió o elige su cuenta."]}
             )
         return attrs
+
+
+def category_choices(categories) -> list[tuple[str, str]]:
+    return [(str(code), ReasonCategory(code).label) for code in categories]
+
+
+def reject_category_choices() -> list[tuple[str, str]]:
+    """For ENUM_NAME_OVERRIDES: the schema names this choice set RejectReasonCategoryEnum."""
+    return category_choices(REJECT_CATEGORIES)
+
+
+def staff_cancel_category_choices() -> list[tuple[str, str]]:
+    return category_choices(STAFF_CANCEL_CATEGORIES)
+
+
+def tablet_cancel_category_choices() -> list[tuple[str, str]]:
+    return category_choices(TABLET_CANCEL_CATEGORIES)
+
+
+def reason_category_field(categories) -> serializers.ChoiceField:
+    """Closed reason of a rejection or cancellation, for the statistics (Power BI).
+
+    Optional while the web and mobile forms add the list; the written `reason` stays.
+    """
+    codes = [str(category) for category in categories]
+    return serializers.ChoiceField(
+        choices=category_choices(categories),
+        required=False,
+        allow_blank=True,
+        default="",
+        help_text="Categoría del motivo, para las estadísticas. Opcional por ahora.",
+        error_messages={"invalid_choice": f"Categoría no válida. Usa: {', '.join(codes)}."},
+    )

@@ -67,11 +67,18 @@ def open_request(
 
 
 def change_status(
-    service_request: ServiceRequest, actor, new_status: str, reason: str = "", *, close=False
+    service_request: ServiceRequest,
+    actor,
+    new_status: str,
+    reason: str = "",
+    *,
+    close=False,
+    reason_category: str = "",
 ) -> None:
     """Set the request's status, leave a history row with who did it and why, and
     refresh its usage record. `close` stamps closed_at, for final states.
-    `actor` None means the system did it.
+    `actor` None means the system did it. `reason_category` is the closed reason of a
+    rejection or cancellation (ReasonCategory), for the statistics.
     """
     previous = service_request.status
     service_request.status = new_status
@@ -86,6 +93,7 @@ def change_status(
         new_status=new_status,
         changed_by=actor,
         reason=reason,
+        reason_category=reason_category,
     )
     update_usage_status(service_request)
 

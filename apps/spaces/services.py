@@ -7,7 +7,7 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from apps.core.models import RequestStatus, RequestType, ServiceRequest, UserType
+from apps.core.models import ReasonCategory, RequestStatus, RequestType, ServiceRequest, UserType
 from apps.core.services import change_status, close_each, note_change, open_request
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
@@ -285,6 +285,7 @@ def cancel_reservation(
     reason: str,
     *,
     statuses: tuple = CANCELLABLE_STATUSES,
+    reason_category: str = "",
 ) -> SpaceReservation:
     """Cancel one space reservation (HU-19 inbox and HU-20 blocks reuse it).
 
@@ -317,7 +318,14 @@ def cancel_reservation(
         if previous_status not in statuses:
             raise ValidationError({"detail": [NOT_CANCELLABLE_MESSAGE]})
 
-        change_status(service_request, actor, RequestStatus.CANCELLED, reason, close=True)
+        change_status(
+            service_request,
+            actor,
+            RequestStatus.CANCELLED,
+            reason,
+            close=True,
+            reason_category=reason_category,
+        )
         notify(
             EventType.REQUEST_CANCELLED,
             service_request.requester,
@@ -354,6 +362,7 @@ def cancel_own_reservation(reservation: SpaceReservation, user, reason: str = ""
         user,
         (reason or "").strip() or OWN_CANCEL_REASON,
         statuses=OWN_CANCELLABLE_STATUSES,
+        reason_category=ReasonCategory.CANCELLED_BY_USER,
     )
 
 
@@ -446,7 +455,9 @@ def approve_reservation(reservation: SpaceReservation, actor, reason: str = "") 
     return {"valid": True, "reservation": reservation}
 
 
-def reject_reservation(reservation: SpaceReservation, actor, reason: str) -> SpaceReservation:
+def reject_reservation(
+    reservation: SpaceReservation, actor, reason: str, reason_category: str = ""
+) -> SpaceReservation:
     """Reject a pending reservation with a mandatory reason (HU-19).
 
     Closes the request (closed_at), records the history and notifies the requester
@@ -464,7 +475,14 @@ def reject_reservation(reservation: SpaceReservation, actor, reason: str) -> Spa
         if service_request.status not in REJECTABLE_STATUSES:
             raise ValidationError({"detail": [NOT_REJECTABLE_MESSAGE]})
 
-        change_status(service_request, actor, RequestStatus.REJECTED, reason, close=True)
+        change_status(
+            service_request,
+            actor,
+            RequestStatus.REJECTED,
+            reason,
+            close=True,
+            reason_category=reason_category,
+        )
         notify(
             EventType.REQUEST_REJECTED,
             service_request.requester,
@@ -621,7 +639,14 @@ def create_space_block(
         cancellation_reason = BLOCK_CANCELLATION_REASON.format(reason=reason)
         for reservation in affected_reservations(space, start_date, end_date, start_time, end_time):
             try:
-                cancelled.append(cancel_reservation(reservation, actor, cancellation_reason))
+                cancelled.append(
+                    cancel_reservation(
+                        reservation,
+                        actor,
+                        cancellation_reason,
+                        reason_category=ReasonCategory.INSTITUTIONAL_BLOCK,
+                    )
+                )
             except ValidationError:
                 # Closed by someone else after the lookup: nothing left to cancel.
                 # cancel_reservation() runs in its own savepoint, so the block stays.
@@ -697,7 +722,14 @@ def _close_past_reservation(reservation: SpaceReservation, now: datetime.datetim
         change_status(service_request, None, RequestStatus.COMPLETED, COMPLETED_REASON, close=True)
         return RequestStatus.COMPLETED
     if service_request.status in UNDECIDED_STATUSES and start <= now:
-        change_status(service_request, None, RequestStatus.CANCELLED, EXPIRED_REASON, close=True)
+        change_status(
+            service_request,
+            None,
+            RequestStatus.CANCELLED,
+            EXPIRED_REASON,
+            close=True,
+            reason_category=ReasonCategory.EXPIRED_UNAPPROVED,
+        )
         notify(
             EventType.REQUEST_CANCELLED,
             service_request.requester,

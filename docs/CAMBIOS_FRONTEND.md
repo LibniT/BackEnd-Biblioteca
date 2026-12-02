@@ -391,6 +391,27 @@ Todo se agrega: ningún campo, ruta ni estado cambió de nombre.
 
 La página `autoarchivo` ya viene con los títulos `## Procedimiento`, `## Requisitos`, `## Formatos` y `## Metadatos`. La biblioteca solo cambia el texto `[PENDIENTE]` por las viñetas y la publica.
 
+## 12. Versión 2.4.0 (sin publicar): exportación a Power BI 🟢
+
+Solo administrador (permiso `statistics.view_reports`). Web y móvil no arman, traducen ni resumen nada: llaman y descargan.
+
+- `GET statistics/powerbi/?from=AAAA-MM-DD&to=AAAA-MM-DD` responde un ZIP (`application/zip`) con los 12 CSV que pide análisis de datos. Las fechas son el día en que se hizo la solicitud, hora de Bogotá, y las dos se incluyen. Sin `from`: desde la primera solicitud. Sin `to`: hasta hoy.
+- El nombre del archivo viene en `Content-Disposition` (`BiblioUPC_Exportacion_<from>_<to>.zip`). Desde esta versión la web puede leer ese encabezado; vale también para `statistics/export/`.
+- Errores: 400 si `from` es posterior a `to` o una fecha no es válida; 403 sin permiso; 503 con `message` si el servidor no tiene configurada la exportación.
+- En móvil: guardar o compartir el ZIP con las opciones del sistema.
+- El reporte `statistics/export/` (Excel, CSV, PDF) sigue igual: es el que se lee en pantalla. Ojo: ese filtra por la fecha del servicio y Power BI por la fecha de la solicitud, así que los totales del mismo rango pueden no coincidir.
+
+### Categoría del motivo al rechazar o cancelar (personal) 🟢
+
+Nada se rompe: el campo es **opcional** por ahora. Cuando web y móvil lo envíen, pasará a obligatorio (se avisará antes).
+
+- En el formulario de **rechazo** y de **cancelación por el personal** de asesorías, espacios, tablets y capacitaciones, agregar una lista cerrada `reason_category` junto al motivo escrito (`reason`, que sigue igual).
+- Rechazo: `NOT_AVAILABLE` (Sin disponibilidad), `NOT_ACADEMIC` (No corresponde a un proceso académico), `OUTSIDE_HOURS` (Fuera del horario de atención), `REQUIREMENTS_NOT_MET` (No cumple requisitos o condiciones de uso), `OVER_CAPACITY` (Supera la capacidad del espacio), `INSTITUTIONAL_BLOCK` (Bloqueo por actividad institucional), `OTHER` (Otro motivo).
+- Cancelación por el personal: los mismos y `CANCELLED_BY_USER` (Cancelada por el usuario, si la persona pidió cancelar por teléfono o en persona). En tablets, también `NOT_PICKED_UP` (No se recogió a tiempo), para cerrar a mano un préstamo que nadie recogió.
+- Un código que no está en la lista responde 400 con `reason_category`.
+- **Las cancelaciones del propio usuario no cambian**: el backend pone `CANCELLED_BY_USER` solo.
+- En `docs/schema.yml` son `RejectReasonCategoryEnum`, `StaffCancelReasonCategoryEnum` y `TabletCancelReasonCategoryEnum`. Los cuerpos de esas peticiones cambiaron de nombre (`AdvisoryReason` → `AdvisoryReject` / `AdvisoryStaffCancel`, `ReservationAction` → `ReservationReject` / `ReservationStaffCancel`, `CancelLoan` → `StaffCancelLoan`, `RequiredReason` → `RejectTraining` / `StaffCancelTraining`), con los mismos campos más `reason_category`: si generan tipos desde el esquema, regenérenlos.
+
 ---
 
 ## Valores que la administración puede cambiar

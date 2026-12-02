@@ -51,6 +51,8 @@ from .serializers import (
     ReservationInboxQuerySerializer,
     ReservationInboxSerializer,
     ReservationModifySerializer,
+    ReservationRejectSerializer,
+    ReservationStaffCancelSerializer,
     SpaceBlockConflictSerializer,
     SpaceBlockCreateSerializer,
     SpaceBlockSerializer,
@@ -566,14 +568,16 @@ class ReservationManageDetailView(ManageReservationsMixin, RetrieveAPIView):
 class ReservationActionView(ManageReservationsMixin, APIView):
     """Base of approve / reject / cancel: runs `perform()` on the reservation."""
 
-    def perform(self, reservation, actor, reason: str) -> dict | None:
+    input_serializer = ReservationActionSerializer
+
+    def perform(self, reservation, actor, reason: str, reason_category: str = "") -> dict | None:
         raise NotImplementedError
 
     def post(self, request, pk):
         reservation = get_object_or_404(selectors.reservation_detail(), pk=pk)
-        serializer = ReservationActionSerializer(data=request.data)
+        serializer = self.input_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        result = self.perform(reservation, request.user, serializer.validated_data["reason"])
+        result = self.perform(reservation, request.user, **serializer.validated_data)
         if result is not None and not result["valid"]:
             return _reservation_error_response(result)
         return _detail_response(request, pk)
@@ -592,7 +596,7 @@ class ReservationActionView(ManageReservationsMixin, APIView):
     tags=TAGS,
 )
 class ReservationApproveView(ReservationActionView):
-    def perform(self, reservation, actor, reason):
+    def perform(self, reservation, actor, reason, reason_category=""):
         return services.approve_reservation(reservation, actor, reason)
 
 
@@ -600,15 +604,18 @@ class ReservationApproveView(ReservationActionView):
     summary="Rechazar reserva (administración)",
     description=(
         "Pendiente → Rechazada, con motivo obligatorio. Cierra la solicitud, queda en el "
-        "historial y se notifica al solicitante. Sin motivo u otro estado responde 400."
+        "historial y se notifica al solicitante. Sin motivo u otro estado responde 400. "
+        "`reason_category` (opcional por ahora) es la categoría para las estadísticas."
     ),
-    request=ReservationActionSerializer,
+    request=ReservationRejectSerializer,
     responses={200: ReservationDetailSerializer},
     tags=TAGS,
 )
 class ReservationRejectView(ReservationActionView):
-    def perform(self, reservation, actor, reason):
-        services.reject_reservation(reservation, actor, reason)
+    input_serializer = ReservationRejectSerializer
+
+    def perform(self, reservation, actor, reason, reason_category=""):
+        services.reject_reservation(reservation, actor, reason, reason_category)
 
 
 @extend_schema(
@@ -616,15 +623,18 @@ class ReservationRejectView(ReservationActionView):
     description=(
         "Pendiente, Aprobada, En curso o con nueva fecha propuesta → Cancelada, con motivo "
         "obligatorio. Cierra la solicitud, queda en el historial y se notifica al "
-        "solicitante. Sin motivo, otro estado o una reserva que ya terminó responde 400."
+        "solicitante. Sin motivo, otro estado o una reserva que ya terminó responde 400. "
+        "`reason_category` (opcional por ahora) es la categoría para las estadísticas."
     ),
-    request=ReservationActionSerializer,
+    request=ReservationStaffCancelSerializer,
     responses={200: ReservationDetailSerializer},
     tags=TAGS,
 )
 class ReservationCancelView(ReservationActionView):
-    def perform(self, reservation, actor, reason):
-        services.cancel_reservation(reservation, actor, reason)
+    input_serializer = ReservationStaffCancelSerializer
+
+    def perform(self, reservation, actor, reason, reason_category=""):
+        services.cancel_reservation(reservation, actor, reason, reason_category=reason_category)
 
 
 # --- Blocks (HU-20) --------------------------------------------------------------------

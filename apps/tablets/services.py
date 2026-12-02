@@ -17,7 +17,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException, ValidationError
 
-from apps.core.models import RequestStatus, RequestType, ServiceRequest, User
+from apps.core.models import ReasonCategory, RequestStatus, RequestType, ServiceRequest, User
 from apps.core.services import change_status, close_each, open_request
 from apps.notifications.models import EventType
 from apps.notifications.services import notify
@@ -305,7 +305,9 @@ def receipt_code(loan: TabletLoan, returned: LoanReturn) -> str:
 
 
 @transaction.atomic
-def cancel_loan(loan: TabletLoan, actor, reason: str = "", *, by_requester: bool) -> TabletLoan:
+def cancel_loan(
+    loan: TabletLoan, actor, reason: str = "", *, by_requester: bool, reason_category: str = ""
+) -> TabletLoan:
     """Cancel a reserved loan (APPROVED, not delivered); its tablet is free again.
 
     The requester (`by_requester`) cancels before the block starts, with an optional
@@ -326,7 +328,16 @@ def cancel_loan(loan: TabletLoan, actor, reason: str = "", *, by_requester: bool
         raise ValidationError({"detail": [TOO_LATE_TO_CANCEL_MESSAGE]})
 
     reason = reason or OWN_CANCEL_REASON
-    change_status(service_request, actor, RequestStatus.CANCELLED, reason, close=True)
+    if by_requester:
+        reason_category = ReasonCategory.CANCELLED_BY_USER
+    change_status(
+        service_request,
+        actor,
+        RequestStatus.CANCELLED,
+        reason,
+        close=True,
+        reason_category=reason_category,
+    )
     notify(
         EventType.REQUEST_CANCELLED,
         service_request.requester,
@@ -441,7 +452,14 @@ def _close_unclaimed_loan(loan: TabletLoan) -> str | None:
     )
     if deadline > timezone.now():
         return None
-    change_status(service_request, None, RequestStatus.CANCELLED, NOT_PICKED_UP_REASON, close=True)
+    change_status(
+        service_request,
+        None,
+        RequestStatus.CANCELLED,
+        NOT_PICKED_UP_REASON,
+        close=True,
+        reason_category=ReasonCategory.NOT_PICKED_UP,
+    )
     notify(
         EventType.REQUEST_CANCELLED,
         service_request.requester,

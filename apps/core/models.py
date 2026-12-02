@@ -416,6 +416,41 @@ class RequestStatus(models.TextChoices):
     COMPLETED = "COMPLETED", "Finalizada"
 
 
+class ReasonCategory(models.TextChoices):
+    """Closed reason of a rejection or cancellation (Power BI contract, Motivo_Categoria).
+
+    The written reason stays as free text; this one is what the statistics count.
+    """
+
+    NOT_AVAILABLE = "NOT_AVAILABLE", "Sin disponibilidad"
+    NOT_ACADEMIC = "NOT_ACADEMIC", "No corresponde a un proceso académico"
+    OUTSIDE_HOURS = "OUTSIDE_HOURS", "Fuera del horario de atención"
+    REQUIREMENTS_NOT_MET = "REQUIREMENTS_NOT_MET", "No cumple requisitos o condiciones de uso"
+    OVER_CAPACITY = "OVER_CAPACITY", "Supera la capacidad del espacio"
+    INSTITUTIONAL_BLOCK = "INSTITUTIONAL_BLOCK", "Bloqueo por actividad institucional"
+    CANCELLED_BY_USER = "CANCELLED_BY_USER", "Cancelada por el usuario"
+    EXPIRED_UNAPPROVED = "EXPIRED_UNAPPROVED", "Venció sin ser aprobada"
+    NOT_PICKED_UP = "NOT_PICKED_UP", "No se recogió a tiempo"
+    OTHER = "OTHER", "Otro motivo"
+
+
+# What the staff may choose. The other categories are set by the system: the requester's
+# own cancellation, a space block and the automatic closings.
+REJECT_CATEGORIES = [
+    ReasonCategory.NOT_AVAILABLE,
+    ReasonCategory.NOT_ACADEMIC,
+    ReasonCategory.OUTSIDE_HOURS,
+    ReasonCategory.REQUIREMENTS_NOT_MET,
+    ReasonCategory.OVER_CAPACITY,
+    ReasonCategory.INSTITUTIONAL_BLOCK,
+    ReasonCategory.OTHER,
+]
+# The staff may also cancel on the requester's behalf (they asked by phone, in person).
+STAFF_CANCEL_CATEGORIES = [*REJECT_CATEGORIES, ReasonCategory.CANCELLED_BY_USER]
+# Tablets: the staff also close by hand the loans nobody picked up.
+TABLET_CANCEL_CATEGORIES = [*STAFF_CANCEL_CATEGORIES, ReasonCategory.NOT_PICKED_UP]
+
+
 class ServiceRequest(TimeStampedModel):
     """Every request of every service. The status lives only here (RF-08).
 
@@ -485,6 +520,15 @@ class ServiceRequestHistory(TimeStampedModel):
         help_text="Vacío cuando el cambio lo hace el sistema.",
     )
     reason = models.TextField("motivo", blank=True)
+    reason_category = models.CharField(
+        "categoría del motivo",
+        max_length=30,
+        choices=ReasonCategory.choices,
+        blank=True,
+        # Database default: the code running during the deploy writes rows without it.
+        db_default="",
+        help_text="Solo en rechazos y cancelaciones; vacía en lo anterior a la versión 2.4.0.",
+    )
 
     class Meta:
         ordering = ["created_at"]

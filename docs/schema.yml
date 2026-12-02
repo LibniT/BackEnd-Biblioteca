@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: API Biblioteca UPC
-  version: 2.3.0
+  version: 2.4.0
   description: Backend del Sistema de Gestión de Servicios de la Biblioteca (UPC).
 paths:
   /api/v1/advisories/agenda/:
@@ -424,6 +424,7 @@ paths:
     post:
       operationId: advisories_manage_appointments_cancel_create
       description: Pendiente o aprobada, en cualquier momento. El motivo es obligatorio.
+        `reason_category` (opcional por ahora) es la categoría para las estadísticas.
       summary: Cancelar una asesoría (personal)
       parameters:
       - in: path
@@ -437,13 +438,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AdvisoryReason'
+              $ref: '#/components/schemas/AdvisoryStaffCancel'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/AdvisoryReason'
+              $ref: '#/components/schemas/AdvisoryStaffCancel'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/AdvisoryReason'
+              $ref: '#/components/schemas/AdvisoryStaffCancel'
         required: true
       security:
       - jwtAuth: []
@@ -461,7 +462,8 @@ paths:
     post:
       operationId: advisories_manage_appointments_reject_create
       description: Solo una solicitud pendiente. El motivo es obligatorio y se envía
-        por correo.
+        por correo. `reason_category` (opcional por ahora) es la categoría para las
+        estadísticas.
       summary: Rechazar una solicitud de asesoría
       parameters:
       - in: path
@@ -475,13 +477,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AdvisoryReason'
+              $ref: '#/components/schemas/AdvisoryReject'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/AdvisoryReason'
+              $ref: '#/components/schemas/AdvisoryReject'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/AdvisoryReason'
+              $ref: '#/components/schemas/AdvisoryReject'
         required: true
       security:
       - jwtAuth: []
@@ -4427,7 +4429,7 @@ paths:
       description: Pendiente, Aprobada, En curso o con nueva fecha propuesta → Cancelada,
         con motivo obligatorio. Cierra la solicitud, queda en el historial y se notifica
         al solicitante. Sin motivo, otro estado o una reserva que ya terminó responde
-        400.
+        400. `reason_category` (opcional por ahora) es la categoría para las estadísticas.
       summary: Cancelar reserva (administración)
       parameters:
       - in: path
@@ -4441,13 +4443,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ReservationAction'
+              $ref: '#/components/schemas/ReservationStaffCancel'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/ReservationAction'
+              $ref: '#/components/schemas/ReservationStaffCancel'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/ReservationAction'
+              $ref: '#/components/schemas/ReservationStaffCancel'
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -4463,7 +4465,8 @@ paths:
       operationId: spaces_manage_reservations_reject_create
       description: Pendiente → Rechazada, con motivo obligatorio. Cierra la solicitud,
         queda en el historial y se notifica al solicitante. Sin motivo u otro estado
-        responde 400.
+        responde 400. `reason_category` (opcional por ahora) es la categoría para
+        las estadísticas.
       summary: Rechazar reserva (administración)
       parameters:
       - in: path
@@ -4477,13 +4480,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ReservationAction'
+              $ref: '#/components/schemas/ReservationReject'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/ReservationAction'
+              $ref: '#/components/schemas/ReservationReject'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/ReservationAction'
+              $ref: '#/components/schemas/ReservationReject'
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -4718,6 +4721,42 @@ paths:
           description: ''
         '404':
           description: Los filtros no arrojan datos.
+  /api/v1/statistics/powerbi/:
+    get:
+      operationId: statistics_powerbi_retrieve
+      description: 'ZIP con los 12 CSV del contrato de análisis de datos (esquema
+        1.1.0): hechos de las solicitudes hechas entre `from` y `to` (fecha de la
+        solicitud, hora de Bogotá, ambos días incluidos) y catálogos completos. Sin
+        `from`, desde la primera solicitud; sin `to`, hasta hoy. Sin datos personales.
+        El nombre del archivo viene en `Content-Disposition`. Cada descarga queda
+        auditada.'
+      summary: Exportar a Power BI
+      parameters:
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date
+      tags:
+      - statistics
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+          description: ''
+        '503':
+          description: Falta configurar la clave de `Usuario_Anonimo` en el servidor.
   /api/v1/statistics/summary/:
     get:
       operationId: statistics_summary_retrieve
@@ -5294,7 +5333,7 @@ paths:
       description: 'Solo un préstamo reservado (aún no entregado), en cualquier momento:
         sirve también para cerrar los que nadie recogió. Motivo obligatorio. La tablet
         queda libre, queda en el historial y se notifica al usuario. Otro estado:
-        400.'
+        400. `reason_category` (opcional por ahora) es la categoría para las estadísticas.'
       summary: Cancelar préstamo (personal)
       parameters:
       - in: path
@@ -5308,13 +5347,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CancelLoan'
+              $ref: '#/components/schemas/StaffCancelLoan'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/CancelLoan'
+              $ref: '#/components/schemas/StaffCancelLoan'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/CancelLoan'
+              $ref: '#/components/schemas/StaffCancelLoan'
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -6056,6 +6095,7 @@ paths:
     post:
       operationId: trainings_requests_manage_cancel_create
       description: Pendiente, con fecha propuesta o aprobada. El motivo es obligatorio.
+        `reason_category` (opcional por ahora) es la categoría para las estadísticas.
       summary: Cancelar solicitud (personal)
       parameters:
       - in: path
@@ -6069,13 +6109,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RequiredReason'
+              $ref: '#/components/schemas/StaffCancelTraining'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/RequiredReason'
+              $ref: '#/components/schemas/StaffCancelTraining'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/RequiredReason'
+              $ref: '#/components/schemas/StaffCancelTraining'
         required: true
       security:
       - jwtAuth: []
@@ -6169,7 +6209,8 @@ paths:
     post:
       operationId: trainings_requests_manage_reject_create
       description: Pendiente o con fecha propuesta. El motivo es obligatorio (CA2).
-        Notifica al usuario.
+        Notifica al usuario. `reason_category` (opcional por ahora) es la categoría
+        para las estadísticas.
       summary: Rechazar solicitud de capacitación
       parameters:
       - in: path
@@ -6183,13 +6224,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RequiredReason'
+              $ref: '#/components/schemas/RejectTraining'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/RequiredReason'
+              $ref: '#/components/schemas/RejectTraining'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/RequiredReason'
+              $ref: '#/components/schemas/RejectTraining'
         required: true
       security:
       - jwtAuth: []
@@ -6642,12 +6683,27 @@ components:
       description: |-
         * `IN_PERSON` - Presencial
         * `VIRTUAL` - Virtual
-    AdvisoryReason:
+    AdvisoryReject:
       type: object
       properties:
         reason:
           type: string
           maxLength: 1000
+        reason_category:
+          default: ''
+          description: |-
+            Categoría del motivo, para las estadísticas. Opcional por ahora.
+
+            * `NOT_AVAILABLE` - Sin disponibilidad
+            * `NOT_ACADEMIC` - No corresponde a un proceso académico
+            * `OUTSIDE_HOURS` - Fuera del horario de atención
+            * `REQUIREMENTS_NOT_MET` - No cumple requisitos o condiciones de uso
+            * `OVER_CAPACITY` - Supera la capacidad del espacio
+            * `INSTITUTIONAL_BLOCK` - Bloqueo por actividad institucional
+            * `OTHER` - Otro motivo
+          oneOf:
+          - $ref: '#/components/schemas/RejectReasonCategoryEnum'
+          - $ref: '#/components/schemas/BlankEnum'
       required:
       - reason
     AdvisoryRequester:
@@ -6670,6 +6726,30 @@ components:
       - phone
       - user_type
       - user_type_display
+    AdvisoryStaffCancel:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 1000
+        reason_category:
+          default: ''
+          description: |-
+            Categoría del motivo, para las estadísticas. Opcional por ahora.
+
+            * `NOT_AVAILABLE` - Sin disponibilidad
+            * `NOT_ACADEMIC` - No corresponde a un proceso académico
+            * `OUTSIDE_HOURS` - Fuera del horario de atención
+            * `REQUIREMENTS_NOT_MET` - No cumple requisitos o condiciones de uso
+            * `OVER_CAPACITY` - Supera la capacidad del espacio
+            * `INSTITUTIONAL_BLOCK` - Bloqueo por actividad institucional
+            * `OTHER` - Otro motivo
+            * `CANCELLED_BY_USER` - Cancelada por el usuario
+          oneOf:
+          - $ref: '#/components/schemas/StaffCancelReasonCategoryEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+      required:
+      - reason
     AdvisoryTopic:
       type: object
       properties:
@@ -11212,6 +11292,47 @@ components:
       - last_name
       - password
       - user_type
+    RejectReasonCategoryEnum:
+      enum:
+      - NOT_AVAILABLE
+      - NOT_ACADEMIC
+      - OUTSIDE_HOURS
+      - REQUIREMENTS_NOT_MET
+      - OVER_CAPACITY
+      - INSTITUTIONAL_BLOCK
+      - OTHER
+      type: string
+      description: |-
+        * `NOT_AVAILABLE` - Sin disponibilidad
+        * `NOT_ACADEMIC` - No corresponde a un proceso académico
+        * `OUTSIDE_HOURS` - Fuera del horario de atención
+        * `REQUIREMENTS_NOT_MET` - No cumple requisitos o condiciones de uso
+        * `OVER_CAPACITY` - Supera la capacidad del espacio
+        * `INSTITUTIONAL_BLOCK` - Bloqueo por actividad institucional
+        * `OTHER` - Otro motivo
+    RejectTraining:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: Motivo; obligatorio.
+        reason_category:
+          default: ''
+          description: |-
+            Categoría del motivo, para las estadísticas. Opcional por ahora.
+
+            * `NOT_AVAILABLE` - Sin disponibilidad
+            * `NOT_ACADEMIC` - No corresponde a un proceso académico
+            * `OUTSIDE_HOURS` - Fuera del horario de atención
+            * `REQUIREMENTS_NOT_MET` - No cumple requisitos o condiciones de uso
+            * `OVER_CAPACITY` - Supera la capacidad del espacio
+            * `INSTITUTIONAL_BLOCK` - Bloqueo por actividad institucional
+            * `OTHER` - Otro motivo
+          oneOf:
+          - $ref: '#/components/schemas/RejectReasonCategoryEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+      required:
+      - reason
     RepositoryStatus:
       type: object
       description: Shape of GET /api/v1/portal/self-archive/repository-status/ (documentation
@@ -11624,6 +11745,61 @@ components:
       - start_time
       - status
       - status_display
+    ReservationReject:
+      type: object
+      description: |-
+        Body of approve / reject / cancel.
+
+        The reason is optional to approve and mandatory to reject or cancel; the services
+        enforce it, so the rule holds wherever they are called from.
+      properties:
+        reason:
+          type: string
+          default: ''
+          description: Motivo de la decisión. Obligatorio para rechazar y cancelar.
+        reason_category:
+          default: ''
+          description: |-
+            Categoría del motivo, para las estadísticas. Opcional por ahora.
+
+            * `NOT_AVAILABLE` - Sin disponibilidad
+            * `NOT_ACADEMIC` - No corresponde a un proceso académico
+            * `OUTSIDE_HOURS` - Fuera del horario de atención
+            * `REQUIREMENTS_NOT_MET` - No cumple requisitos o condiciones de uso
+            * `OVER_CAPACITY` - Supera la capacidad del espacio
+            * `INSTITUTIONAL_BLOCK` - Bloqueo por actividad institucional
+            * `OTHER` - Otro motivo
+          oneOf:
+          - $ref: '#/components/schemas/RejectReasonCategoryEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+    ReservationStaffCancel:
+      type: object
+      description: |-
+        Body of approve / reject / cancel.
+
+        The reason is optional to approve and mandatory to reject or cancel; the services
+        enforce it, so the rule holds wherever they are called from.
+      properties:
+        reason:
+          type: string
+          default: ''
+          description: Motivo de la decisión. Obligatorio para rechazar y cancelar.
+        reason_category:
+          default: ''
+          description: |-
+            Categoría del motivo, para las estadísticas. Opcional por ahora.
+
+            * `NOT_AVAILABLE` - Sin disponibilidad
+            * `NOT_ACADEMIC` - No corresponde a un proceso académico
+            * `OUTSIDE_HOURS` - Fuera del horario de atención
+            * `REQUIREMENTS_NOT_MET` - No cumple requisitos o condiciones de uso
+            * `OVER_CAPACITY` - Supera la capacidad del espacio
+            * `INSTITUTIONAL_BLOCK` - Bloqueo por actividad institucional
+            * `OTHER` - Otro motivo
+            * `CANCELLED_BY_USER` - Cancelada por el usuario
+          oneOf:
+          - $ref: '#/components/schemas/StaffCancelReasonCategoryEnum'
+          - $ref: '#/components/schemas/BlankEnum'
     ResourceCategoryWithResources:
       type: object
       properties:
@@ -12666,6 +12842,74 @@ components:
       - status
       - status_display
       - updated_at
+    StaffCancelLoan:
+      type: object
+      properties:
+        reason:
+          type: string
+          default: ''
+          description: Motivo. Opcional para el usuario, obligatorio para el personal.
+        reason_category:
+          default: ''
+          description: |-
+            Categoría del motivo, para las estadísticas. Opcional por ahora.
+
+            * `NOT_AVAILABLE` - Sin disponibilidad
+            * `NOT_ACADEMIC` - No corresponde a un proceso académico
+            * `OUTSIDE_HOURS` - Fuera del horario de atención
+            * `REQUIREMENTS_NOT_MET` - No cumple requisitos o condiciones de uso
+            * `OVER_CAPACITY` - Supera la capacidad del espacio
+            * `INSTITUTIONAL_BLOCK` - Bloqueo por actividad institucional
+            * `OTHER` - Otro motivo
+            * `CANCELLED_BY_USER` - Cancelada por el usuario
+            * `NOT_PICKED_UP` - No se recogió a tiempo
+          oneOf:
+          - $ref: '#/components/schemas/TabletCancelReasonCategoryEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+    StaffCancelReasonCategoryEnum:
+      enum:
+      - NOT_AVAILABLE
+      - NOT_ACADEMIC
+      - OUTSIDE_HOURS
+      - REQUIREMENTS_NOT_MET
+      - OVER_CAPACITY
+      - INSTITUTIONAL_BLOCK
+      - OTHER
+      - CANCELLED_BY_USER
+      type: string
+      description: |-
+        * `NOT_AVAILABLE` - Sin disponibilidad
+        * `NOT_ACADEMIC` - No corresponde a un proceso académico
+        * `OUTSIDE_HOURS` - Fuera del horario de atención
+        * `REQUIREMENTS_NOT_MET` - No cumple requisitos o condiciones de uso
+        * `OVER_CAPACITY` - Supera la capacidad del espacio
+        * `INSTITUTIONAL_BLOCK` - Bloqueo por actividad institucional
+        * `OTHER` - Otro motivo
+        * `CANCELLED_BY_USER` - Cancelada por el usuario
+    StaffCancelTraining:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: Motivo; obligatorio.
+        reason_category:
+          default: ''
+          description: |-
+            Categoría del motivo, para las estadísticas. Opcional por ahora.
+
+            * `NOT_AVAILABLE` - Sin disponibilidad
+            * `NOT_ACADEMIC` - No corresponde a un proceso académico
+            * `OUTSIDE_HOURS` - Fuera del horario de atención
+            * `REQUIREMENTS_NOT_MET` - No cumple requisitos o condiciones de uso
+            * `OVER_CAPACITY` - Supera la capacidad del espacio
+            * `INSTITUTIONAL_BLOCK` - Bloqueo por actividad institucional
+            * `OTHER` - Otro motivo
+            * `CANCELLED_BY_USER` - Cancelada por el usuario
+          oneOf:
+          - $ref: '#/components/schemas/StaffCancelReasonCategoryEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+      required:
+      - reason
     StaffLoan:
       type: object
       description: A loan with its requester, delivery, return and incidents, for
@@ -13024,6 +13268,28 @@ components:
       - message
       - slots
       - total
+    TabletCancelReasonCategoryEnum:
+      enum:
+      - NOT_AVAILABLE
+      - NOT_ACADEMIC
+      - OUTSIDE_HOURS
+      - REQUIREMENTS_NOT_MET
+      - OVER_CAPACITY
+      - INSTITUTIONAL_BLOCK
+      - OTHER
+      - CANCELLED_BY_USER
+      - NOT_PICKED_UP
+      type: string
+      description: |-
+        * `NOT_AVAILABLE` - Sin disponibilidad
+        * `NOT_ACADEMIC` - No corresponde a un proceso académico
+        * `OUTSIDE_HOURS` - Fuera del horario de atención
+        * `REQUIREMENTS_NOT_MET` - No cumple requisitos o condiciones de uso
+        * `OVER_CAPACITY` - Supera la capacidad del espacio
+        * `INSTITUTIONAL_BLOCK` - Bloqueo por actividad institucional
+        * `OTHER` - Otro motivo
+        * `CANCELLED_BY_USER` - Cancelada por el usuario
+        * `NOT_PICKED_UP` - No se recogió a tiempo
     TabletLoans:
       type: object
       properties:
