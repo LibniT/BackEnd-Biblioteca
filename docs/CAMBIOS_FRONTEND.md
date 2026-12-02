@@ -391,6 +391,16 @@ Todo se agrega: ningún campo, ruta ni estado cambió de nombre.
 
 La página `autoarchivo` ya viene con los títulos `## Procedimiento`, `## Requisitos`, `## Formatos` y `## Metadatos`. La biblioteca solo cambia el texto `[PENDIENTE]` por las viñetas y la publica.
 
+## 12. Versión 2.4.0 (sin publicar): exportación a Power BI 🟢
+
+Solo administrador (permiso `statistics.view_reports`). Web y móvil no arman, traducen ni resumen nada: llaman y descargan.
+
+- `GET statistics/powerbi/?from=AAAA-MM-DD&to=AAAA-MM-DD` responde un ZIP (`application/zip`) con los 12 CSV que pide análisis de datos. Las fechas son el día en que se hizo la solicitud, hora de Bogotá, y las dos se incluyen. Sin `from`: desde la primera solicitud. Sin `to`: hasta hoy.
+- El nombre del archivo viene en `Content-Disposition` (`BiblioUPC_Exportacion_<from>_<to>.zip`). Desde esta versión la web puede leer ese encabezado; vale también para `statistics/export/`.
+- Errores: 400 si `from` es posterior a `to` o una fecha no es válida; 403 sin permiso; 503 con `message` si el servidor no tiene configurada la exportación.
+- En móvil: guardar o compartir el ZIP con las opciones del sistema.
+- El reporte `statistics/export/` (Excel, CSV, PDF) sigue igual: es el que se lee en pantalla. Ojo: ese filtra por la fecha del servicio y Power BI por la fecha de la solicitud, así que los totales del mismo rango pueden no coincidir.
+
 ---
 
 ## Valores que la administración puede cambiar

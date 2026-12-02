@@ -4718,6 +4718,42 @@ paths:
           description: ''
         '404':
           description: Los filtros no arrojan datos.
+  /api/v1/statistics/powerbi/:
+    get:
+      operationId: statistics_powerbi_retrieve
+      description: 'ZIP con los 12 CSV del contrato de análisis de datos (esquema
+        1.0.0): hechos de las solicitudes hechas entre `from` y `to` (fecha de la
+        solicitud, hora de Bogotá, ambos días incluidos) y catálogos completos. Sin
+        `from`, desde la primera solicitud; sin `to`, hasta hoy. Sin datos personales.
+        El nombre del archivo viene en `Content-Disposition`. Cada descarga queda
+        auditada.'
+      summary: Exportar a Power BI
+      parameters:
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date
+      tags:
+      - statistics
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+          description: ''
+        '503':
+          description: Falta configurar la clave de `Usuario_Anonimo` en el servidor.
   /api/v1/statistics/summary/:
     get:
       operationId: statistics_summary_retrieve

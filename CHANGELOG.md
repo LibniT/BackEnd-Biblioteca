@@ -4,6 +4,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Agregado
+
+- `GET /api/v1/statistics/powerbi/?from=&to=`: ZIP con los 12 CSV del contrato de análisis de datos (esquema 1.0.0) para el tablero de Power BI. Van completos `Hecho_Solicitudes`, las cuatro tablas de hechos por servicio (tablets, espacios, asesorías y capacitaciones), los catálogos y el `Manifiesto`. Faltan `Motivo_Categoria` (vacío) y los eventos de exámenes y recesos del calendario (plan en `docs/plan_exportacion_powerbi.md`, fases 1 y 3). Los códigos de estado de la tablet y de tipo de espacio son una propuesta pendiente de confirmar con análisis de datos. Solo administrador; cada descarga queda en «Exportaciones a Power BI» del admin.
+- Catálogo de programas P01-P35 con sus alias, sembrado desde el ejemplo del contrato. El admin de programas lista los programas escritos que ningún alias reconoce (salen como P35).
+- `CORS_EXPOSE_HEADERS = ["Content-Disposition"]`: la web lee el nombre de los archivos descargados.
+
+### Al desplegar
+
+- En Render, **antes del merge**: `POWERBI_HMAC_KEY` con `python -c "import secrets; print(secrets.token_hex(32))"`. Guardar una copia fuera de Render y no cambiarla nunca sin avisar a análisis de datos: todos los `Usuario_Anonimo` cambiarían.
+
 ## [2.3.0] - 2026-11-25
 
 ### Agregado

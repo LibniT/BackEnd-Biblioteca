@@ -5,6 +5,8 @@ from rest_framework import serializers
 
 from apps.core.models import Modality, RequestStatus, RequestType, UserType
 
+from . import powerbi
+
 MAX_RANGE_DAYS = 731  # two years
 DEFAULT_MONTHS = 12
 DATE_ERRORS = {"invalid": "La fecha no es válida. Usa el formato AAAA-MM-DD."}
@@ -139,3 +141,25 @@ class SummarySerializer(serializers.Serializer):
         fields = super().get_fields()
         fields["from"] = serializers.DateField()
         return fields
+
+
+class PowerBIQuerySerializer(serializers.Serializer):
+    """Range of the Power BI export, by the day the request was made (Bogotá), both included.
+
+    Without `from`, since the first request; without `to`, today.
+    """
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields["from"] = serializers.DateField(required=False, error_messages=DATE_ERRORS)
+        fields["to"] = serializers.DateField(required=False, error_messages=DATE_ERRORS)
+        return fields
+
+    def validate(self, attrs):
+        # The defaults count too: `to` alone may fall before the first request.
+        start, end = powerbi.default_range(attrs.get("from"), attrs.get("to"))
+        if start > end:
+            raise serializers.ValidationError(
+                {"to": [f"«to» no puede ser anterior a «from» ({start:%Y-%m-%d})."]}
+            )
+        return {**attrs, "from": start, "to": end}
