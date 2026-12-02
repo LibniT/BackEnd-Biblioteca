@@ -5,9 +5,10 @@ the rules hold no matter which endpoint (or the admin) triggers the change.
 """
 
 from django.db import IntegrityError, transaction
-from rest_framework.exceptions import NotFound, ValidationError
+from django.utils import timezone
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 
-from .models import Permission, Role, User, UserPermission, UserRole
+from .models import Permission, Role, User, UserPermission, UserRole, UserType
 
 # Codes of the three staff roles (core.0004). The community has no role.
 ADMIN_ROLE_CODE = "administrador"
@@ -34,6 +35,14 @@ PEOPLE_LOOKUP_PERMISSIONS = (
 )
 NO_ROLE_MESSAGE = "Los permisos adicionales solo se dan a quien tiene al menos un rol."
 
+STAFF_ROLE_ONLY = (
+    "Solo docentes y administrativos con la cuenta aprobada pueden tener roles del personal."
+)
+PENDING_ACCOUNT_MESSAGE = (
+    "La cuenta espera la aprobación de la biblioteca: apruébala en la bandeja de solicitudes."
+)
+NOT_PENDING_MESSAGE = "La cuenta ya no está pendiente de aprobación."
+
 ADMIN_ROLE_LOCKED = (
     "El rol de administración de la biblioteca no se asigna ni se retira desde la app: "
     "se nombra con el comando set_library_admin."
@@ -44,6 +53,8 @@ def assign_role(*, user: User, role: Role, assigned_by: User | None) -> UserRole
     """Give `role` to `user` (HU-07, CA1). The administrator role is never given here."""
     if role.code == ADMIN_ROLE_CODE:
         raise ValidationError({"role": [ADMIN_ROLE_LOCKED]})
+    if user.user_type == UserType.STUDENT or user.approved_at is None:
+        raise ValidationError({"role": [STAFF_ROLE_ONLY]})
     if not role.is_active:
         raise ValidationError({"role": ["El rol está inactivo y no se puede asignar."]})
     try:
@@ -97,7 +108,53 @@ def set_user_active(*, user: User, is_active: bool, changed_by: User) -> User:
         raise ValidationError(
             {"is_active": ["Un superusuario solo se puede cambiar desde el admin de Django."]}
         )
+    if user.approved_at is None:
+        raise ValidationError({"is_active": [PENDING_ACCOUNT_MESSAGE]})
     if user.is_active != is_active:
         user.is_active = is_active
         user.save(update_fields=["is_active", "updated_at"])
     return user
+
+
+class AlreadyDecided(APIException):
+    status_code = 409
+    default_detail = NOT_PENDING_MESSAGE
+    default_code = "not_pending"
+
+
+def pending_users():
+    """Account requests waiting for the library, oldest first."""
+    return User.objects.filter(approved_at__isnull=True).order_by("created_at", "pk")
+
+
+@transaction.atomic
+def approve_user(*, user_id, approved_by: User) -> User:
+    """Let a pending teacher or administrative account log in. It gets no role.
+
+    The row is locked, so two approvals at once activate it only once, and an account
+    suspended after its approval stays suspended if an old approval is retried.
+    """
+    user = User.objects.select_for_update().filter(pk=user_id).first()
+    if user is None:
+        raise NotFound("El usuario no existe.")
+    if user.approved_at is not None:
+        raise AlreadyDecided()
+    user.is_active = True
+    user.approved_at = timezone.now()
+    user.approved_by = approved_by
+    user.save(update_fields=["is_active", "approved_at", "approved_by", "updated_at"])
+    return user
+
+
+@transaction.atomic
+def delete_pending_user(*, user_id) -> None:
+    """Discard an account request the library does not approve, so the person can ask again.
+
+    Only pending accounts: an approved one is suspended, never deleted from the app.
+    """
+    user = User.objects.select_for_update().filter(pk=user_id).first()
+    if user is None:
+        raise NotFound("El usuario no existe.")
+    if user.approved_at is not None:
+        raise AlreadyDecided()
+    user.delete()

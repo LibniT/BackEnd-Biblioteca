@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.db import models
 from django.db.models import Exists, Q
+from django.utils import timezone
 
 # --- Abstract base models -----------------------------------------------------
 
@@ -181,6 +182,18 @@ class User(AbstractBaseUser, ActiveModel):
     privacy_accepted_at = models.DateTimeField("aceptó la política de datos", null=True, blank=True)
     privacy_version = models.CharField(
         "versión de la política aceptada", max_length=100, blank=True
+    )
+    # Teachers and administrative staff wait for the library's approval: a pending account
+    # has is_active=False and approved_at=None. Every other path creates it approved, and a
+    # later suspension only touches is_active, so it never looks pending again.
+    approved_at = models.DateTimeField("aprobada el", null=True, blank=True, default=timezone.now)
+    approved_by = models.ForeignKey(
+        "self",
+        verbose_name="aprobada por",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
     )
     is_staff = models.BooleanField("acceso al admin", default=False)
     is_superuser = models.BooleanField("superusuario", default=False)

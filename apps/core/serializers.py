@@ -440,14 +440,19 @@ DOMAIN_MESSAGE = f"Usa tu correo institucional ({INSTITUTIONAL_DOMAIN})."
 EMAIL_TAKEN_MESSAGE = "Ya existe una cuenta con ese correo."
 ID_TAKEN_MESSAGE = "Ya existe una cuenta con esa identificación."
 PRIVACY_REQUIRED_MESSAGE = "Debes aceptar la política de tratamiento de datos personales."
+STAFF_MUST_REQUEST_MESSAGE = (
+    "Docentes y administrativos envían una solicitud de cuenta y esperan la aprobación de "
+    "la biblioteca."
+)
+STUDENT_MUST_REGISTER_MESSAGE = "Los estudiantes crean su cuenta con el registro."
 
 
 class RegisterSerializer(ProfileUpdateSerializer):
     """Self-registration of the community with the institutional e-mail.
 
-    The account is active at once and has no role. Accepting the personal data policy
-    is mandatory and is recorded with its version. is_staff, is_superuser and roles
-    are not part of this serializer, so they cannot be set here.
+    Only students: the account is active at once and has no role. Accepting the personal
+    data policy is mandatory and is recorded with its version. is_staff, is_superuser and
+    roles are not part of this serializer, so they cannot be set here.
     """
 
     password = serializers.CharField(
@@ -491,6 +496,13 @@ class RegisterSerializer(ProfileUpdateSerializer):
             raise serializers.ValidationError(PRIVACY_REQUIRED_MESSAGE)
         return value
 
+    def validate_user_type(self, value: str) -> str:
+        # Older clients may still send TEACHER or ADMINISTRATIVE here: they must not skip
+        # the approval.
+        if value != UserType.STUDENT:
+            raise serializers.ValidationError(STAFF_MUST_REQUEST_MESSAGE)
+        return value
+
     def validate(self, attrs):
         if attrs["user_type"] == UserType.STUDENT:
             missing = {
@@ -518,7 +530,41 @@ class RegisterSerializer(ProfileUpdateSerializer):
                 return accept_privacy_policy(user)
         except IntegrityError as exc:
             # Someone registered the same e-mail or id between the check and the insert.
-            raise serializers.ValidationError({"detail": [EMAIL_TAKEN_MESSAGE]}) from exc
+            if User.objects.filter(email=validated_data["email"]).exists():
+                raise serializers.ValidationError({"email": [EMAIL_TAKEN_MESSAGE]}) from exc
+            raise serializers.ValidationError({"institutional_id": [ID_TAKEN_MESSAGE]}) from exc
+
+
+class RegistrationRequestSerializer(RegisterSerializer):
+    """Account request of a teacher or administrative staff member.
+
+    Same data and checks as the registration, but the account is saved pending: inactive
+    and not approved, so it cannot log in until the library approves it.
+    """
+
+    def validate_user_type(self, value: str) -> str:
+        if value == UserType.STUDENT:
+            raise serializers.ValidationError(STUDENT_MUST_REGISTER_MESSAGE)
+        return value
+
+    def create(self, validated_data):
+        return super().create({**validated_data, "is_active": False, "approved_at": None})
+
+
+class PendingUserSerializer(serializers.ModelSerializer):
+    requested_at = serializers.DateTimeField(source="created_at", read_only=True)
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "email",
+            "first_name",
+            "last_name",
+            "institutional_id",
+            "user_type",
+            "requested_at",
+        ]
 
 
 # --- «Mis solicitudes» (HU-08) -----------------------------------------------------------

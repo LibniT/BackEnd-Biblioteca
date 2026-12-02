@@ -39,11 +39,13 @@ from .serializers import (
     MyProfileUpdateSerializer,
     MyRequestDetailSerializer,
     MyRequestQuerySerializer,
+    PendingUserSerializer,
     PermissionSerializer,
     PersonLookupSerializer,
     ProfileSerializer,
     ProfileUpdateSerializer,
     RegisterSerializer,
+    RegistrationRequestSerializer,
     RequestSummarySerializer,
     RoleSerializer,
     UserActiveSerializer,
@@ -73,7 +75,8 @@ class AuthThrottleMixin:
 @extend_schema(
     summary="Iniciar sesión",
     description="Devuelve el par de tokens. Credenciales inválidas: 401; cuenta desactivada "
-    "(con la contraseña correcta): 403; más de 10 intentos por minuto desde la misma IP: 429.",
+    "o pendiente de aprobación (con la contraseña correcta): 403 con un mensaje distinto para "
+    "cada caso; más de 10 intentos por minuto desde la misma IP: 429.",
     request=inline_serializer(
         name="TokenObtainRequest",
         fields={"email": serializers.EmailField(), "password": serializers.CharField()},
@@ -112,12 +115,13 @@ class RegisterView(AuthThrottleMixin, APIView):
     @extend_schema(
         summary="Crear mi cuenta",
         description=(
-            "Registro de la comunidad con el correo institucional (@unicesar.edu.co). Solo se "
+            "Registro de estudiantes con el correo institucional (@unicesar.edu.co). Solo se "
             "comprueba el dominio; no se envía correo de verificación. La cuenta queda activa y "
             "sin rol, y se registra la aceptación de la política de datos (`accept_privacy` "
-            "debe ser true). Programa y semestre son obligatorios para estudiantes. Después "
-            "se inicia sesión con POST /api/v1/token/. Comparte el límite de 10 intentos por "
-            "minuto de /token/ (429)."
+            "debe ser true). Programa y semestre son obligatorios. `user_type` distinto de "
+            "STUDENT responde 400: docentes y administrativos usan "
+            "POST /api/v1/registration-requests/. Después se inicia sesión con "
+            "POST /api/v1/token/. Comparte el límite de 10 intentos por minuto de /token/ (429)."
         ),
         request=RegisterSerializer,
         responses={201: ProfileSerializer, 429: THROTTLED_RESPONSE},
@@ -128,6 +132,34 @@ class RegisterView(AuthThrottleMixin, APIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
         return Response(ProfileSerializer(user).data, status=status.HTTP_201_CREATED)
+
+
+class RegistrationRequestView(AuthThrottleMixin, APIView):
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+
+    @extend_schema(
+        summary="Solicitar una cuenta de docente o administrativo",
+        description=(
+            "Mismos campos y validaciones que POST /register/, con `user_type` TEACHER o "
+            "ADMINISTRATIVE. La cuenta queda pendiente: no inicia sesión hasta que la "
+            "biblioteca la apruebe en POST /users/{id}/approve/. No devuelve tokens. Comparte "
+            "el límite de 10 intentos por minuto de /token/ (429)."
+        ),
+        request=RegistrationRequestSerializer,
+        responses={
+            201: inline_serializer(
+                name="RegistrationRequestAck", fields={"status": serializers.CharField()}
+            ),
+            429: THROTTLED_RESPONSE,
+        },
+        tags=["auth"],
+    )
+    def post(self, request):
+        serializer = RegistrationRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response({"status": "pending"}, status=status.HTTP_201_CREATED)
 
 
 class HealthCheckView(APIView):
@@ -227,7 +259,11 @@ class UserSearchView(ListAPIView):
     serializer_class = UserWithRolesSerializer
 
     def get_queryset(self):
-        queryset = _users_with_roles().order_by("last_name", "first_name", "pk")
+        queryset = (
+            _users_with_roles()
+            .filter(approved_at__isnull=False)
+            .order_by("last_name", "first_name", "pk")
+        )
         role = self.request.query_params.get("role", "").strip()
         if role:
             queryset = queryset.filter(
@@ -305,6 +341,55 @@ class UserDetailView(APIView):
             user=user, is_active=serializer.validated_data["is_active"], changed_by=request.user
         )
         return Response(UserWithRolesSerializer(_users_with_roles().get(pk=user.pk)).data)
+
+    @extend_schema(
+        summary="Descartar una solicitud de cuenta",
+        description=(
+            "Borra una cuenta pendiente que la biblioteca no aprueba; la persona puede volver a "
+            "solicitarla. Una cuenta ya aprobada no se borra (409): se desactiva con PATCH."
+        ),
+        responses={204: None},
+        tags=["rbac"],
+    )
+    def delete(self, request, user_id):
+        rbac.delete_pending_user(user_id=user_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@extend_schema(
+    summary="Solicitudes de cuenta pendientes",
+    description=(
+        "Docentes y administrativos que esperan la aprobación, de la más antigua a la más "
+        "reciente. No aparecen en GET /users/."
+    ),
+    tags=["rbac"],
+)
+class PendingUserListView(ListAPIView):
+    permission_classes = [HasPermissionCode]
+    required_permission = rbac.MANAGE_ROLES
+    serializer_class = PendingUserSerializer
+
+    def get_queryset(self):
+        return rbac.pending_users()
+
+
+class UserApproveView(APIView):
+    permission_classes = [HasPermissionCode]
+    required_permission = rbac.MANAGE_ROLES
+
+    @extend_schema(
+        summary="Aprobar una solicitud de cuenta",
+        description=(
+            "La cuenta puede iniciar sesión, sin ningún rol. Responde 409 si ya no está "
+            "pendiente (aprobada antes, aunque luego se haya desactivado) y 404 si no existe."
+        ),
+        request=None,
+        responses={204: None},
+        tags=["rbac"],
+    )
+    def post(self, request, user_id):
+        rbac.approve_user(user_id=user_id, approved_by=request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class UserRoleListView(APIView):
