@@ -4,12 +4,13 @@ from rest_framework import serializers, status
 from rest_framework.exceptions import APIException
 from rest_framework.validators import UniqueValidator
 
-from apps.core.models import RequestStatus, User
+from apps.core.models import REJECT_CATEGORIES, STAFF_CANCEL_CATEGORIES, RequestStatus, User
 from apps.core.serializers import (
     REQUESTER_FIELDS,
     HistoryEntrySerializer,
     RequesterDataSerializer,
     accept_terms_field,
+    reason_category_field,
 )
 from apps.system_config.business_days import (
     int_parameter,
@@ -375,3 +376,11 @@ class RateTrainingSerializer(serializers.Serializer):
         error_messages={"required": "Califica la capacitación de 1 a 5."},
     )
     comment = serializers.CharField(required=False, allow_blank=True, max_length=1000)
+
+
+class RejectTrainingSerializer(RequiredReasonSerializer):
+    reason_category = reason_category_field(REJECT_CATEGORIES)
+
+
+class StaffCancelTrainingSerializer(RequiredReasonSerializer):
+    reason_category = reason_category_field(STAFF_CANCEL_CATEGORIES)

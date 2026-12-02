@@ -5,12 +5,19 @@ import datetime
 from django.db.models import Q
 from rest_framework import serializers
 
-from apps.core.models import Modality, RequestStatus, User
+from apps.core.models import (
+    REJECT_CATEGORIES,
+    STAFF_CANCEL_CATEGORIES,
+    Modality,
+    RequestStatus,
+    User,
+)
 from apps.core.rbac import FACILITATOR_ROLE_CODE
 from apps.core.serializers import (
     REQUESTER_FIELDS,
     HistoryEntrySerializer,
     RequesterDataSerializer,
+    reason_category_field,
 )
 from apps.system_config.business_days import notice_error
 
@@ -363,3 +370,11 @@ class RateAppointmentSerializer(serializers.Serializer):
         error_messages={"required": "Califica la asesoría de 1 a 5."},
     )
     comment = serializers.CharField(required=False, allow_blank=True, max_length=1000)
+
+
+class AdvisoryRejectSerializer(AdvisoryReasonSerializer):
+    reason_category = reason_category_field(REJECT_CATEGORIES)
+
+
+class AdvisoryStaffCancelSerializer(AdvisoryReasonSerializer):
+    reason_category = reason_category_field(STAFF_CANCEL_CATEGORIES)

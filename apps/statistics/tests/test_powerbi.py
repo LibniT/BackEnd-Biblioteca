@@ -18,12 +18,14 @@ from rest_framework.test import APIClient
 from apps.advisories.models import AdvisoryAppointment, AdvisoryTopic
 from apps.core.models import (
     Modality,
+    ReasonCategory,
     RequestStatus,
     RequestType,
     ServiceRequest,
     User,
     UserType,
 )
+from apps.core.services import change_status
 from apps.spaces.models import Space, SpaceKind, SpaceReservation
 from apps.statistics import powerbi
 from apps.statistics.admin import unmatched_programs
@@ -891,3 +893,70 @@ class TestCalendar:
         )
         assert outside.status_code == 200  # the form again, with the error
         assert AcademicEvent.objects.count() == 1
+
+
+class TestReasonCategory:
+    def close(self, request, status, category=""):
+        change_status(request, None, status, "motivo escrito", close=True, reason_category=category)
+
+    @pytest.mark.parametrize(
+        ("status", "category", "code"),
+        [
+            (RequestStatus.REJECTED, ReasonCategory.NOT_AVAILABLE, "NO_DISPONIBLE"),
+            (RequestStatus.REJECTED, ReasonCategory.OVER_CAPACITY, "CAPACIDAD_EXCEDIDA"),
+            (RequestStatus.CANCELLED, ReasonCategory.CANCELLED_BY_USER, "CANCELADA_USUARIO"),
+            (RequestStatus.CANCELLED, ReasonCategory.EXPIRED_UNAPPROVED, "VENCIDA_SIN_APROBACION"),
+            (RequestStatus.CANCELLED, ReasonCategory.NOT_PICKED_UP, "NO_RECOGIDA"),
+            (RequestStatus.CANCELLED, ReasonCategory.INSTITUTIONAL_BLOCK, "BLOQUEO_INSTITUCIONAL"),
+            (RequestStatus.CANCELLED, ReasonCategory.OTHER, "OTRO"),
+        ],
+    )
+    def test_the_contract_code_of_the_closing(self, admin_client, student, status, category, code):
+        request = make_request(student, at(DAY, 9), status=RequestStatus.PENDING)
+        self.close(request, status, category)
+        [row] = rows(export(admin_client), "Hecho_Solicitudes")
+
+        assert row["Motivo_Categoria"] == code
+        assert "motivo escrito" not in row.values()
+
+    def test_every_category_has_a_contract_code(self):
+        assert set(powerbi.REASON) == set(ReasonCategory)
+
+    def test_empty_without_category_or_when_not_closed(self, admin_client, student):
+        old = make_request(student, at(DAY, 9), status=RequestStatus.PENDING)
+        self.close(old, RequestStatus.CANCELLED)  # before 2.4.0: no category
+        make_request(student, at(DAY, 10), status=RequestStatus.APPROVED)
+        exported = [r["Motivo_Categoria"] for r in rows(export(admin_client), "Hecho_Solicitudes")]
+
+        assert exported == ["", ""]
+
+    def test_the_fact_tables_repeat_it(self, admin_client, student):
+        reservation_request = make_request(student, at(DAY, 9), status=RequestStatus.PENDING)
+        SpaceReservation.objects.create(
+            service_request=reservation_request,
+            space=Space.objects.create(name="Sala 4", capacity=6),
+            date=DAY,
+            start_time=TEN,
+            end_time=datetime.time(11, 0),
+            purpose="x",
+            estimated_attendees=2,
+        )
+        self.close(reservation_request, RequestStatus.REJECTED, ReasonCategory.NOT_ACADEMIC)
+        training_request = make_request(
+            student, at(DAY, 10), request_type=RequestType.TRAINING, status=RequestStatus.PENDING
+        )
+        TrainingRequest.objects.create(
+            service_request=training_request,
+            training_line=TrainingLine.objects.create(name="APA"),
+            modality=Modality.VIRTUAL,
+            desired_date=DAY,
+            desired_time=TEN,
+            objective="x",
+            group_or_subject="g",
+            estimated_participants=10,
+        )
+        self.close(training_request, RequestStatus.CANCELLED, ReasonCategory.CANCELLED_BY_USER)
+        files = export(admin_client)
+
+        assert rows(files, "Hecho_Espacios")[0]["Motivo_Categoria"] == "NO_ACADEMICO"
+        assert rows(files, "Hecho_Capacitaciones")[0]["Motivo_Categoria"] == "CANCELADA_USUARIO"

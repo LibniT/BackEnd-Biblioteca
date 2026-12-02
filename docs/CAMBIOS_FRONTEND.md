@@ -401,6 +401,17 @@ Solo administrador (permiso `statistics.view_reports`). Web y móvil no arman, t
 - En móvil: guardar o compartir el ZIP con las opciones del sistema.
 - El reporte `statistics/export/` (Excel, CSV, PDF) sigue igual: es el que se lee en pantalla. Ojo: ese filtra por la fecha del servicio y Power BI por la fecha de la solicitud, así que los totales del mismo rango pueden no coincidir.
 
+### Categoría del motivo al rechazar o cancelar (personal) 🟢
+
+Nada se rompe: el campo es **opcional** por ahora. Cuando web y móvil lo envíen, pasará a obligatorio (se avisará antes).
+
+- En el formulario de **rechazo** y de **cancelación por el personal** de asesorías, espacios, tablets y capacitaciones, agregar una lista cerrada `reason_category` junto al motivo escrito (`reason`, que sigue igual).
+- Rechazo: `NOT_AVAILABLE` (Sin disponibilidad), `NOT_ACADEMIC` (No corresponde a un proceso académico), `OUTSIDE_HOURS` (Fuera del horario de atención), `REQUIREMENTS_NOT_MET` (No cumple requisitos o condiciones de uso), `OVER_CAPACITY` (Supera la capacidad del espacio), `INSTITUTIONAL_BLOCK` (Bloqueo por actividad institucional), `OTHER` (Otro motivo).
+- Cancelación por el personal: los mismos y `CANCELLED_BY_USER` (Cancelada por el usuario, si la persona pidió cancelar por teléfono o en persona). En tablets, también `NOT_PICKED_UP` (No se recogió a tiempo), para cerrar a mano un préstamo que nadie recogió.
+- Un código que no está en la lista responde 400 con `reason_category`.
+- **Las cancelaciones del propio usuario no cambian**: el backend pone `CANCELLED_BY_USER` solo.
+- En `docs/schema.yml` son `RejectReasonCategoryEnum`, `StaffCancelReasonCategoryEnum` y `TabletCancelReasonCategoryEnum`. Los cuerpos de esas peticiones cambiaron de nombre (`AdvisoryReason` → `AdvisoryReject` / `AdvisoryStaffCancel`, `ReservationAction` → `ReservationReject` / `ReservationStaffCancel`, `CancelLoan` → `StaffCancelLoan`, `RequiredReason` → `RejectTraining` / `StaffCancelTraining`), con los mismos campos más `reason_category`: si generan tipos desde el esquema, regenérenlos.
+
 ---
 
 ## Valores que la administración puede cambiar

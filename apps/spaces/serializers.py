@@ -5,8 +5,19 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
-from apps.core.models import RequestStatus, ServiceRequestHistory, User
-from apps.core.serializers import REQUESTER_FIELDS, RequesterDataSerializer, accept_terms_field
+from apps.core.models import (
+    REJECT_CATEGORIES,
+    STAFF_CANCEL_CATEGORIES,
+    RequestStatus,
+    ServiceRequestHistory,
+    User,
+)
+from apps.core.serializers import (
+    REQUESTER_FIELDS,
+    RequesterDataSerializer,
+    accept_terms_field,
+    reason_category_field,
+)
 from apps.core.uploads import image_error_messages, validate_image
 
 from .models import (
@@ -830,3 +841,11 @@ class SpaceBlockConflictSerializer(serializers.Serializer):
     detail = serializers.CharField()
     confirm_required = serializers.BooleanField()
     affected_reservations = AffectedReservationSerializer(many=True)
+
+
+class ReservationRejectSerializer(ReservationActionSerializer):
+    reason_category = reason_category_field(REJECT_CATEGORIES)
+
+
+class ReservationStaffCancelSerializer(ReservationActionSerializer):
+    reason_category = reason_category_field(STAFF_CANCEL_CATEGORIES)

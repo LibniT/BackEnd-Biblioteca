@@ -2,7 +2,7 @@
 
 > Fuente: «Especificación para Backend: exportación BiblioUPC → Power BI», `validar_exportacion.py`
 > y `BiblioUPC_Ejemplo_Exportacion.zip`, que envió el equipo de análisis de datos el 2026-12-01.
-> Estado: **fases 1 y 3 implementadas, y el calendario de la fase 4; CUMPLE con el contrato v1.1.0** (sin publicar, 2.4.0). Las demás fases esperan el contrato y las respuestas de la sección 3.
+> Estado: **fases 1, 2 y 3 implementadas, y el calendario de la fase 4; CUMPLE con el contrato v1.1.0** (sin publicar, 2.4.0). Las demás fases esperan el contrato y las respuestas de la sección 3.
 
 ## Índice
 
@@ -419,13 +419,18 @@ Días de una persona de backend, con pruebas incluidas.
 
 ### Fase 2: Motivo_Categoria y programas pendientes (2–3 días + frontend)
 
-- [ ] `ReasonCategory` (TextChoices) con el catálogo del contrato.
-- [ ] `ServiceRequestHistory.reason_category` + migración.
-- [ ] `change_status(..., reason_category="")` y los 9 lugares de la tabla 9.2.
-- [ ] Serializers de rechazo y cancelación con el campo opcional (paso 1 de 9.3).
-- [ ] `Motivo_Categoria` en la exportación.
+- [x] `ReasonCategory` (TextChoices) con el catálogo del contrato.
+- [x] `ServiceRequestHistory.reason_category` + migración.
+- [x] `change_status(..., reason_category="")` y los 9 lugares de la tabla 9.2.
+- [x] Serializers de rechazo y cancelación con el campo opcional (paso 1 de 9.3).
+- [x] `Motivo_Categoria` en la exportación.
 - [x] Lista de «programas sin alias» en el admin (adelantada en la fase 1).
-- [ ] Avisar a web y móvil con `docs/CAMBIOS_FRONTEND.md`.
+- [x] Avisar a web y móvil con `docs/CAMBIOS_FRONTEND.md`.
+
+Hecho así (2.4.0, sin publicar):
+- Los códigos internos van en inglés (`ReasonCategory` en `core.models`, RNF-16) y la exportación los traduce a los del contrato (`REASON` en `powerbi.py`).
+- El personal elige la categoría; el sistema la pone sola en la cancelación del usuario (también al reprogramar una asesoría), en los bloqueos de espacios y en los cierres automáticos. Así los formularios del usuario no cambian.
+- Opcional en los serializers (paso 1 de 9.3). Falta el paso 3: hacerla obligatoria cuando web y móvil la envíen.
 
 ### Fase 3: las 4 tablas de hechos por servicio (3–4 días)
 

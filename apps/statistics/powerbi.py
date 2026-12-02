@@ -17,11 +17,19 @@ import io
 import zipfile
 
 from django.conf import settings
-from django.db.models import Exists, Min, OuterRef
+from django.db.models import Exists, Min, OuterRef, Prefetch
 from django.utils import timezone
 
 from apps.advisories.models import AdvisoryAppointment
-from apps.core.models import Modality, RequestStatus, RequestType, ServiceRequest, UserType
+from apps.core.models import (
+    Modality,
+    ReasonCategory,
+    RequestStatus,
+    RequestType,
+    ServiceRequest,
+    ServiceRequestHistory,
+    UserType,
+)
 from apps.spaces.models import SpaceKind, SpaceReservation
 from apps.system_config.models import AcademicPeriod
 from apps.tablets.models import DeviceCondition, LoanIncident, TabletLoan
@@ -65,6 +73,19 @@ MODALITY = {
     Modality.VIRTUAL: "VIRTUAL",
     Modality.HYBRID: "HIBRIDA",
 }
+REASON = {
+    ReasonCategory.NOT_AVAILABLE: "NO_DISPONIBLE",
+    ReasonCategory.NOT_ACADEMIC: "NO_ACADEMICO",
+    ReasonCategory.OUTSIDE_HOURS: "FUERA_HORARIO",
+    ReasonCategory.REQUIREMENTS_NOT_MET: "INCUMPLE_REQUISITOS",
+    ReasonCategory.OVER_CAPACITY: "CAPACIDAD_EXCEDIDA",
+    ReasonCategory.INSTITUTIONAL_BLOCK: "BLOQUEO_INSTITUCIONAL",
+    ReasonCategory.CANCELLED_BY_USER: "CANCELADA_USUARIO",
+    ReasonCategory.EXPIRED_UNAPPROVED: "VENCIDA_SIN_APROBACION",
+    ReasonCategory.NOT_PICKED_UP: "NO_RECOGIDA",
+    ReasonCategory.OTHER: "OTRO",
+}
+CLOSED_WITH_REASON = (RequestStatus.REJECTED, RequestStatus.CANCELLED)
 # StatisticalRecord.campus keeps the label of core.Campus.
 CAMPUS = {"Valledupar": "VUP", "Aguachica": "AGU"}
 NOT_KNOWN = "NI"
@@ -259,6 +280,7 @@ class _Request:
     semester: str | None
     status: str
     result: str
+    reason: str | None
     user: str
 
 
@@ -268,7 +290,16 @@ def _requests(made: dict, key: bytes) -> list[_Request]:
             created_at__gte=made["service_request__created_at__gte"],
             created_at__lt=made["service_request__created_at__lt"],
         )
-        .prefetch_related("statistical_records")
+        .prefetch_related(
+            "statistical_records",
+            Prefetch(
+                "history",
+                queryset=ServiceRequestHistory.objects.filter(
+                    new_status__in=CLOSED_WITH_REASON
+                ).order_by("created_at", "pk"),
+                to_attr="closings",
+            ),
+        )
         .order_by("pk")
     )
     aliases = dict(ProgramAlias.objects.values_list("alias", "program__code"))
@@ -282,6 +313,11 @@ def _requests(made: dict, key: bytes) -> list[_Request]:
         # Programa_Original is required: a request without record shows it as not informed.
         program = record.program if record else NOT_INFORMED
         status, result = STATUS[request.status]
+        # The category of the rejection or cancellation that closed it; empty before 2.4.0.
+        closing = request.closings[-1] if request.closings else None
+        reason = None
+        if request.status in CLOSED_WITH_REASON and closing:
+            reason = REASON.get(closing.reason_category)
         common = _Request(
             request_id=request.pk,
             values=(),
@@ -291,6 +327,7 @@ def _requests(made: dict, key: bytes) -> list[_Request]:
             semester=_informed(record and record.semester),
             status=status,
             result=result,
+            reason=reason,
             # The requester (PROTECT) and not record.user, which a deleted user empties.
             user=anonymous(request.requester_id, key),
         )
@@ -314,7 +351,7 @@ def _requests(made: dict, key: bytes) -> list[_Request]:
             MODALITY.get(record and record.modality, NOT_KNOWN),
             status,
             result,
-            None,  # Motivo_Categoria: phase 2 of the plan.
+            reason,
             _decimal(record and record.response_hours),
             common.user,
             ORIGIN,
@@ -412,7 +449,7 @@ def _spaces(made: dict, common: dict[int, _Request]) -> list[tuple]:
                 request.user_type,
                 request.status,
                 request.result,
-                None,  # Motivo_Categoria: phase 2.
+                request.reason,
                 request.user,
                 ORIGIN,
             )
@@ -482,7 +519,7 @@ def _trainings(made: dict, common: dict[int, _Request]) -> list[tuple]:
                 request.user_type,
                 request.status,
                 request.result,
-                None,  # Motivo_Categoria: phase 2.
+                request.reason,
                 request.user,
                 ORIGIN,
             )

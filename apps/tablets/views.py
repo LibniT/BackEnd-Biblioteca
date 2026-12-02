@@ -29,6 +29,7 @@ from .serializers import (
     LoanSerializer,
     NoTabletSerializer,
     ReturnSerializer,
+    StaffCancelLoanSerializer,
     StaffLoanQuerySerializer,
     StaffLoanSerializer,
     TabletAvailabilityQuerySerializer,
@@ -317,17 +318,18 @@ class StaffLoanCancelView(ManageLoansMixin, APIView):
         description=(
             "Solo un préstamo reservado (aún no entregado), en cualquier momento: sirve "
             "también para cerrar los que nadie recogió. Motivo obligatorio. La tablet queda "
-            "libre, queda en el historial y se notifica al usuario. Otro estado: 400."
+            "libre, queda en el historial y se notifica al usuario. Otro estado: 400. "
+            "`reason_category` (opcional por ahora) es la categoría para las estadísticas."
         ),
-        request=CancelLoanSerializer,
+        request=StaffCancelLoanSerializer,
         responses=StaffLoanSerializer,
         tags=TAGS,
     )
     def post(self, request, pk):
         loan = get_object_or_404(_staff_loans(), pk=pk)
-        data = CancelLoanSerializer(data=request.data)
+        data = StaffCancelLoanSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        services.cancel_loan(loan, request.user, data.validated_data["reason"], by_requester=False)
+        services.cancel_loan(loan, request.user, **data.validated_data, by_requester=False)
         return Response(StaffLoanSerializer(_staff_loans().get(pk=pk)).data)
 
 
